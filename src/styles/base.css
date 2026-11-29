@@ -56,6 +56,81 @@
      仍然**不要复用 --bg-hover-soft** —— 贴上来几乎看不见；--bg-hover 又亮过头。 */
   --bg-tab-hover: #28282a;
 
+  /* 悬停态收口（2026-11-30 用户口径：悬停不再抢激活态的风头）：
+     - --tab-hover-face：非激活页签的悬停高光块 —— 一档极淡平涂（旧版「天幕渐变 +
+       弧顶高光」废弃，那圈偏亮的顶檐会让悬停签反过来压过激活签）；只比槽底微亮一阶；
+     - --tab-divider：相邻未选中页签之间的 1px×14px 短竖线；
+     - --tab-text-hover：悬停文字档，取 --text 与 --text-dim 的 **6:4 实色混合**，
+       刚好夹在「未选中（--text-dim）」与「激活（--text）」之间（深色下：
+       未选中 #9b9b9b ≈ 61% 白 → 悬停 ≈ 74% 白 → 激活 #d4d4d4 ≈ 83% 白）。
+       ⚠️ 别退回 --text 的 alpha：透明字压在槽底 / 悬停高光面上会被背景二次稀释，
+       实测只剩 ~64% 白，和未选中几乎分不开，三档读成两档；
+     - --tab-close / --tab-close-hover：页签 × 的两档（默认 50% 白，指针压到 × 上
+       提到 80% 白）—— 上限仍低于激活签文字，保证选中格恒为顶栏最清晰的一格。 */
+  --tab-hover-face: rgba(255, 255, 255, 0.045);
+  --tab-divider: rgba(255, 255, 255, 0.06);
+  --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
+  --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
+  --tab-close-hover: color-mix(in srgb, var(--text) 80%, transparent);
+
+  /* 顶栏「局部亮槽」（2026-11-29，方案一：槽色只包住页签区，右侧空白渐隐回暗底）：
+     原版 --bg-panel-head 平涂整条 35px、横贯全屏 —— 页签通常只占左侧两三百像素，
+     右侧大片空槽是深色界面里最大的一块亮面。槽色只铺在**有页签的条带**上，右侧
+     空白从槽色平滑化开、透出顶栏暗底；Chrome 曲边、分组、激活与未选中的区分度
+     原样保留。**只在深色段定义**：浅色四主题不认得这些名字，组件侧全部走
+     `var(--xxx, 线上值)` 回退，观感与线上逐像素一致。
+     - --tabs-bar-bg：条带外层（.editor-tabs）底色 = 编辑区色 —— 顶栏不再是横贯的灰杠；
+     - --tab-seam：暗缝基色（2026-11-30 用户口径，白亮线废弃）—— 比编辑区更暗、
+       读成自然的物理微缝而非反光；
+     - --tabs-idle-vis / --tabs-single-vis：**微光总开关的两档档位**（2026-11-30
+       用户口径「写代码时顶部彻底安静」）。编辑态（指针在代码区）槽底压到 0.35
+       半隐 —— 多页签靠「亮白字 vs 暗灰字」照旧分得清；条带只剩一格（is-single-tab）
+       时彻底归零 —— 单开 new.cpp 刷题时没有未选中签需要对比，那截亮面没有存在理由。
+       悬停顶栏 / 拖拽由组件侧拉满到 1，Chrome 曲边丝滑显影。浅色段两支显式 = 1。
+       只喂 rest 侧伪元素的 opacity；
+     - --tab-slot-{idle,full,single} / --tab-seam-{idle,full,single}：槽色 / 缝色的
+       **三档显影**，组件按状态挑一支挂成 --tab-slot-vis / --tab-seam-vis。color-mix
+       对 transparent 混合即「缩放 alpha」（0.35 = 半隐）。⚠️ 不用
+       `calc(var(--tabs-vis) * 100%)` 一支合成（首版做法）—— 实测 calc 进 color-mix
+       百分位在本机 Chrome 整条声明失效（计算值为空 → 恒回退透明，悬停显影不出来），
+       静态百分位的 color-mix 没这个问题。⚠️ 浅色段必须显式覆盖全部六支（不写就
+       继承这里的定义，浅色被污染 —— 同一个坑第四次，直接预防）；
+     - --tab-slot-bg：条带槽色原档 —— 97% 编辑区 + 3% 白 ≈ #1b1b1c（2026-11-30
+       方案三再微压 1 阶：显影态即便拉满也更贴近编辑区，「托底」而非「亮面」）；
+     - --tabs-rest-image / --tabs-rest-seam：条带右侧空白（.editor-tabs__rest）的
+       槽色与暗缝拖尾，**多段 ease-out 衰减**（0→1、8px 0.52、24px 0.16、40px 化完，
+       2026-11-30 方案三：拖尾 120px 砍到 56px = 条带 16px 尾垫 + rest 40px；线性
+       渐变起止折痕偏硬，在近黑底上读成「屏幕漏光」，先快后慢只剩托住反圆角外沿的
+       余韵）。rest 侧走伪元素 opacity 显隐（渐变不可插值），颜色恒为原档。
+     ⚠️ 一组同源值：条带的 **16px 右尾垫**（组件侧 .editor-tabs__strip 的 padding，
+       托住末位激活签的右脚）与本渐变 stop 的换算 —— 拖尾总长 56px = 垫 16px +
+       rest 40px，两处改一处要同步看另一处。 */
+  --tabs-bar-bg: var(--bg-editor-pane);
+  --tab-seam: rgba(0, 0, 0, 0.42);
+  --tabs-idle-vis: 0.35;
+  --tabs-single-vis: 0;
+  --tab-slot-bg: color-mix(in srgb, var(--bg-editor-pane) 97%, #fff);
+  --tab-slot-idle: color-mix(in srgb, var(--tab-slot-bg) 35%, transparent);
+  --tab-slot-full: var(--tab-slot-bg);
+  --tab-slot-single: transparent;
+  --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 35%, transparent);
+  --tab-seam-full: inset 0 -1px 0 var(--tab-seam);
+  --tab-seam-single: inset 0 -1px 0 transparent;
+  --tabs-rest-image: linear-gradient(
+    to right,
+    var(--tab-slot-bg) 0,
+    color-mix(in srgb, var(--tab-slot-bg) 52%, transparent) 8px,
+    color-mix(in srgb, var(--tab-slot-bg) 16%, transparent) 24px,
+    transparent 40px
+  );
+  --tabs-rest-seam: linear-gradient(
+    to right,
+    var(--tab-seam) 0,
+    color-mix(in srgb, var(--tab-seam) 52%, transparent) 8px,
+    color-mix(in srgb, var(--tab-seam) 16%, transparent) 24px,
+    transparent 40px
+  );
+
   /* 页签分组的色板（2026-10-19 加，模仿 Chrome 的标签页组）：数据驱动 —— 组只存色名，
      渲染处拼成 var(--group-<色名>)。八支都是浅色 pastel，**两套主题同值**（Chrome 亦然），
      芯片上的字恒用深色（--tab-group-text），别按主题翻。 */
@@ -584,6 +659,23 @@
      保住条与地面的差量（去描边后主编辑岛上沿的锐度由「地面压深 + 条提亮」这对
      拉伸共同兜住）。 */
   --bg-panel-head: #eff1f5;
+  /* 顶栏「局部亮槽」的浅色档（2026-11-30）：⚠️ 下面每一支都**显式同名覆盖** ——
+     浅色只覆盖同名变量，不写就继承深色段定义（三档显影 token 是 color-mix 派生式，
+     漏写会让浅色条带真的长出槽色与缝，首版就是这么漏的）。
+     浅色没有微光可隐：两档档位恒 1、槽色缝色恒透明，观感与线上逐像素一致。 */
+  --tabs-bar-bg: var(--bg-panel-head);
+  --tabs-idle-vis: 1;
+  --tabs-single-vis: 1;
+  --tab-seam: transparent;
+  --tab-slot-bg: transparent;
+  --tab-slot-idle: transparent;
+  --tab-slot-full: transparent;
+  --tab-slot-single: transparent;
+  --tab-seam-idle: none;
+  --tab-seam-full: none;
+  --tab-seam-single: none;
+  --tabs-rest-seam: none;
+  --tabs-rest-image: none;
   /* 卡片与面板的关系不变（浅色下几乎同色、靠 1px 描边分层），跟着地面走 */
   --bg-card: #fbfbfb;
   --bg-card-head: #fbfbfb;
@@ -601,6 +693,14 @@
      等于没有，只有压深才看得出「按下去」，所以这一支的方向与深色相反，
      别为了「两套主题同构」把它也翻过来。 */
   --bg-tab-hover: #e6e9ee;
+  /* 悬停态收口（同深色那支的说明）：浅色方向相反 —— 白底上「提亮」等于没有，悬停高光
+     块用掺黑一档平涂；竖线同理掺黑。--tab-text-hover / --tab-close* 只引用 --text 与
+     --text-dim（浅色段各自重定义），表达式与深色同一套；按防继承纪律仍显式写全。 */
+  --tab-hover-face: rgba(0, 0, 0, 0.05);
+  --tab-divider: rgba(0, 0, 0, 0.08);
+  --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
+  --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
+  --tab-close-hover: color-mix(in srgb, var(--text) 80%, transparent);
   /* 页签分组的色板（同深色那支，见那里的说明）：两套主题同值，别翻 */
   --group-blue: #8ab4f8;
   --group-red: #f28b82;

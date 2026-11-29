@@ -305,6 +305,14 @@ const stripItems = computed(() => {
   return out
 })
 
+/* 「单页签静默」（2026-11-30 用户口径）：条带里只剩一格（一个页签、没有分组芯片，
+   也没有第二个视图页签）时，槽底与右侧微光拖尾不再有任何存在理由 —— 没有未选中签
+   需要明度差对比，那截亮面纯粹是为托住右圆角而亮着，写代码时反而抢专注度。
+   此刻根节点挂 is-single-tab，CSS 侧把微光总开关 --tabs-vis 压到
+   --tabs-single-vis（深色 0 = 彻底隐去；悬停顶栏 / 拖拽仍会显影，见样式表）。
+   ≥2 格（多文件、开了设置页签、建了分组）走普通 --tabs-idle-vis 半隐档。 */
+const isSingleTab = computed(() => stripItems.value.length === 1)
+
 function onMouseDown(event, id) {
   // 中键关闭（auxclick 在部分时机不一致，统一在 mousedown 处理）
   if (event.button === 1) {
@@ -1161,12 +1169,11 @@ function toggleGroup(group, { fromGesture = false } = {}) {
    删除（用户口径：那样画左下 / 右下角会出现断裂和向内弯曲）。 */
 const GROUP_LINE_R = 8
 /** 选中页签的底色比页签盒**上抬**多少（2026-10-20 用户口径「被选中的样式高度应该和高亮的
- *  区域高度对齐」）。页签盒只有 30px 且贴底，而悬停高光是一块以条带中心为准的块（上下各留
- *  2.5px，见样式表 `:hover::before` 的 `inset`）。选中块的**上缘**要跟着那块走 —— 用
- *  box-shadow 往上多铺 2.5px（见样式表 `--active` 那条），下缘照旧铺到条带底缘、与编辑区
- *  连成一片。
- *  ⚠️ 三处必须同值：这里的 TAB_RAISE、`:hover::before` 的 `inset: -2.5px 0 2.5px`、
- *  `--active` 的 `box-shadow: 0 -2.5px …`。改一处就得改三处。 */
+ *  区域高度对齐」）。页签盒只有 30px 且贴底；选中块的**上缘**用 box-shadow 往上多铺 2.5px
+ *  （见样式表 `--active` 那条），下缘照旧铺到条带底缘、与编辑区连成一片。
+ *  ⚠️ 三处必须同值：这里的 TAB_RAISE、`:hover::before` 的 `inset: -2.5px 0 0 0`、
+ *  `--active` 的 `box-shadow: 0 -2.5px …`。（2026-11-30 上午「内缩圆角块」版本曾把
+ *  悬停高光与这道檐解耦成两处，同日悬停形状改回旧版后恢复三处同源。） */
 const TAB_RAISE = 2.5
 /**
  * 【几何不进响应式】（2026-11-11 按用户审阅的方案重写）
@@ -1639,8 +1646,14 @@ function onTabEnter(el) {
   <!-- is-dragging 的判据是 draggingId（二十改），不是 draggingIds.length：折叠组的芯片
        拖动时，块里一个可见组员都没有、draggingIds 是空数组，可它明明是拖拽的主语。
        挂不上的代价是实打实的 —— 抬层（--dragging 的 z-index: 100）与邻居的让位过渡
-       全都写在 .is-dragging 下面，于是芯片被右边的页签整块盖住、邻居瞬移不滑。 -->
-  <div ref="rootEl" class="editor-tabs" :class="{ 'is-dragging': !!draggingId, 'is-touch-drag': touchDrag }">
+       全都写在 .is-dragging 下面，于是芯片被右边的页签整块盖住、邻居瞬移不滑。
+       is-single-tab（2026-11-30）：条带只剩一格时挂上，槽底 / 暗缝 / 微光拖尾在
+       CSS 里据此沉入全隐档 —— 判据见脚本 isSingleTab。 -->
+  <div
+    ref="rootEl"
+    class="editor-tabs"
+    :class="{ 'is-dragging': !!draggingId, 'is-touch-drag': touchDrag, 'is-single-tab': isSingleTab }"
+  >
       <!-- TransitionGroup 直接反映 openTabIds / 视图 open 状态的变化，所以打开、关闭、
            切换、预览页签被顶替四种操作共用这一套进出场，workspaceStore 不用改。
            子项都带 key（文件 = 节点 id，视图 = `view:<id>`）。
@@ -1845,6 +1858,15 @@ function onTabEnter(el) {
       </svg>
     </TransitionGroup>
 
+    <!-- 「右侧空白」占位（2026-11-29，方案一「槽色只包住页签区」）：条带改收缩到
+         内容宽（flex: 0 1 auto + 16px 右尾垫）之后，这一格吃掉行内剩下的全部宽度，
+         用 --tabs-rest-image 把槽色渐隐回顶栏暗底 —— 亮面不再横贯全屏。
+         必须是条带的**兄弟**而不能进 TransitionGroup：放进条带里它会占一个 flex 位
+         （min-width 24 且 grow），把条带从「收缩到内容宽」重新撑胖 24px，渐隐也就
+         画到条带内部去了（首版实测 stripW 145 = 签 105 + 24 + 16，就是这么错的）。
+         放在外层后它是纯背景层，pointer-events 关掉，命中一律穿到根节点。 -->
+    <div class="editor-tabs__rest" aria-hidden="true" />
+
     <!-- 页签右键菜单（通用件，文件树同款）：打开题目（有 meta.url 才有）+ 分组 + 关闭 -->
     <ContextMenu
       v-if="menu"
@@ -1880,19 +1902,91 @@ function onTabEnter(el) {
      就「混成一块」（用户原话）；而且与侧栏那条「条」不同色，同屏两套条。
      选中页签是 --bg-tab-active（深色与池底同色）—— 一颗「通向下面池子的洞口」。
      向下那道墙影（--wall-shadow-tabs）已删（06:12）：接缝只靠条与代码内芯的色阶分。
-     页签栏底下那条 1px（--border-soft）2026-10-19 就删了。 */
-  background: var(--bg-panel-head);
-  /* 页签栏底下那条 1px（--border-soft）2026-10-19 删掉：Chrome 的页签条下面没有分隔线，
-     而那根线压在浅色主题里正好读成一道「页签栏投下来的阴影」。现在靠底色差断句 ——
-     栏底 --bg-panel-head、编辑区 --bg-editor-pane，选中页签与后者同色，直接连成一片
-     （原先「把线挪进条带再让选中页签盖住」那套机制因此整套删了）。
-     2026-11-18 06:30 曾在此加过一条 --island-edge 的 1px 发丝线（.editor-tabs::after）
-     与 z-index: 1，当天 06:55 按用户口径撤回：接缝样式恢复与线上一致 —— 无线、
-     无影、纯色差断句。后续改动别再往这条缝上添墨迹。 */
+     页签栏底下那条 1px（--border-soft）2026-10-19 就删了。
+     **2026-11-29 方案一（局部亮槽）**：深色段改为铺 --tabs-bar-bg（= 编辑区色）——
+     问题不在 #202022 的亮度，而在**面积**：页签只占左侧两三百像素，右侧大片空槽
+     平涂成亮灰就是全屏最大的一块亮面。现在外层退成暗底，槽色收进条带
+     （见 .editor-tabs__strip），右侧空白经 .editor-tabs__rest 渐隐透出这里。
+     底部那条 1px **白亮发丝线**（--tabs-bar-shadow）2026-11-30 按用户口径废弃：
+     「大脑会把白丝读成反光」，改用**暗缝线** rgba(0,0,0,0.42)（比编辑区更暗，读成
+     自然的物理微缝），且不再铺外层通栏 —— 收进两处：条带底部一条实缝
+     （--tab-track-seam，见 .editor-tabs__strip）、右侧空白经 rest 的 ::after 随槽底
+     同步渐隐（--tabs-rest-seam）。激活签照旧把缝盖在身下、直通编辑区。
+     ⚠️ 2026-11-18 06:55 撤过同位的「岛上沿线」，这次是用户点名的重写 —— 若要再动
+     这条缝，先回到这段注释。
+     浅色段不定义这些 token，走回退值（--bg-panel-head / none），观感与线上相同。 */
+  background: var(--tabs-bar-bg, var(--bg-panel-head));
+  /* 微光总开关（2026-11-30 用户口径「写代码时顶部彻底安静」）：槽底、暗缝与右侧
+     微光拖尾的可见度由 --tabs-vis 一支变量驱动，三档：
+       · 默认（编辑态，指针在代码区）：--tabs-idle-vis（深色 0.35 半隐 —— 多页签时
+         「亮白字 vs 暗灰字」照旧分得清谁是当前文件，灰雾退成一层极淡的托底）；
+       · 条带只剩一格（.is-single-tab，判据见脚本 isSingleTab）：--tabs-single-vis
+         （深色 0 = 槽底、暗缝、拖尾彻底隐去，单开 new.cpp 刷题时顶部纯净暗色）；
+       · 悬停顶栏 / 正在拖拽（.is-dragging / .is-touch-drag）：1 = 原版 Chrome 曲边、
+         槽底与微光拖尾完整显影，切完文件鼠标移回代码区又悄悄沉回暗面。
+     下游消费：条带的槽底 / 暗缝吃 --tab-slot-vis / --tab-seam-vis（见
+     .editor-tabs__strip），rest 的拖尾与缝走伪元素 opacity（渐变图不可插值，见
+     .editor-tabs__rest）。⚠️ 槽色 / 缝色的显影**不能用 calc(var(--tabs-vis) * 100%)
+     一支合成** —— 实测 calc 进 color-mix 百分位整条声明失效（计算值为空 → 恒透明），
+     所以这里按状态在 base.css 的三档显影 token（--tab-slot-{idle,full,single} /
+     --tab-seam-{idle,full,single}）里直接挑一支挂上去；--tabs-vis 只喂 rest 侧的
+     opacity。深浅两主题的档位值都在 base.css 显式定义（浅色恒显影、恒透明槽色）。 */
+  --tabs-vis: var(--tabs-idle-vis, 1);
+  --tab-slot-vis: var(--tab-slot-idle, transparent);
+  --tab-seam-vis: var(--tab-seam-idle, none);
+}
+
+/* 单页签静默档（2026-11-30）：特异性 (0,3,0) 压过上面的默认档；
+   下面的悬停 / 拖拽档以同特异性、更晚源序盖回来 —— 单页签 + 悬停照样完整显影。 */
+.editor-tabs.is-single-tab {
+  --tabs-vis: var(--tabs-single-vis, 1);
+  --tab-slot-vis: var(--tab-slot-single, transparent);
+  --tab-seam-vis: var(--tab-seam-single, none);
+}
+
+/* 显影档：悬停顶栏（rest 已 pointer-events: none，指针落进空白区也命中这里）、
+   鼠标拖拽与触屏拖拽一律完整亮出原版 Chrome 轮廓。悬停分支必须套 is-hoverable
+   门（lint：hover-without-gate），触屏设备本就没有悬停，门恰好也把它关掉。 */
+:where(html.is-hoverable) .editor-tabs:hover,
+:where(html.is-hoverable) .editor-tabs.is-single-tab:hover,
+.editor-tabs.is-dragging,
+.editor-tabs.is-touch-drag {
+  --tabs-vis: 1;
+  --tab-slot-vis: var(--tab-slot-full, transparent);
+  --tab-seam-vis: var(--tab-seam-full, none);
 }
 
 .editor-tabs__strip {
-  flex: 1 1 auto;
+  /* 方案一（2026-11-29）：由 1 1 auto 收成 **0 1 auto** —— 条带收缩到「页签 + 右尾垫」
+     的内容宽，不再铺满整行；剩下的宽度交给后面的 .editor-tabs__rest 渐隐。
+     页签溢出时照旧靠 flex-shrink + min-width: 0 收到可用宽、进横向滚动。
+     底色 = 槽色（深色 --tab-slot-bg，#202022 微压半档）：槽色只存在于**有页签的地方**
+     —— 条带自己的盒（含顶部让出的 5px 与右尾垫）就是槽的全部，Chrome 页签「挂在
+     槽上」的观感不变。浅色段不定义该 token，回退 transparent，露出外层的
+     --bg-panel-head，与线上逐像素一致。
+     ⚠️ 背景是元素盒背景，不随内容滚动（默认 attachment）—— 滚动中槽色恒铺满可见段，
+     正确。 */
+  flex: 0 1 auto;
+  /* 槽底 / 暗缝的**显影**（2026-11-30 微光总开关）：根节点按状态挂的
+     --tab-slot-vis / --tab-seam-vis（编辑态半隐 35%、单页签全透明、悬停 / 拖拽原档，
+     见 .editor-tabs 那三条规则），这里的 background-color 与 box-shadow 直接吃。不用伪元素 + opacity 的原因：
+     条带是滚动容器，abspos 伪元素会随内容滚（槽色与缝必须钉在**可见盒**上，
+     背景与 inset 阴影天然如此），而 opacity 会连页签一起隐掉。background-color
+     与等长影子列表的 box-shadow 都可插值，220ms 平滑显隐 —— 与 rest 侧伪元素的
+     opacity 过渡同一支缓动（下同），三处一层不差地同步沉浮。
+     浅色段把全部三档显影 token 显式定义为透明 / none（⚠️ 不写就会继承深色段的
+     定义，浅色会被污染 —— 第四次踩同一个坑，这次直接预防）。 */
+  background-color: var(--tab-slot-vis, transparent);
+  transition:
+    background-color 220ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* 暗缝线（2026-11-30 用户口径）：只铺在**有页签的条带**底部，比编辑区更暗一档、
+     读成「页签与编辑区之间的物理微缝」而非反光。页签画在它之上 —— 激活签是实色
+     洞口正好把它盖住，缝只在未选中签底下与右尾垫上可见，随后在 rest 里随槽底
+     同步渐隐。inset 阴影固定在盒边不随滚动 —— 条带滚动时缝恒在底缘，正确。
+     显影合成见上面 background-color 那段：缝色随 --tabs-vis 同步缩放（--tab-seam-vis），
+     与槽底一层不差地同沉浮。 */
+  box-shadow: var(--tab-seam-vis, none);
   display: flex;
   /* 页签与条带**底边对齐**（2026-10-20 用户口径「缩小高亮区域」，高度跟着页签自己的
      height 走，见 .editor-tabs__item 的 height）：选中页签仍要接住下面的
@@ -1906,7 +2000,7 @@ function onTabEnter(el) {
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  /* 条带两端**不留内边距**（十八改，用户口径「最左页签的外扩曲线虚假占用空间」）：
+  /* 条带两端不留内边距（十八改，用户口径「最左页签的外扩曲线虚假占用空间」）：
      页签顶到条带端缘。外扩脚贴端缘的两只由 is-strip-first / is-strip-last 关掉
      （CSS 伪元素与 SVG 包络线各有一处，见下面那两条规则）—— 此前两端各留 9px 给
      「可能顶到端缘的组芯片 + 它的外扩脚」，实测最左激活页签的左脚会悬空画出一段
@@ -1914,12 +2008,69 @@ function onTabEnter(el) {
      （≥20px），左向的脚根本伸不到端缘，这段预留只对右向的脚有意义，右向的那只
      现在按「贴端缘不画」处理，预留整个作废。条内所有坐标数学 —— SVG 绝对定位、
      measureGroupLines 的 rect 换算、useTabDrag 的 offsetLeft 槽位 —— 以条带边界
-     为原点，与内边距无关。 */
-  padding: 0;
+     为原点，与内边距无关。
+     **2026-11-29 方案一改「右独留 16px」**：条带收缩到内容宽之后，末位激活签的右脚
+     （::after 伸到盒右缘外 8px）再无条带的多余宽度可落、会被滚动容器裁平 —— 十八改
+     「贴端缘不画」的前提（条带铺满全宽、右向脚恒有地方落）不复存在，而那只脚又
+     **不能**关（用户 2026-10-20 口径：末位选中签要与左边对称地摊出去）。所以右端
+     以 16px 尾垫的形式把预留请回来：脚落在垫上、垫是槽色，观感与「脚落进条带空白」
+     逐像素相同。左端维持 0（is-strip-first 照旧关左脚）。尾垫宽与 base.css
+     --tabs-rest-image 渐变的 stop 是一组，改一处要同步看另一处。
+     拖拽兼容性（已核）：useTabDrag 的移动钳制用 clientWidth（含尾垫）→ 被拖块能推进
+     垫区；端缘标记 dragEdge 的判据用槽位模型的内容总宽（不含尾垫）→ 拖到垫区即触发
+     edge='last'，与旧行为一致。 */
+  padding: 0 16px 0 0;
 }
 
 .editor-tabs__strip::-webkit-scrollbar {
   height: 0;
+}
+
+/* 「右侧空白」占位（2026-11-29，方案一）：条带收缩后行内剩下的全部宽度都归它，
+   用 --tabs-rest-image（深色：槽色多段 ease-out 渐隐，40px 内化完）把槽色平滑化开、
+   透出外层顶栏暗底 —— 亮面收敛到「有页签的地方」，右侧几百像素彻底安静。
+   条带自身已垫 16px 槽色尾垫托住末位激活签的右脚，这里从 0 起渐隐即可：
+   「末签之后」实得 16px 实槽 + 16→56px 渐隐带（2026-11-30 方案三：拖尾由 120px
+   砍到 56px、线性换多段先快后慢 —— 线性渐变的起止折痕偏硬、拖尾偏长，在近黑底上
+   读成「屏幕漏光」；收短 + 非线性衰减后只剩「托住反圆角外沿」的一点点余韵）。
+   浅色段不定义该 token（回退 none → 全透明），露出外层 --bg-panel-head，
+   与线上观感相同。pointer-events: none：纯背景层，命中一律穿到根节点。
+   2026-11-30 微光总开关：渐变图与渐隐缝都搬进伪元素、走 **opacity** 显隐
+   （background-image 渐变之间不可插值，opacity 可以），由根节点 --tabs-vis 驱动 ——
+   编辑态 0.35 半隐、单页签全隐、悬停 / 拖拽完整显影，与条带侧的
+   background-color / box-shadow 过渡同一支缓动、同一时长，三处同步沉浮。
+   2026-11-30 补 ::after 暗缝线：条带底部那条实缝（--tab-seam-vis）在 rest 这边
+   接力 —— 前 8px 保持实缝（对齐条带尾垫，托住末位签右脚那段的读感），随后随槽底
+   在同一段落里化完（transparent 40px）。用渐隐的暗缝而不是直接断掉，是为了避免
+   「条带右端缝线戛然而止」的新接缝。 */
+.editor-tabs__rest {
+  flex: 1 1 0;
+  min-width: 24px;
+  position: relative;
+  pointer-events: none;
+}
+
+.editor-tabs__rest::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--tabs-rest-image, none);
+  opacity: var(--tabs-vis, 1);
+  transition: opacity 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.editor-tabs__rest::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  pointer-events: none;
+  background: var(--tabs-rest-seam, none);
+  opacity: var(--tabs-vis, 1);
+  transition: opacity 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .editor-tabs__item {
@@ -2014,70 +2165,69 @@ function onTabEnter(el) {
   -webkit-touch-callout: none;
 }
 
-/* 悬停（2026-10-10 改；2026-10-20 两次改外形与位置；2026-11-12 定稿「上实下隐」）：从
-   「页签下沿一条 1px 细线从中心展开」换成**一整块底色**，形状与选中签**1:1 重合**：
-   `inset: -2.5px 0 0 0` + `border-radius: 8px 8px 0 0` —— 顶边越过页签盒 2.5px（正好追平
-   选中签那道 2.5px 的上檐）、左右与盒同宽、顶部 8px 圆角同径同圆心。
-   为什么要 1:1：点击悬停签把它切成选中签时，人眼最敏感的是「上檐位置、宽度、顶弧」这三样，
-   对齐之后那一瞬是原地换色，没有任何大小跳变。
+/* 悬停（2026-10-10 改；2026-10-20 两次改外形与位置；2026-11-12 定稿「上实下隐」；
+   2026-11-30 上午曾重写成「页签内部的内缩圆角块」，同日按用户口径**改回本版形状** ——
+   内缩块虽然与激活签拉开了形态，但也丢了「点击悬停签切成选中签是原地换色」的 1:1 手感。
+   ⚠️ 上轮的前景收口保留：高光面用 --tab-hover-face 平涂档（不再回到亮灰渐变提亮）、
+   文字落 --tab-text-hover（--text 与 --text-dim 的 6:4 实色混合，深色下 ≈ 74% 白，
+   夹在未选中的 61% 与激活的 83% 之间）—— 形状回旧版、亮度不回，激活签仍是整条顶栏
+   最清晰的一格。）
+   形状与选中签**1:1 重合**：`inset: -2.5px 0 0 0` + `border-radius: 8px 8px 0 0` ——
+   顶边越过页签盒 2.5px（正好追平选中签那道 2.5px 的上檐）、左右与盒同宽、顶部 8px
+   圆角同径同圆心。为什么要 1:1：点击悬停签把它切成选中签时，人眼最敏感的是「上檐位置、
+   宽度、顶弧」这三样，对齐之后那一瞬是原地换色，没有任何大小跳变。
    底部**不画底角**：用纵向渐变把那 ~8px（正好是外扩脚的高度）化到 transparent。于是
    —— 没有凸圆角去和外扩脚的凹弧反向相撞，没有直角去硬撞底下的编辑区，也没有一条灰缝：
-   高光化开之后露出来的就是条带自己的 --bg-panel-head，与「条带上没有页签」处的观感一致。
+   高光化开之后露出来的就是条带自己的底色（方案一后为 --tab-slot-vis 槽底，隐退档下
+   即外层暗底），与「条带上没有页签」处的观感一致。
    （2026-11-12 试过、均放弃的两版：
    ① 「四面等距 2.5px + 圆角 5.5px 的同心胶囊」—— 四个圆心确实重合，但底部留下一条 2.5px
       的灰槽，深色主题里就是一条灰线；
    ② 「贴底直角 + 选中签 z-index 当模具」—— 底角确实零缝了，但高光在底部直挺挺撞上编辑区，
       和左侧选中签的凹脚并排看仍是两块面，且底边那条硬边在浅色主题里更扎眼。）
-   取 --bg-tab-hover（深色比页签栏底 --bg-panel-head 提亮 6 阶、浅色压深 6 阶 —— 两套主题方向
-   相反，原因写在 base.css 那两条注释里），过渡走基类那几行。
    三条注意：
-   - **原本刻意没加悬停闸门**（2026-10-30 补上）：触屏上这层底色不会「误伤」——手指点页签
-     必定把它切成选中态，选中规则的背景会盖住这里（见下面两条注释）。但它会**粘住**：
-     点完之后指针已经离开，那块高光却留在原地。现在统一走 html.is-hoverable
-     （services/hoverCapability.js，手指按下就关、鼠标一动就开），全站只有这一套判据。
+   - 触屏上这层高光会**粘住**（点完之后指针已经离开，高光留在原地），统一走
+     html.is-hoverable（services/hoverCapability.js）闸门挡掉。
    - 必须写在 .editor-tabs__item--active 那组**之前**，靠顺序让选中色胜出。
    - 高光与选中签**同构**（都是 `8px 8px 0 0`），所以下面 `:hover` 把盒自身的圆角归零不是
-     「换形状」，只是别让盒上再挂一个会过渡的 8px、与 ::before 错拍。 */
+     「换形状」，只是别让盒上再挂一个会过渡的 8px、与 ::before 错拍（激活签由
+     `--active:hover` 同特异性写回，见下面选中段）。 */
 :where(html.is-hoverable) .editor-tabs__item:hover {
   /* 底色交给下一条的 ::before；自身透明，否则整盒又铺一层实色、把底部那段渐变盖死。 */
   background: transparent;
-  color: var(--text);
+  /* 文字不提到 --text（≈激活纯白）—— 落未选中与激活之间（2026-11-30 前景收口）。 */
+  color: var(--tab-text-hover);
   /* 圆角一并移交（留着会在盒上压出一个看不见但会过渡的 8px，划过去时与 ::before 错拍）。 */
   border-radius: 0;
 }
 
-/* 悬停高光块（2026-10-20 加；2026-11-12 改成「上实下隐」的天幕渐变）：顶边、宽度、顶部圆角
-   与选中态逐项重合（见上一条），只有底部的**不透明度**是渐变的 —— 高光在脚部那 8px 里自己
-   化掉，不留下任何一条能与别的东西「相撞」的边。
+/* 悬停高光块（2026-10-20 加；2026-11-12 改成「上实下隐」的天幕渐变；2026-11-30 上午
+   曾改「内缩圆角块」、同日随悬停形状一并改回本版）：顶边、宽度、顶部圆角与选中态逐项
+   重合（见上一条），只有底部的**不透明度**是渐变的 —— 高光在脚部那 8px 里自己化掉，
+   不留下任何一条能与别的东西「相撞」的边。
    排除三种状态：
    - `--active`：选中页签有自己的底色（贴底、连编辑区），悬停不该再叠一块；
+     ⚠️ 必须排除还因为激活签的 ::before 是它的左脚（见下面选中段）—— 内容式
+     `content: ''` 一旦落上去就把脚顶掉了；
    - `--pressing`：长按进度要**整盒**（进度从整块底色走到 --bg-tab-hover，见下面那条）；
    - `--dragging`：拖动中页签已浮起，整盒底色才像「被拎起来的那一张」。
    `z-index: -1` 落在内容之下 —— 由页签自己的 `isolation: isolate` 兜住，不外泄到条带。
    ⚠️ 渐变只在**最后 20%**（≈8px）里降到透明，50% 之前必须是实色：这一段是页签的主视觉，
    一早就开始渐变会让高光整体「发灰、没底气」（2026-11-12 实测 45% 那一档放在 60% 处就虚了）。
-   2026-11-12 曾把起点推到 70% 试过一版（实色段更长），用户看过后要求**只提亮、不改起点**，
-   已退回 50% / 45%@80% —— 别按「越实越亮」的思路再往后推。
-   ⚠️ 高光面**不是**直接用 `--bg-tab-hover`（2026-11-12 提亮）：把它与主题文字色 `--text`
-   按 32:1 掺一档（深色主题 → 提亮 ≈5 阶到 #2d2d30，浅色主题 → 压深，两套主题的观感
-   方向都是「浮起来」，不用分叉）。这一档是两次下调后的结果：+9 时用户觉得「稍微亮了
-   一点」，+7 时仍要「再降低一点」，落到 +5。提亮**只抬高整支色**，渐变的四个位置一个
-   没动：50% 之后照样是那 11 级落差，只是每一级都整体上移。
-   ⚠️ `color-mix` 是必须的（主题色是十六进制变量，没有别的办法给同一支色加 alpha）；
-   目标浏览器都支持它 —— 项目里老版本 WebView 本来也跑不起 WASM 引擎。 */
+   ⚠️ 高光面用 --tab-hover-face（2026-11-30 亮度收口定档：深色白 4.5% / 浅色黑 5% 的
+   平涂档，比槽底微亮一阶即止 —— 旧版「--bg-tab-hover 掺 3% --text ≈ +5 阶」的提亮随
+   「抢风头」复盘废弃）。渐变的四个位置（0 / 50% / 80% / 100%）与旧版逐字一致，只换了
+   面色 —— 形状与亮度两个维度从此各管各的，再调谁都不带谁。 */
 :where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging)::before {
   content: '';
   position: absolute;
   /* 顶 -2.5 = 追平选中签的上檐；左右 0 = 与盒同宽；底 0 = 铺到底，靠渐变消隐而不是靠收边 */
   inset: -2.5px 0 0 0;
-  /* 高光面：主题底 + 3% 文字色（深色提亮 / 浅色压深；32:1 ≈ 深色 +5 阶 → #2d2d30）。
-     ⚠️ 只换色、**不换位置**：下面的 0 / 50% / 80% / 100% 与提亮前逐字一致。 */
-  --hover-face: color-mix(in srgb, var(--bg-tab-hover) 97%, var(--text));
   background: linear-gradient(
     180deg,
-    var(--hover-face) 0%,
-    var(--hover-face) 50%,
-    color-mix(in srgb, var(--hover-face) 45%, transparent) 80%,
+    var(--tab-hover-face) 0%,
+    var(--tab-hover-face) 50%,
+    color-mix(in srgb, var(--tab-hover-face) 45%, transparent) 80%,
     transparent 100%
   );
   /* 上圆下平，与页签本体同构；下两角是直角但已经化到透明，看不出角 */
@@ -2088,11 +2238,13 @@ function onTabEnter(el) {
 
 /* 选中：**只有底色**（2026-10-10 起不再有顶部高亮条）。点选页签看见的动画就是
    底色从页签栏底色淡入到 --bg-tab-active（顺带文字转亮），过渡写在上面基类那两行。
-   `--active:hover` 那一条**不是冗余**：`.editor-tabs__item:hover` 的特异性是 (0,2,0)，
-   高过单写 `.editor-tabs__item--active` 的 (0,1,0) —— 少了它，鼠标停在当前页签上时
-   底色会被换成 --bg-tab-hover（选中色一闪一闪）。两条同为 (0,2,0)，靠这里的顺序取胜。
-   同理，`--active:hover` 还要把 border-radius 写回 `8px 8px 0 0` —— 它压的是上一条 `:hover`
-   给盒留的 `border-radius: 0`，不写回来悬停当前页签时下沿也会跟着变成直角之外的形状。 */
+   `--active:hover` 那一条**不是冗余**（2026-11-30 悬停形状改回旧版后随盒级 `:hover`
+   一并恢复，当天上午「内缩圆角块」版本曾删过）：`.editor-tabs__item:hover` 的特异性
+   是 (0,2,0)，高过单写 `.editor-tabs__item--active` 的 (0,1,0) —— 少了它，鼠标停在
+   当前页签上时底色会被盒级 :hover 换成 transparent（选中色一闪一闪）。两条同为
+   (0,2,0)，靠这里的顺序取胜。同理，`--active:hover` 还要把 border-radius 写回
+   `8px 8px 0 0` —— 它压的是上一条 `:hover` 给盒留的 `border-radius: 0`，不写回来
+   悬停当前页签时顶部圆角会被抹成直角。 */
 .editor-tabs__item--active,
 :where(html.is-hoverable) .editor-tabs__item--active:hover {
   /* z-index: 1（2026-11-12 加）：选中签连同它那两只**画在盒子外面**的外扩脚，必须盖住
@@ -2103,6 +2255,11 @@ function onTabEnter(el) {
   z-index: 1;
   background: var(--bg-tab-active);
   color: var(--text);
+  /* 选中签再加半档字重（2026-11-30 用户口径）：密集 6–8 个页签时，余光扫过整条顶栏
+     靠「最亮 + 略粗」两层信号定位当前文件，比只靠亮度更快。这半档是**唯一**的额外
+     提清晰度手段 —— 槽底与编辑区的柔和明度差刻意保住，别再为这件事把槽底调亮回去
+     （用户明确要求）。 */
+  font-weight: 500;
   border-radius: 8px 8px 0 0;
   /* 选中块的上缘**上抬 2.5px**，与悬停高光的上缘齐平（2026-10-20 用户口径「被选中的样式
      高度应该和高亮的区域高度对齐」）。做法不是撑高盒子（那会把页签顶掉、内容跟着偏），
@@ -2111,8 +2268,8 @@ function onTabEnter(el) {
      净效果就是上缘抬了 2.5px、下缘一个像素没动（仍铺到条带底缘、与编辑区连成一片，
      两只脚照旧接得上）。
      圆角不用另给：影子继承 border-radius，抬起后露出的那段弧仍是 8px，与盒子自己的顶角同心。
-     ⚠️ 两处同值 2.5：这里、脚本的 TAB_RAISE（包络线顶边靠它算）。悬停块那边靠
-     `inset: -2.5px …` 顶上来追平这道檐 —— 三个数同源，改一处另外两处都要跟着看。 */
+     ⚠️ 两处同值 2.5：这里、脚本的 TAB_RAISE（包络线顶边靠它算）。悬停高光块已于
+     2026-11-30 改成内缩圆角块、不再追平这道檐（见上面悬停段），第三处同源已解耦。 */
   box-shadow: 0 -2.5px 0 0 var(--bg-tab-active);
 }
 
@@ -2158,6 +2315,47 @@ function onTabEnter(el) {
    `transform: translateX(8px)` 也躲不掉**，实测 scrollWidth 1164 → 1172 一样多）。条带
    滚到最右时多出的这 8px 空白，正好就是这只脚落地的地方，所以留着不管。 */
 .editor-tabs__item--active.is-strip-first::before {
+  display: none;
+}
+
+/* ------------------------------------------------- 相邻未选中页签的极淡短竖线
+   （2026-11-30 用户口径，可选微调采纳）：1px × 14px、右缘垂直居中，rgba 白 6%
+   （浅色掺黑 8%）—— 多页签排满时给一条物理节奏线，像原生 Chrome。
+   画在**非激活签**的 ::after 上（激活签的 ::after 被右脚占着）—— 副产物是激活签
+   左侧那道线天然不存在（左邻的右缘线被下面「右邻是激活签」的规则关掉），激活签
+   周围永远干净。 */
+.editor-tabs__item:not(.editor-tabs__item--active)::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: var(--tab-divider);
+  pointer-events: none;
+}
+
+/* 竖线的隐没规则（2026-11-30）：激活签 / 组芯片左邻、条带末位不画；悬停（自身或
+   右邻）不画 —— 旁边多一条线会破坏悬停高光的柔和轮廓；按压 / 就绪 / 拖动这些整盒态
+   也不画。:has() 向右看一个兄弟；悬停分支必须套 is-hoverable 门（lint：
+   hover-without-gate）。⚠️ 这里 (0,2,0) 压得过下面按压段那条 display:none（0,1,0），
+   所以整盒态要在这一条里自己列全。
+   ⚠️ **激活签必须逐条排除**（2026-11-30 修）：激活签的 ::after 是它的**右脚**
+   （反圆角凹弧），这些 display:none 一旦命中就把脚藏掉 —— 圆角脚当场变直角（用户
+   实拍抓到的正是「鼠标放到激活签上 → 右脚消失」）；is-strip-last 那条还连带违反
+   2026-10-20 口径「选中态条带末位页签的右脚不要关」。所以：条带末位、右邻是芯片、
+   自身悬停、右邻悬停四条分支全部带 :not(--active)。
+   按压 / 就绪 / 拖动三条**不带**排除：那是整盒反馈态（底色整块换走），脚留着就是
+   两块挂在页签下面的补丁（见下面按压段的原版口径），激活签同样该藏。 */
+.editor-tabs__item:not(.editor-tabs__item--active).is-strip-last::after,
+.editor-tabs__item:has(+ .editor-tabs__item--active)::after,
+.editor-tabs__item:not(.editor-tabs__item--active):has(+ .editor-tabs__chip)::after,
+:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active)::after,
+:where(html.is-hoverable) .editor-tabs__item:not(.editor-tabs__item--active):has(+ :hover)::after,
+.editor-tabs__item--pressing::after,
+.editor-tabs__item--armed::after,
+.editor-tabs__item--dragging::after {
   display: none;
 }
 
@@ -2570,6 +2768,10 @@ function onTabEnter(el) {
   height: 16px;
   border-radius: 3px;
   opacity: 0;
+  /* × 的亮度单独定档（2026-11-30 三档前景）：默认 50% 白，指针压到 × 上再提到 80%
+     （见下面 :hover 那条）。不再靠 opacity 调暗 —— 从页签继承的 color 各态不同，
+     同一支 opacity 在选中签 / 悬停签上会得到两种亮度。 */
+  color: var(--tab-close);
   /* 藏着的时候也必须不许点：opacity: 0 的元素照样参与命中测试，而 × 正好长在页签
      最右端（15px 框 + 7px 右内边距），触屏上指腹一压就落在这里 —— 页签看着没变、
      却直接关掉了。露出来时才把指针收回来（见下面两条）。 */
@@ -2582,27 +2784,30 @@ function onTabEnter(el) {
    触屏改走下面那条 —— 先点亮页签（选中态）再露出 ×，即「第一次只打开标签并显示关闭按钮，
    再点关闭才关闭」。
    ⚠️ 别退回 `@media (hover: hover)`：有些安卓浏览器同时报 hover: hover，那条挡不住
-   （见文件末尾「触屏上的 ×」那段的第 ① 条），而这里一旦漏了，症状是**误关页签**。 */
+   （见文件末尾「触屏上的 ×」那段的第 ① 条），而这里一旦漏了，症状是**误关页签**。
+   （2026-11-30：露出后不再压 opacity —— 50% 白的档位由 --tab-close 自己的 alpha 给，
+   选中签与悬停签因此逐像素同档；鼠标的 :hover 粘滞仍由 html.is-hoverable 挡。） */
 :where(html.is-hoverable) .editor-tabs__item:hover .editor-tabs__close {
-  opacity: 0.75;
+  opacity: 1;
   pointer-events: auto;
 }
 
 .editor-tabs__item--active .editor-tabs__close {
-  opacity: 0.75;
+  opacity: 1;
   pointer-events: auto;
 }
 
-/* × 自己悬停：整枚图标提亮到不透明 + 一块圆角底。
-   ⚠️ 第一条 `...:hover .editor-tabs__close:hover` 不是冗余（2026-11-12 修）：原来只写裸的
-   `:where(html.is-hoverable) .editor-tabs__close:hover`（0,2,0），被上面「页签悬停露出 ×」
-   那条 `.editor-tabs__item:hover .editor-tabs__close`（0,3,0）压着 —— 于是从 2026-10-20
-   加进来起，这条 opacity: 1 就**一次都没生效过**（实测三套主题下指针停在 × 上，opacity
-   恒为 0.75）。补一个 (0,4,0) 的复合选择器才压得住；裸的那条留着兜底（例如 × 不在页签里）。
+/* × 自己悬停：图标提亮到 --tab-close-hover（80% 白）+ 一块圆角底。
+   ⚠️ 第一条 `...:hover .editor-tabs__close:hover` 不是冗余（2026-11-12 修）：裸的
+   `:where(html.is-hoverable) .editor-tabs__close:hover` 是 (0,2,0)，会被上面「页签悬停
+   露出 ×」那条 (0,3,0) 压住 —— 历史上一度连提亮都不生效。现在两条 opacity 已同为 1，
+   但提亮档 / 底色仍靠这个 (0,4,0) 的复合选择器压过页签级任何同属性声明；裸的那条留着
+   兜底（例如 × 不在页签里）。
    触屏「非激活页签一律不露 ×」那条是 (0,3,0)，仍靠 html.is-hoverable 闸门挡着，不靠权重。 */
 :where(html.is-hoverable) .editor-tabs__item:hover .editor-tabs__close:hover,
 :where(html.is-hoverable) .editor-tabs__close:hover {
   opacity: 1;
+  color: var(--tab-close-hover);
   background: var(--bg-control-hover);
 }
 
@@ -2737,8 +2942,11 @@ function onTabEnter(el) {
   filter: saturate(0.7);
 }
 
+/* 悬停恢复（2026-11-30 收口）：饱和度照旧恢复（发闷的降饱和是静止态专属），
+   亮度只回到 0.75 —— 旧版回到 1（满彩）会把悬停签的图标抬到与激活签平级，
+   悬停不能抢激活签的主次（同日文字档 --tab-text-hover 的同一口径）。 */
 :where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active) .editor-tabs__icon {
-  opacity: 1;
+  opacity: 0.75;
   filter: none;
 }
 </style>
