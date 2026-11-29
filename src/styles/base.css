@@ -55,6 +55,7 @@
      提亮才符合「浮起来、可点」。#28282a 比条（#202022）亮一档，B 尾数已清。
      仍然**不要复用 --bg-hover-soft** —— 贴上来几乎看不见；--bg-hover 又亮过头。 */
   --bg-tab-hover: #28282a;
+
   /* 页签分组的色板（2026-10-19 加，模仿 Chrome 的标签页组）：数据驱动 —— 组只存色名，
      渲染处拼成 var(--group-<色名>)。八支都是浅色 pastel，**两套主题同值**（Chrome 亦然），
      芯片上的字恒用深色（--tab-group-text），别按主题翻。 */
@@ -156,6 +157,36 @@
      消费者只有 .pane--editor（单窗格）与 .pane--tests 两座外岛；分屏窗格不挂
      （4px 窄缝里叠影会糊）。折叠态的 1px 卡必须显式归零（见 .pane--tests.is-collapsed）。 */
   --island-ambient: none;
+
+  /* ---- 岛屿几何（2026-11-29「岛间缝隙审查」后从四处手算收拢成 token）----
+     三层间距按「外宽内紧」定档：外框 8 ≥ 主缝 6 ≥ 子缝 6 / 圆角 10。
+     为什么是 6 而不是沿用的 4：审查实测两条硬伤都卡在这 2px 上 ——
+       ① **呼吸边**：分隔条悬停铺的那条轨道是 4px，而缝只有 4px ⇒ 1px 地面都不剩，
+          轨道把缝填死了（读起来是「两块岛被焊在一起」而不是「缝里浮着一条东西」）。
+          准则要求「缝宽 ≥ 轨道宽 + 两侧各 1px」，于是 4 + 1 + 1 = 6。
+       ② **深色主题的对比度下限**：十套里有五套（dark / midnight / forest / dusk / oled）
+          面地对比只有 1.09~1.20:1，且全都没有 --island-rim 与 --island-ambient，
+          边界只剩色阶一条线索 —— 准则给这种情况的下限就是 6~8px。
+          浅色四套 1.30~1.44:1 且有微影，4px 本来就成立，升到 6 只是统一口径（圆角比 4/10 = 0.40
+          压在经验区间下沿，6/10 = 0.60 才进中位）。
+     代价值得：主缝 +2px、每条子缝 +2px（侧栏 + 左右双分屏最坏多 8px 水平）。
+     ⚠️ 这两个值**只在这里定义**：主缝由 `.splitter` 的「热区宽 − 负外边距」算出、
+     子缝由窗格的「透明边框 ×2 + 网格负外边距」算出，两处都读变量做 calc，
+     别再回到「写死 4 / 写死 2」—— 那样改缝宽要同时动四个文件。 */
+  --workspace-pad: 8px;
+  /* 主岛缝：侧栏（或折叠后的图标栏）↔ 编辑区 */
+  --island-gap: 6px;
+  /* 子分屏缝：编辑区内部的窗格之间（含停靠的评测岛） */
+  --pane-gap: 6px;
+  /* 岛的圆角。分屏窗格的外框圆角 = 本值 + 子缝的一半（同心），见 EditorPaneGrid */
+  --island-radius: 10px;
+  /* 分隔条的抓取热区（与视觉缝宽解耦：热区永远比缝宽，靠透明溢出解决「好点」）。
+     触屏 24px 那条在使用方本块末尾的媒体查询里覆盖 */
+  --splitter-hit: 10px;
+  /* 分隔条悬停轨道的粗细。它是**缝里的一个物件**，必须窄于缝：
+     实际宽度 = min(本值, 缝宽 − 2px) —— 两边各留 1px 地面，缝才没被填掉 */
+  --splitter-track: 4px;
+
   /* （侧栏路由变量 --bg-sidebar 与墙影 --wall-shadow 2026-11-18 05:44 引入、05:48 删、
      05:54 确认不再需要：便当盒下侧栏就是一座普通岛，铺 --bg-panel 即可。） */
   /* 页签栏 ↔ 代码区之间的影（--pit-shadow 坑口内阴影、--wall-shadow-tabs 页签栏墙影）
@@ -172,13 +203,15 @@
      （border-box 相接的结构性毛病），要么与其它空隙画法不一致（用户：「阴影不匹配」，
      「圆角不匹配」）。别再回去。
      ⚠️ 也别在外层加 `0 0 0 1px` 实环：那是把「空隙」读成「线」。 */
-  /* 分屏缝的悬停 / 拖动反馈（2026-11-18 05:39 改版：从「2px 线」改成**整条缝的微光洗**）。
-     旧线的问题：20% 的黑压在缝上，浅色下比地面深得离谱，等于把分割线换个颜色又画回来
-     （用户原话「拖拽的部分在浅色模式下颜色更深」）。现在整条 8px 缝只罩一层 6% 的
-     反向微光：深色下白微光（缝被捏亮）、浅色下黑微影（缝被捏实），都只偏离地面约
-     11~14 阶 —— 是「地面被按住」，不是「一条线」。
-     ⚠️ 不是 --splitter-line：那支是两栏主分隔条的蓝；也别把透明度加回 .2：那是分割线的强度。 */
-  --pane-gutter-wash: rgba(255, 255, 255, 0.06);
+  /* 分隔条（2026-11-29 方案三：收束轨道 + 中心把柄）的两支中性墨：
+     `--sp-track-hover` 是悬停时铺在**缝里**的那条轨道（宽度见 .ide-splitter__track 的
+     min()，恒比缝窄 2px），`--sp-neutral` 是中心那颗 2×28 的短把柄。同一支墨的两档
+     （7.5% / 28%）—— 轨道只是把缝压深一档，把柄才是能看见的实体。按下 / 拖动时不读
+     这两支，换 `--splitter-line` 的主题蓝。
+     历史：2026-11-18 05:39 起分屏缝用的是 8px 微光洗（--pane-gutter-wash），
+     2026-11-29 两条分隔条统一成这一套，那支随之删除。 */
+  --sp-track-hover: rgba(255, 255, 255, 0.075);
+  --sp-neutral: rgba(255, 255, 255, 0.28);
 
   /* 文件树的目录范围线：刻意比 --border-soft 更淡，常显也不扎眼 */
   --tree-guide: rgba(255, 255, 255, 0.10);
@@ -321,7 +354,8 @@
   --confetti-3: #f2c94c;
   --confetti-4: #b28dff;
 
-  /* 分隔条显影的那条线（悬停 / 键盘聚焦 / 拖拽三态同色，见 App.vue 的 .splitter__line）。
+  /* 分隔条按下 / 拖动 / 聚焦时「点亮」的那支蓝：把柄本体，以及轨道 15% 的染色
+     （见文件末尾的 .ide-splitter）。
      2026-10-11：先由 --focus 亮蓝改成中性灰，当天又改回蓝 —— 要求是「蓝、比 --focus
      暗一点、颜色要干净」。做法是在同一色相（≈204°）上把亮度压一档、饱和度保持 100%
      （#007acc → #0066ad），不掺灰也不降饱和，所以不发闷、不发脏。 */
@@ -641,9 +675,11 @@
   /* （侧栏墙影 2026-11-18 05:19 定义、05:37 随「侧栏与地面同色」口径一并删除。） */
   /* （页签栏墙影 --wall-shadow-tabs 已删，见深色那支的说明 —— 浅色下那笔 10% 的
      黑同样撤掉，接缝只靠条（--bg-panel-head 245）与纸（#ffffff）的色阶。） */
-  /* 分屏缝的悬停 / 拖动微光洗（见深色那支的说明）：浅色下用 6% 的黑 —— 缝从 #f1f1f1
-     收到 #e3e3e3，看得见但仍是同一族中性色，绝不到旧线那种 #b6b6b6 的分割线强度。 */
-  --pane-gutter-wash: rgba(0, 0, 0, 0.06);
+  /* 分隔条的两支中性墨（见深色那支的说明）：浅色下不「提亮」而是压深 —— 白底上
+     7.5% 的黑约合 #e9ebee 一档，正好把 4px 缝从地面色（--bg-ground）里压出来；
+     把柄 28% 是能一眼认出的短杠，但远不到 #616161 那种「分割线」强度。 */
+  --sp-track-hover: rgba(20, 28, 40, 0.075);
+  --sp-neutral: rgba(20, 28, 40, 0.28);
 
   /* 文件树的目录范围线：浅色下同等的「看得见但不抢戏」 */
   --tree-guide: rgba(0, 0, 0, 0.12);
@@ -1403,10 +1439,11 @@
      `inset 0 0 0 1px` 的主题**（--island-rim 在这里覆盖回全包几何）：纯黑底上「去描边」
      赖以定边的色阶反差根本不存在，不画 1px 实灰就没有轮廓。别为了「统一无框」把它删了。 */
   --island-rim: inset 0 0 0 1px #52525b;
-  /* 分割条提示光洗（见深色那支的说明，2026-11-18 05:39 起从「2px 线」改成整条缝的洗）：
-     本主题「反馈必须看得见」，半透明的洗在纯黑缝上够用 —— 50% 白整条罩下去，
-     拖动时是「这条缝被按亮了」，不引入黑底之外的新颜色。 */
-  --pane-gutter-wash: rgba(255, 255, 255, 0.5);
+  /* 分隔条的中性墨（见深色那支的说明）：本主题「反馈必须看得见」，纯黑缝上 7.5% 的
+     白几乎不可见，轨道 / 把柄各提一档 —— 轨道 22% 让缝「被按住」，把柄 55% 是个
+     一眼能认的短杠。按下 / 拖动仍换 --splitter-line（本主题那支是亮青蓝）。 */
+  --sp-track-hover: rgba(255, 255, 255, 0.22);
+  --sp-neutral: rgba(255, 255, 255, 0.55);
 
   --text: #ffffff;
   --text-dim: #e0e0e0;
@@ -1942,6 +1979,156 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 
 :where(html.is-hoverable) .app-dialog__btn--danger:hover:not(:disabled) {
   background: var(--danger-bg-hover);
+}
+
+/* ---------------------------------------------------------------------------
+   可拖拽分隔条：收束轨道 + 中心把柄（方案三，2026-11-29）
+
+   两条分隔条 —— App.vue 的两栏主分隔条、EditorPaneGrid 的分屏缝 —— 共用这一层。
+   此前它们各画各的（主分隔条一条蓝线、分屏缝一层 8px 微光洗），2026-11-29 用户定下
+   这一套，两种分隔条从此同一种语言：
+
+     · 静置：**什么都不画**（轨道与把柄 opacity: 0）—— 空隙仍只由纯地面交代；
+     · 悬停（仅可悬停设备）：80ms 后浮出。轨道**收在缝里、两侧各留 1px 地面**（2026-11-29
+       「岛间缝隙审查」：原先 4px 轨道铺在 4px 缝里，一个地面像素都不剩，读起来是两块岛
+       被焊在一起），两端各退让 10px，中心一颗 2×28 的短把柄。80ms 是防「扫过」的防抖 ——
+       指针横穿界面时不该每条缝都闪一下；
+     · 按下 / 拖动 / 键盘聚焦：0ms 立即亮，把柄换主题蓝并沿缝拉长到 44，轨道染
+       `--splitter-line` 的 15%。把柄换蓝 = 「你捏住它了」，轨道那点蓝只是把缝染热 ——
+       两者都不画成一条贯通的分割线（2026-11-18 否掉的老样子：浅色下比地面深得突兀）。
+
+   ⚠️ 这一块**只写视觉与状态**，不写 position：两个使用方的定位模型完全不同 ——
+   主分隔条是 flex 项（占宽 + 负外边距），分屏缝是绝对定位（按 --splitter-at 换算）。
+   在这里写 `position: absolute` 会把主分隔条从文档流里摘出去，布局当场塌。
+
+   ⚠️ 触屏（pointer: coarse）：热区由使用方放大到 24px（`--splitter-hit`），把柄常显
+   0.45 —— 没有悬停，再藏起来就完全看不出「这里能拖」。
+   --------------------------------------------------------------------------- */
+.ide-splitter {
+  /* 热区厚度不在这里定：它读 :root 的 --splitter-hit（全局几何 token），
+     触屏那档见本块末尾的媒体查询（把同一支覆盖成 24px）。
+     使用方据此算自己的盒子尺寸，视觉缝宽则由使用方另算 —— 两者解耦。 */
+  /* 悬停显影的防抖延迟（只作用于 :hover，按下 / 拖动一律 0ms） */
+  --hover-delay: 80ms;
+  z-index: 8;
+  /* 触屏的关键：pointerdown 里的 preventDefault() 只挡得住兼容鼠标事件，挡不住浏览器把这一拖
+     当成滚动 / 缩放手势 —— 那样触屏按下后会立刻收到 pointercancel，拖拽刚起手就被收尾，
+     表现就是手机上完全拖不动。touch-action 必须在元素上声明，才算把这条手势交给我们。 */
+  touch-action: none;
+  background: transparent;
+  /* 键盘聚焦的可见反馈改由「轨道 + 把柄点亮」承担（见下），不留系统描边：
+     那条描边会把 10px 的热区盒整只框出来，比缝本身还显眼 */
+  outline: none;
+}
+
+.ide-splitter__track,
+.ide-splitter__grip {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  /* 几何件（同滚动条滑块 / 开关轨道那类），不是按钮或芯片，所以是胶囊形 */
+  border-radius: 999px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* 轨道：厚度 = min(--splitter-track, 缝宽 − 2px)，两端各退让 10px
+   （不通顶 —— 通顶就又是分割线了）。
+   为什么不是直接写 4px：轨道必须比缝窄，否则它吃满整条缝、地面消失（2026-11-29 审查的
+   两条硬伤之一）。这条 min() 让「缝变窄」时轨道自己跟着收 —— 缝掉到 4px 时轨道退成 2px
+   （与把柄同宽，读成一条线而不是一条带），永远保持两侧各 1px 的呼吸边。
+   缝宽取 --island-gap：主缝与分屏缝现在同值（都是 6px），若哪天分道扬镳，这里随更窄的那条走。 */
+.ide-splitter__track {
+  background: var(--sp-track-hover);
+  transition:
+    opacity 0.14s ease 0ms,
+    background-color 0.14s ease 0ms;
+}
+
+.ide-splitter--x .ide-splitter__track {
+  width: min(var(--splitter-track), calc(var(--island-gap) - 2px));
+  height: calc(100% - 20px);
+}
+
+.ide-splitter--y .ide-splitter__track {
+  height: min(var(--splitter-track), calc(var(--island-gap) - 2px));
+  width: calc(100% - 20px);
+}
+
+/* 中心短把柄：2×28。按下时只拉长「沿缝」的那条边（28 → 44），粗细不动 */
+.ide-splitter__grip {
+  background: var(--sp-neutral);
+  transition:
+    opacity 0.14s ease 0ms,
+    width 0.18s cubic-bezier(0.2, 0, 0, 1) 0ms,
+    height 0.18s cubic-bezier(0.2, 0, 0, 1) 0ms,
+    background-color 0.14s ease 0ms;
+}
+
+.ide-splitter--x .ide-splitter__grip {
+  width: 2px;
+  height: 28px;
+}
+
+.ide-splitter--y .ide-splitter__grip {
+  width: 28px;
+  height: 2px;
+}
+
+/* 悬停：延迟 80ms 才显影；移开时走基础规则里的 0ms，立刻退场 */
+:where(html.is-hoverable) .ide-splitter:hover .ide-splitter__track,
+:where(html.is-hoverable) .ide-splitter:hover .ide-splitter__grip {
+  opacity: 1;
+  transition-delay: var(--hover-delay);
+}
+
+/* 按下 / 拖动 / 聚焦：0ms 立即亮。
+   除了 :active 还要认 `.is-active` —— 拖到窗格外、拖得快时指针早已离开热区，只靠 :active
+   会在拖动途中闪掉，所以「正在被拖的那一条」由使用方挂上这个类：分屏缝按 resizingId 逐条挂，
+   主分隔条按 dragging 挂（整段拖拽态；2026-10-30 起 dragging 还兼作「系统手势吞掉
+   pointerup」的兜底收尾判据，所以它与把柄的亮灭天然同寿）。
+   ⚠️ **判据必须落在被拖的那一条自己身上，不能写成 `.workspace.is-dragging .ide-splitter…`**：
+   那是 2026-11-29 修掉的 bug —— 主分隔条一拖，workspace 上的类会命中**所有** ide-splitter，
+   连编辑器里的分屏缝也一起蓝。工作区级的态只表示「有人在拖」，不表示「拖的是你」。 */
+.ide-splitter:active .ide-splitter__track,
+.ide-splitter:focus-visible .ide-splitter__track,
+.ide-splitter.is-active .ide-splitter__track {
+  opacity: 1;
+  background: color-mix(in srgb, var(--splitter-line) 15%, transparent);
+  transition-delay: 0ms;
+}
+
+.ide-splitter:active .ide-splitter__grip,
+.ide-splitter:focus-visible .ide-splitter__grip,
+.ide-splitter.is-active .ide-splitter__grip {
+  opacity: 1;
+  background: var(--splitter-line);
+  transition-delay: 0ms;
+}
+
+/* 把柄拉长到 44：只改沿缝的那条边，另一条边由上面的 2×28 定死 */
+.ide-splitter--x:active .ide-splitter__grip,
+.ide-splitter--x:focus-visible .ide-splitter__grip,
+.ide-splitter--x.is-active .ide-splitter__grip {
+  height: 44px;
+}
+
+.ide-splitter--y:active .ide-splitter__grip,
+.ide-splitter--y:focus-visible .ide-splitter__grip,
+.ide-splitter--y.is-active .ide-splitter__grip {
+  width: 44px;
+}
+
+/* 触屏：热区 24px（使用方据此放大盒子，净缝仍为 --island-gap，由负外边距吸收）；把柄常显 0.45 */
+@media (pointer: coarse) {
+  .ide-splitter {
+    --splitter-hit: 24px;
+  }
+
+  .ide-splitter__grip {
+    opacity: 0.45;
+  }
 }
 
 @media (forced-colors: active) {

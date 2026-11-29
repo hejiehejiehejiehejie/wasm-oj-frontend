@@ -224,9 +224,10 @@ div.app（column，100% 高；padding 只有安全区，2026-09-28 起顶栏已�
    │         ├─ EditorTabs            strip（页签，横向滚动，铺满整行）
    │         ├─ 编辑器画布 或 EditorSettingsPanel（v-show 互斥）
    │         └─ footer.editor-pane__status
-   ├─ div.splitter                role=separator，键盘左右微调，单击折叠 / 展开（**窄屏没有这一条**，见第 5 节坑 48）；热区随侧栏停靠方向镜像（见第 5 节坑 52）
-   │    ├─ span.splitter__line    悬停/拖拽才亮（2px）
-   │    └─ span.splitter__dots    三点抓手，常驻可见
+   ├─ div.splitter.ide-splitter.ide-splitter--x   role=separator，键盘左右微调，单击折叠 / 展开（**窄屏没有这一条**，见第 5 节坑 48）；热区随侧栏停靠方向镜像（见第 5 节坑 52）；拖拽期间本元素挂 `.is-active`（**只挂这一条**，见 §81）
+   │    ├─ span.ide-splitter__track  4px 轨道，悬停 80ms 后浮出（视觉层在 base.css 的 .ide-splitter，与分屏缝共用）
+   │    ├─ span.ide-splitter__grip   2×28 中心把柄，按下 / 拖拽 / 聚焦换主题蓝并沿缝拉到 44
+   │    └─ span.splitter__grab       仅触屏：纵向只留中间 50% 接指针（上下各 1/4 透传）
    ├─ section.pane.pane--tests    内联 flexBasis = (100 - editorShare)%，v-show 控制整栏显隐
    │    └─ Sidebar               统一侧边栏外壳（一个整体参与拖拽）
    │         ├─ header.sidebar__head     共享页头（全站一份）：div.sidebar__switcher（左，窄屏时整块沉到侧栏底部，里面那枚「收起侧栏」箭头也只在窄屏出现） + #sidebar-context（宽屏右贴、窄屏顶行且内容居中，当前面板 Teleport 上来的动作区）
@@ -998,7 +999,7 @@ deviceScaleFactor 2、根字号 17.6px、走真实 `groupTabs` 建组、逐像�
     - **通用判据**：**凡是「本地正常、线上缺一条 CSS 效果」的报障，先 curl 线上那份 `main-*.css` 对着源码查这条属性还在不在** —— 压缩器吞属性是静默的，`getComputedStyle` 在 dev 上永远查不出来。同类高危写法还有：依赖声明顺序的缩写展开（`background` 缩写覆盖前面的 `background-color`）、`@media` 参数被 pxtorem 转换单位（已用 `mediaQuery: false` 关掉，见 vite.config.js）。
 
 65. **触屏上的 `:hover` 会粘住：手指抬起后元素仍是 hover 态，直到点了别处**（2026-10-30 加，用户报「触屏模式下拖动拖拽条，有的时候松手之后蓝线还存在」「样例栏的写入 / 复制按钮点完热区还高亮」）。八条：
-    - **症状**：手指点在按钮上抬起 → 高亮不退；长按拖分隔条 → 松手后 `.splitter__line` 的蓝线留驻。点一下空白处才恢复。键盘 / 鼠标一切正常，所以只有真机报障。
+    - **症状**：手指点在按钮上抬起 → 高亮不退；长按拖分隔条 → 松手后分隔条的蓝把柄（当时是 `.splitter__line`，2026-11-29 起为 `.ide-splitter__grip`）留驻。点一下空白处才恢复。键盘 / 鼠标一切正常，所以只有真机报障。
     - **真因**：**`:hover` 的状态机不区分输入设备** —— 触屏上它被沿用成「最后一个触点落在这里」，要等下一次 pointerdown 落在别处才清。全站原先用 `@media (hover: hover)` 做闸门，而那个媒体特性判的是**设备**，不是「这一次输入」，于是三种情况全漏：① **安卓的「长按模拟悬停」**：长按期间 `(hover: hover)` 在部分机型 / 浏览器上当场成立，而拖分隔条这个动作本身就是长按 —— 闸门自己开了；② 手机开「桌面版网站」、Windows 触屏本（既有鼠标又有手指）：媒体查询恒真，手指点按照样粘；③ 同一台设备鼠标与手指交替，媒体查询根本不变。
     - **修法**：新增 `src/services/hoverCapability.js`，全站唯一的悬停判定出口，`main.js` 里 `import` 即执行（早于首帧，避免首屏闪一下悬停态）。它给 `<html>` 挂 / 摘 `is-hoverable` 类：初始值与「开」的闸门用 `(any-hover: hover)`（判「有没有**任何**可悬停指针」，纯触屏恒假，比 `(hover: hover)` 更严）；`pointerdown` 捕获阶段 —— `pointerType === 'touch'` 就关并记时刻，鼠标 / 笔按设备能力重开；`pointermove` 只在「鼠标 + 当前是关 + 距上次触摸 > 700ms + 设备有悬停能力」时重开（700ms 是躲开触摸抬起时浏览器补发的那串 `pointermove`）。**所有 `:hover` 规则加 `:where(html.is-hoverable) ` 前缀**，本轮 31 个文件、源码里 132 处统一改完。`:where()` 特异性为 0，不破坏既有覆盖顺序，也不会被 scoped 的 `data-v-*` 反压。
     - **原先靠 `@media (hover: none)` 常亮的兜底也要反向改**：`TestCaseCard.vue` 的垃圾桶（本轮全站唯一一处这种兜底）原先用 `@media (hover: none)` 让它常亮（触屏没有 hover，0.18 的隐形态会让人找不到它），在「插着鼠标的触屏本」上那个查询不成立 → 常亮不生效、又走不到 hover → **停在 0.18 幽灵态**。改成 `:where(html:not(.is-hoverable)) .icon-btn--danger:not(:disabled)`，判的是「这一刻的输入」，两边都对。
@@ -8112,3 +8113,137 @@ zh / en 各四段，只在窄屏轨道上取：
 截出来的都是**菜单底下那块代码**（菜单 `visibility: visible`、`z-index: 120` 都对）。整页截图里菜单位置正确，
 判断是浮层 `backdrop-filter` 单独提层后与截图合成不一致。**对比浮层外观时以整页截图为准**，别再花时间调
 clip 坐标。
+
+## 81. 拖主分隔条时，编辑器里的分屏缝跟着一起亮（2026-11-29，用户报障）
+
+### 81.1 症状
+
+按住侧栏那条分隔条拖动时，编辑器内部（分屏后）的缝也同时变成「蓝轨道 + 蓝把柄 + 拉长到 44」，
+松手一起退。只拖分屏缝则一切正常（主分隔条不亮）。
+
+### 81.2 根因：把「工作区在拖」当成了「拖的是你」
+
+方案三落地时，主分隔条的拖动态写成了工作区级选择器：
+
+```css
+.workspace.is-dragging .ide-splitter .ide-splitter__grip { … }
+```
+
+`.ide-splitter` 是**两条分隔条共用的视觉层类**，分屏缝也在 `.workspace` 里 —— 于是 `dragging` 一变真，
+选择器把**所有**缝都点亮了。`:active` 只认被按的那一个元素，所以当时只多出这一条「拖动兜底」露了。
+
+### 81.3 改法：判据落在被拖的那一条自己身上
+
+- `App.vue`：主分隔条 `:class="{ 'is-active': dragging }"`（模板上已有 `dragging`，零新状态）。
+- `base.css`：删掉四条 `.workspace.is-dragging .ide-splitter…`，统一只认
+  `.ide-splitter:active` / `:focus-visible` / `.is-active` —— 分屏缝本来就按 `resizingId` 逐条挂 `.is-active`，
+  两条分隔条从此同一套判据。
+- 为什么不用 `.workspace.is-dragging .splitter …` 收窄了事：那只是把「哪一条」编码进类名，下次再多一条缝
+  又会重犯。`dragging` 的语义是「有人在拖」，不是「拖的是你」。
+
+### 81.4 实测（dev server + 无头 Chrome，1400×900 / DSF 2 / 浅色 / `cp.uiScale = 1`，分屏后两条缝俱在）
+
+| 时刻 | 主分隔条 | 分屏缝 |
+|---|---|---|
+| 静置 | grip `op .0` / 28px；track `op 0` | grip `op 0` / 28px；track `op 0` |
+| 拖主分隔条中 | `.is-active`；grip `op 1` / **44px** / `rgb(0,108,192)`；track `op 1` / `color(srgb 0 .4235 .7529 / .15)` | **grip `op 0` / 28px、track `op 0`**（不再亮） |
+| 松手后 | 退回 28px、回到中性色（指针仍悬停 → 只有 hover 那层） | 全程 `op 0` |
+| 反证：拖分屏缝中 | **grip `op 0` / 28px**（主分隔条不亮） | `.is-active`；grip 44px / 蓝；track 15% 蓝 |
+
+截图复核：`drag-main-pane.png` 里分屏缝只有中性灰的 4px 缝，一点蓝都没有。
+
+### 81.5 别改回去的两处
+
+- 工作区级的 `.workspace.is-dragging` 只用于 `cursor: col-resize` / `user-select: none` 与分屏固宽窗格的流体恢复，
+  **不许再做任何「某某高亮」的祖先条件**。
+- `.is-active` 必须由**元素自己**持有（主分隔条绑 `dragging`，分屏缝绑 `resizingId`）。`dragging` 同时兼作
+  「系统手势吞掉 pointerup」的兜底收尾判据，所以把柄亮灭与 `dragging` 同寿，不会出现「松手还亮着」的旧病。
+
+`npm run lint:css` 退出 0、无新增；`npm run verify` A/B/C/D 通过，E/F 为环境既有红（本轮未触碰其链路）。
+
+## 82. 岛间缝隙 4 → 6：缝宽从四处手算收拢成三支 token（2026-11-29，用户「按 A 方案改」）
+
+### 82.1 起因：按「五条准则」审出来的两条硬伤
+
+审查页见仓库根的 `岛间缝隙审查.html`（实测 + 像素带 + 落点建议）。改前实测（1440×900 / uiScale 100%）：
+外框 8×4、主缝 4（`flex 10 + margin −6`）、子缝 4（每格 2px 透明边框 ×2）、圆角 10、
+**描边 0px none**（`--island-rim: none`，十套里九套）、悬停轨道 4px 且左缘距缝缘 0.00（吃满整条缝）。
+
+| 准则 | 改前 | 结论 |
+|---|---|---|
+| 层级递减 8 ≥ 主 ≥ 子 | 8 ≥ 4 = 4 | 成立（但主 / 子同值，没表达出层级） |
+| 缝 ≈ 0.4~0.8 × 圆角 | 4 / 10 = 0.40 | 压在下限，无余量 |
+| 缝 ≥ 轨道 + 两侧各 1px | 4 = 4 + 0 + 0 | **不成立**：hover 后地面像素归零，「缝」被填死 |
+| 无描边 / 低对比主题需 6~8px | 深色 5 套 1.09~1.20:1 | **不成立**（浅色 4 套 1.30~1.44:1 成立） |
+| 像素预算 | 8 / 4 / 4 | 成立 |
+
+### 82.2 改法：三支 token + 四处 calc，一个数字都不再手算
+
+`base.css` 的 `:root` 新增（注释里有完整推导）：`--workspace-pad: 8px`、`--island-gap: 6px`、
+`--pane-gap: 6px`、`--island-radius: 10px`、`--splitter-hit: 10px`、`--splitter-track: 4px`。
+`.ide-splitter` 里原来那条 `--splitter-hit: 10px` 删除，改读全局 token（触屏那条媒体查询仍在，
+把同一支覆盖成 24px）。
+
+| 位置 | 改前 | 改后 |
+|---|---|---|
+| `App.vue` `.workspace` padding | `8px` | `var(--workspace-pad)` |
+| `App.vue` `.splitter` | `flex: 0 0 10px` + `margin: 0 -6px 0 0` + `--sp-seam-x: 2px` | `flex: 0 0 var(--splitter-hit)` + `margin-right: calc((hit − gap) × −1)` + `--sp-seam-x: calc(gap / 2)` |
+| `App.vue` `.workspace.is-right .splitter` | `margin-left: -6px` + `calc(100% - 2px)` | 同一条 calc 镜像 |
+| `App.vue` 折叠态图标栏 | `margin-top/bottom: 4px` | `var(--island-gap)` |
+| `App.vue` 窄屏抽屉 | `inset-block/left/right: 8px` | `var(--workspace-pad)` |
+| `EditorPaneGrid` `.is-split` | `margin: -2px` | `calc(var(--pane-gap) / -2)` |
+| `EditorPaneGrid` 窗格 | `border: 2px` + `radius: 12px` | `calc(var(--pane-gap)/2)` + `calc(var(--island-radius) + var(--pane-gap)/2)` |
+| `base.css` 轨道 | `width: 4px` | `min(var(--splitter-track), calc(var(--island-gap) − 2px))` |
+
+**删掉的**：`App.vue` 里那两条 `@media (pointer: coarse) { .splitter { flex: 24px; margin: -20px } }`。
+触屏放大现在由 base 的 `--splitter-hit: 24px` 驱动，`flex` 与负边距都读这支 ⇒ 24 − 6 = −18，
+净缝仍是 `--island-gap`，一处定义、两处受益。`.pane` / 两个 `::after` 岛沿环 / `.activity-bar`
+的 `10px` 圆角也一并读 `--island-radius`（contrast 那套的全环必须与岛面同心）。
+
+### 82.3 实测（改后，dev server + 无头 Chrome）
+
+| 项 | 浅色 | 深色 | 窄屏 1180 | 触屏（coarse） |
+|---|---|---|---|---|
+| 主缝 rect 差 | **6** | 6 | 6 | 6（盒 24 / 边距 −18） |
+| 子缝（两格 rect 差） | 0（边框盒相接） | 0 | 0 | 0 |
+| 子缝可见宽度（3× 像素带） | 18 设备px = **6** | 18 = 6 | — | — |
+| 悬停轨道宽 / 距缝左缘 | 4 / **1** | 4 / 1 | 4 / 1 | — |
+| 把柄宽 / 距缝左缘 | 2 / 2 | 2 / 2 | 2 / 2 | — |
+| 窗格边框 / 外框圆角 | 3 / 13（可见 10） | 3 / 13 | 3 / 13 | 3 / 13 |
+| 编辑区外沿 | 网格 margin −3 ⇒ 窗格 border-box 比 pane 外扩 3，被 `.pane` 的 `overflow: hidden` 裁掉，可见面与外沿逐像素对齐 | 同 | 同 | 同 |
+
+深色 3× 像素带（悬停）：`3px 地面 #080808 · 12px 轨道 #1a1a1a · 3px 地面` —— 即 1 / 4 / 1，正是准则要的形状。
+
+**折叠态另外记一笔**（2026-11-29 复查，用户问「主缝还是 6px」时顺手量的）：面板折叠后
+`.pane--tests.is-collapsed` 留了一张 **1px 透明残桩**（`flex-grow: 0 / min-width: 1px /
+background: transparent`，为 View Transitions 快照必须留在排版里），它不铺面 ⇒ 那 1px 露出地面 ⇒
+图标栏 ↔ 编辑区实测 **52 → 59 = 7px**，不是 6。展开态同一位置是 `575.2 → 581.2 = 6.00`
+（rect 差与 3× 像素带两条独立证据一致）。这 1px 肉眼分不出来：该状态下图标栏那一段实测与地面同色
+（整页 3× 逐列扫描 y=200 / y=300，左起 0 → 59 全是 `#dcdfe4`，没有可辨的面）。
+要收就给残桩加 `margin-left: -1px`（`is-right` 时镜像成 `margin-right`），但那会动折叠动画的快照几何，
+本轮没动 —— 旧记录里写的「折叠态 5~6px 亚像素抖动」是拿错前提量出来的，作废。
+
+### 82.4 别改回去
+
+- **轨道必须窄于缝**：宽度只能是 `min(--splitter-track, 缝 − 2px)`。写死 4 在缝回到 4px 时会重演「填满整条缝」；
+  这条 min() 让缝变窄时轨道自己退成 2px（与把柄同宽，读成线而不是带）。
+- **别再往 App.vue 写 `24px / −20px`**：那对硬编码与 base 的 `--splitter-hit` 是两份真源，
+  这次删掉后触屏只剩一处。要改触屏热区就改 base 那条媒体查询。
+- **子缝的三条 calc 必须同源**（外边距 / 边框 / 圆角都读 `--pane-gap`）：只改一条会出现「缝宽了但外沿被推进去」或「圆角不同心」。
+- **`.pane` 那条 `border: 1px solid var(--border-soft)` 是死属性**：两个使用方各自 `border: none`。
+  别据此认为「面板有 1px 线」—— 量对比度、量缝宽一律以实测为准（本轮就踩过这个前提错误）。
+- 注释里「缝 4 → 8」「折叠态还隔着 8px」两处已于本轮订正：它们是**注释漂移**，不是代码意图。
+
+### 82.5 验证
+
+`npm run lint:css` 退出 0（18 条 warn 全是 §1.A 已登记的存量圆角偏离，无新增）；
+`npm run verify` **A/B/C/D 通过**（D 是拖分隔条改比例 —— 几何改动最容易砸的就是它），
+E/F 为环境既有红（本轮未触碰其链路）。探针脚本全部在 `/tmp/island-gap`，仓库不留。
+
+**复跑记录（同日两次，结论一致）**：第一次跑完后紧接着又跑了一次，那次用
+`grep -E '"(step|ok)"' | paste - -` 过滤，只吐出一行 `A. ok: false` 就结束了（21 秒内 exit 1）——
+看着像首屏砸了，实为**过滤管道把后面的步骤吃掉了**：`verify-ui.mjs` 的 JSON 里 `detail` 也带
+`ok` 字样，`paste` 配对错位，真实结论没打出来。第二次改成整份日志落盘
+（`SHOT_DIR=/tmp/island-gap/v3/ npm run verify > verify.log`）后才看清：A/B/C/D 仍是 `ok: true`，
+E（`cardsAfterAdd: 0`，要真实评测后端）/F（`.tree-item__label` 选不到，新上下文没种工作区文件）
+是既有红。**教训：这个脚本别用管道裁输出，直接看 `verify.log` 尾部 6 条 step。**

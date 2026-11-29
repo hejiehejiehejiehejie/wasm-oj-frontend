@@ -58,7 +58,7 @@ import { createPaneForDrop, paneTabDragSource } from '../services/editorPaneDrop
 import { beginPaneResize, endPaneResize } from '../services/paneResize.js'
 import { registerDropZone } from '../composables/useTreeDrag.js'
 import { openFile, pinTab } from '../services/vfs/workspaceStore.js'
-import { openTestsGuide, testsGuide } from '../services/testsGuide.js'
+import { inviteTestsGuide, testsGuide } from '../services/testsGuide.js'
 import EditorPane from './EditorPane.vue'
 import TestsPane from './TestsPane.vue'
 import TestsGuide from './TestsGuide.vue'
@@ -357,11 +357,11 @@ watch(
 )
 
 function splitterStyle(splitter) {
-  // 厚度不写在这里：热区宽度按指针形态路由（默认 8px / 触屏 24px，见样式里的
-  // --splitter-hit）。内联样式盖不过媒体查询，所以这里只写「与热区无关」的三个数
-  // （长度向的 x/w 或 y/h，以及缝的位置 --splitter-at），厚度与偏移全交给样式表
-  // 的 calc 去算 —— calc(var(--splitter-at) - var(--splitter-hit) / 2) 保证热区
-  // 中心永远压在缝上，加宽只向两侧对称生长。
+  // 厚度不写在这里：热区宽度按指针形态路由（:root 的 --splitter-hit = 10px，
+  // 触屏由 base.css 的媒体查询覆盖成 24px）。内联样式盖不过媒体查询，所以这里只写
+  // 「与热区无关」的三个数（长度向的 x/w 或 y/h，以及缝的位置 --splitter-at），
+  // 厚度与偏移全交给样式表的 calc 去算 —— calc(var(--splitter-at) - var(--splitter-hit) / 2)
+  // 保证热区中心永远压在缝上，加宽只向两侧对称生长。
   if (splitter.axis === 'y') {
     return {
       left: `${splitter.x}%`,
@@ -442,23 +442,23 @@ const dropRect = computed(() => {
       return { x: rect.x, y: rect.y + rect.h / 2, w: rect.w, h: rect.h / 2 }
     case 'tabstrip': {
       // 页签栏只占窗格顶部一条：高亮也只铺那一条，别让人以为整片正文要被顶掉。
-      // dx/dy/dw/dh 是边框补偿（2026-11-18 06:15；06:54 缝 8→4 后边框 4px → 2px）：
-      // 高亮层带 2px 透明边框，可见底色画在 padding-box —— 不补偿的话横带比页签栏矮
-      // 4px（上下各 2px）、整体坠下 2px。把边框盒上下各反向撑出去 2px，可见底色正好
-      // 等于页签栏矩形（口径见样式 .is-band）。
-      // 水平补偿分模式：分屏时 cell 自带 2px 透明边框，横带铺满 cell 宽收进 padding-box
+      // dx/dy/dw/dh 是**边框补偿的整数倍**（不是像素）：高亮层的透明边框厚度 = --drop-bleed
+      // = 半个子缝，可见底色画在 padding-box —— 不补偿的话横带比页签栏矮「上下各一个边框」、
+      // 整体坠下一个边框。样式层按 `calc(百分比 + var(--drop-bleed) * n)` 换算，
+      // 于是缝宽换档时补偿自动跟上（2026-11-29 缝 4 → 6 之前这里写的是硬编码 −2 / +4）。
+      // 水平补偿分模式：分屏时 cell 自带同厚的透明边框，横带铺满 cell 宽收进 padding-box
       // 恰好等于条带宽，不用补；单窗格时 cell 没有边框、条带横跨整个 cell 宽，
-      // 高亮层自己的 2px 边框会把可见宽度左右各吃 2px —— 反向撑出去抵消。
+      // 高亮层自己的边框会把可见宽度左右各吃一截 —— 反向撑出去抵消。
       const band = hint.band ?? { top: 0, height: 100 }
       return {
         x: rect.x,
         y: rect.y + (band.top / 100) * rect.h,
         w: rect.w,
         h: (band.height / 100) * rect.h,
-        dy: -2,
-        dh: 4,
-        dx: isSplit.value ? 0 : -2,
-        dw: isSplit.value ? 0 : 4,
+        dy: -1,
+        dh: 2,
+        dx: isSplit.value ? 0 : -1,
+        dw: isSplit.value ? 0 : 2,
       }
     }
     default:
@@ -500,9 +500,11 @@ watch(
   (rect) => {
     if (!rect) return
     const first = !dropStyle.value
-    // px 补偿（dy / dh 等）：横带要抵消 2px 透明边框对可见底色的侵蚀（见 tabstrip 分支）。
+    // px 补偿（dy / dh 等）：横带要抵消透明边框（--drop-bleed）对可见底色的侵蚀，
+    // 见 tabstrip 分支。倍数由脚本给，像素由样式层的 var 换算。
     // 用 calc 混排百分比与像素 —— calc 与裸百分比之间可以互相插值，过渡照常走。
-    const pct = (v, d) => (d ? `calc(${v}% + ${d}px)` : `${v}%`)
+    const pct = (v, d) =>
+      d ? `calc(${v}% + var(--drop-bleed) * ${d})` : `${v}%`
     dropStyle.value = {
       left: pct(rect.x, rect.dx),
       top: pct(rect.y, rect.dy),
@@ -825,15 +827,14 @@ function onSplitterDblClick(splitter) {
 watch(() => testsRail.floating, clearToggleHint)
 
 /* ------------------------------------------------------------ 新手引导
-   首次启动静置 900ms 后自动播一次（存档键 `cp.testsGuideSeen`）。教程是交互式的：
-   起手先把岛收回侧栏，让用户真的拖出来；之后每一步都由 TestsGuide 摆好场景。 */
+   首次启动静置 1.2s 后递一条**邀请条**（不压暗、不动布局）；用户点了「15 秒试一下」
+   才进全屏演练（见 services/testsGuide.js 文件头）。第二版是 900ms 直接盖全屏，
+   在还没看清界面时就把人塞进手势考试，冷启动那一下最容易招致直接退出。 */
 let guideTimer = 0
 
 onMounted(() => {
   if (testsGuide.seen || testsGuide.open) return
-  guideTimer = window.setTimeout(() => {
-    if (!testsGuide.seen && !testsGuide.open) openTestsGuide()
-  }, 900)
+  guideTimer = window.setTimeout(inviteTestsGuide, 1200)
 })
 
 onBeforeUnmount(() => {
@@ -949,9 +950,10 @@ defineExpose({
     <div
       v-for="splitter in layout.splitters"
       :key="splitter.id"
-      class="editor-grid__splitter"
+      class="editor-grid__splitter ide-splitter"
       :class="[
         `editor-grid__splitter--${splitter.axis}`,
+        `ide-splitter--${splitter.axis}`,
         { 'is-active': resizingId === splitter.id },
       ]"
       :style="splitterStyle(splitter)"
@@ -960,7 +962,12 @@ defineExpose({
       :aria-orientation="splitter.axis === 'y' ? 'horizontal' : 'vertical'"
       @pointerdown="beginResize($event, splitter)"
       @dblclick="onSplitterDblClick(splitter)"
-    />
+    >
+      <!-- 视觉层（方案三）：4px 轨道 + 中心 2×28 把柄，样式在 base.css 的 .ide-splitter。
+           这里的元素本身只是热区盒（宽度见样式表），轨道 / 把柄都挂在它的中心。 -->
+      <span class="ide-splitter__track"></span>
+      <span class="ide-splitter__grip"></span>
+    </div>
 
     <!-- 悬浮评测迷你岛（2026-11-21 用户方案）：折叠后 tests 叶已从布局树摘掉，
          岛浮在整块编辑网格上；拖到左 / 右 / 底边松手即磁吸并换向。 -->
@@ -1010,7 +1017,7 @@ defineExpose({
       </div>
     </Teleport>
 
-    <TestsGuide :resizing="Boolean(resizingId)" />
+    <TestsGuide />
   </div>
 </template>
 
@@ -1025,12 +1032,12 @@ defineExpose({
 }
 
 /* 分屏（2026-11-18「悬浮岛」）：外圈整片都让给地面，**每片窗格是浮在地面上的岛**。
-   缝的宽窄与工作区两栏之间那道一致（06:54 起 4px）：两片之间、窗格与侧栏之间读起来
-   是同一种呼吸。
+   缝的宽窄与工作区两栏之间那道**同源**（都读 :root 的 --pane-gap / --island-gap，
+   现 6px）：两片之间、窗格与侧栏之间读起来是同一种呼吸。
    为什么不在布局树里留 gap：布局树是比例真源（拖分割条只改 ratio），物理缝画在
    渲染层，拖拽换算仍按原比例，怎么分都不会差半格。
-   负外边距 −2px 与下面窗格的 2px 透明边框配套：缝只出现在**窗格与窗格之间**，
-   整块编辑区的外沿仍与单窗格时逐像素对齐（不会被缝整体往里推 2px）。
+   负外边距「−子缝一半」与下面窗格的「子缝一半」透明边框配套：缝只出现在**窗格与窗格
+   之间**，整块编辑区的外沿仍与单窗格时逐像素对齐（不会被缝整体往里推半条缝）。
    ⚠️ 缝底必须铺在这一层：`.editor-grid__cell` 的透明边框透出的就是它。
    2026-11-18 05:39 口径：缝底 = --bg-ground（与页面四周同一块地面，从两座岛之间
    「自然流过」）。05:19 那版曾把缝底单独压暗成「沟」（--bg-gutter），用户驳回 ——
@@ -1042,7 +1049,7 @@ defineExpose({
    之前给窗格投 box-shadow 的三代方案也全都有结构性毛病（border-box 在缝心相接，
    影叠在正中成深色核），别再回去。 */
 .editor-grid.is-split {
-  margin: -2px;
+  margin: calc(var(--pane-gap) / -2);
   background: var(--bg-ground);
 }
 
@@ -1052,10 +1059,14 @@ defineExpose({
   overflow: hidden;
 }
 
-/* 分屏时四边各加 2px **透明边框**（2026-11-18 06:54 用户「8px 间隔有些宽了」：缝 8 → 4，
-   窗格各让 2px）：边框自己不画东西，透出来的是网格铺的地面（--bg-ground），于是相邻
-   两片之间自然让出 4px 缝。背景只画到 padding-box，圆角因此要从 12 收到 10（12 − 2），
-   与侧栏、设置卡那套圆角一致。
+/* 分屏时四边各加「子缝一半」的**透明边框**：边框自己不画东西，透出来的是网格铺的地面
+   （--bg-ground），于是相邻两片之间自然让出 --pane-gap（现 6px）。
+   背景只画到 padding-box，所以边框占掉的那一圈必须从圆角里扣回来 ——
+   外框圆角 = --island-radius + 子缝一半（10 + 3 = 13），可见圆角恒为 10，与侧栏、
+   设置卡那套圆角一致（同心）。
+   历史：06:54 用户「8px 间隔有些宽了」把缝 8 → 4（边框 4 → 2、外框 14 → 12）；
+   2026-11-29「岛间缝隙审查」后缝 4 → 6（边框 2 → 3、外框 12 → 13），四条数都是算出来的，
+   不再写死 —— 改 --pane-gap 一处，缝、外边距、圆角一起跟着走。
    每片窗格的盒面铺 --bg-panel（岛面）：Monaco / 设置视图自己还会铺一层
    --bg-editor-pane 的内芯，但盒面是岛的最后兜底 —— 任何没被子内容盖住的角落露出来的
    都是岛料，不是地面。
@@ -1064,8 +1075,8 @@ defineExpose({
    浅色缝心被压到 #d9d9d9、比地面深 24 阶）。缝缘的谷影后来也撤了
    （05:57，与工作区其它空隙统一成纯地面，见 .editor-grid.is-split 的注释）。 */
 .editor-grid.is-split .editor-grid__cell {
-  border: 2px solid transparent;
-  border-radius: 12px;
+  border: calc(var(--pane-gap) / 2) solid transparent;
+  border-radius: calc(var(--island-radius) + var(--pane-gap) / 2);
   background: var(--bg-panel);
   background-clip: padding-box;
 }
@@ -1252,18 +1263,22 @@ defineExpose({
   position: absolute;
   z-index: 4;
   pointer-events: none;
+  /* 高亮层自己的「透明边框厚度」= 半个子缝，与窗格那条边框同源。脚本里的
+     dx / dy / dh / dw 只写整数倍（-1 / 2），真正撑出去多少由这支变量决定 ——
+     这样缝宽换档时高亮的可见底色依旧正好压在窗格可视面上，不会差半个边框。 */
+  --drop-bleed: calc(var(--pane-gap) / 2);
   background: var(--bg-drop-root);
   opacity: 0;
   transition: opacity 0.12s ease;
-  /* 岛形（2026-11-18 06:15 用户：「除了页签栏的高亮都要圆角」）：与窗格同一套 2px 透明
-     边框 + padding-box 背景，单窗格 / 分屏**都**吃 —— 原先这套只挂在 .is-split 上，
-     单窗格时拖出来的落点高亮是方角，与分屏后的圆角高亮两套语言（用户报「有时有圆角
-     有时没有」）。外沿 span 落点只在 ≥3 片时出现，本来就是分屏态，不受影响。
+  /* 岛形（2026-11-18 06:15 用户：「除了页签栏的高亮都要圆角」）：与窗格同一套
+     「半个子缝的透明边框 + padding-box 背景」，单窗格 / 分屏**都**吃 —— 原先这套只挂在
+     .is-split 上，单窗格时拖出来的落点高亮是方角，与分屏后的圆角高亮两套语言（用户报
+     「有时有圆角 有时没有」）。外沿 span 落点只在 ≥3 片时出现，本来就是分屏态，不受影响。
      边框同时是几何基准：可见底色画在 padding-box，正好压在窗格的可视面上，
-     不溢进 4px 缝里。
+     不溢进缝里（缝 6px 时这里也是 3px，与窗格边框逐像素对齐）。
      ⚠️ 别改成 border 里填色：填色的边框会跨过缝，落点一变就像多画了半条分割线。 */
-  border: 2px solid transparent;
-  border-radius: 12px;
+  border: var(--drop-bleed) solid transparent;
+  border-radius: calc(var(--island-radius) + var(--pane-gap) / 2);
   background-clip: padding-box;
 }
 
@@ -1272,15 +1287,16 @@ defineExpose({
 }
 
 /* 落在页签栏那条横带上：**上圆下方**（2026-11-18 06:15 用户口径：页签栏高亮不要整体
-   圆角，但横带的上边贴着窗格顶部两角 —— 「窗格的划分」决定了那两角是 10px 圆角，
+   圆角，但横带的上边贴着窗格顶部两角 —— 「窗格的划分」决定了那两角是岛圆角，
    上沿得跟住这条轮廓；下沿仍要方的，与本行的矩形页签、2px 插入线同一套语言。
-   外圈 12 − 2px 边框 = 可见的 10px，与窗格可视面同值（06:54 缝 8→4：14/4px → 12/2px）。
+   外圈圆角 − 半个子缝的边框 = 可见的 --island-radius，与窗格可视面同值。
    高度对齐也在这一版修：可见底色画在 padding-box，原先横带被边框上下各吃掉一截，
-   比页签栏矮、整体坠下 —— 几何层（dropRect 的 tabstrip 分支）现在把边框盒
-   上下各反向撑出去 2px，可见底色正好等于页签栏矩形。
+   比页签栏矮、整体坠下 —— 几何层（dropRect 的 tabstrip 分支）现在按 --drop-bleed
+   把边框盒上下各反向撑出去，可见底色正好等于页签栏矩形。
    优先级说明：本类比基础规则多一段类名、且写在后面，同权重下后写者胜 —— 别调换顺序。 */
 .editor-grid__drop.is-band {
-  border-radius: 12px 12px 0 0;
+  border-radius: calc(var(--island-radius) + var(--pane-gap) / 2)
+                 calc(var(--island-radius) + var(--pane-gap) / 2) 0 0;
 }
 
 /* 位移补间只在「已经落过一次位」之后才挂：首次出现没有起点，硬补间会从左上角的
@@ -1376,44 +1392,25 @@ defineExpose({
   background: var(--accent, var(--text-dim));
 }
 
-/* 分割条：8px 命中带罩住那 4px 呼吸缝（窗格各让 2px）—— 热区比缝宽，两侧各多压
-   2px 的窗格透明边框区，手感不因缝变窄而变差（06:54）。
-   **平时什么都不画**（2026-11-18 悬浮岛）：分屏已经由地面 + 缝交代清楚，常驻痕迹
-   会把它又变回「一整块带分割线的大卡」。
-   悬停 / 拖动时的反馈是**整条缝罩一层微光洗**（--pane-gutter-wash，深色白微光、浅色黑
-   微影，整条缝铺满）：它是「这条缝被捏住了」，不是「出现了一条线」。05:39 之前这里
-   是居中 2px 的实线 —— 浅色下比地面深得突兀（用户原话「拖拽的部分在浅色模式下颜色
-   更深」），整条微光洗把对比摊薄到同一族中性色里。
-   ⚠️ 不用 --accent，也不用 --splitter-line —— 后者是两栏主分隔条的蓝，语义是两码事。
-   洗只画在 ::after 上、元素自身 background 保持透明：热区归热区，观感归观感。 */
-/* 热区厚度按指针形态路由（2026-11-18 用户要求「触屏放大窗格拖拽的热区」）：
-   鼠标 8px（原口径，逐字未变）；触屏 pointer: coarse 下 24px —— 对齐侧栏分隔条的
-   触屏口径（那边也是 24px 热区 / 4px 净缝）。位置 = calc(at − 厚度一半)：热区中心
-   永远压在缝上，加宽只向两侧对称生长，缝的位置与可见宽度一点没动。
-   代价已知：横缝（--y，上下窗格）的 24px 会盖住下窗格页签条带顶部约 7px —— 页签在
-   条带里是底对齐（条带 35px / 页签 30px，顶上留 5px），触屏点页签最顶端那一小条会
-   命中分隔条；页签主体仍有 23px 可点，先接受这个代价，嫌碍事再把 y 向的伸入改成
-   偏向编辑区一侧的非对称值。竖缝（--x）只盖两侧的编辑器正文，Monaco 光标落点在
-   缝两侧 10px 内会被它接住 —— 与侧栏热区铺进编辑器 20px 是同一类取舍。
+/* 分割条（2026-11-29 方案三：收束轨道 + 中心把柄）。
+   视觉与三种状态（悬停 80ms 后浮出轨道 + 2×28 把柄；按下 / 拖动 / 聚焦把柄换蓝并
+   拉长到 44、轨道染 15% 主题蓝）都在 base.css 的 `.ide-splitter` 里 —— 与两栏主分隔条
+   共用同一套，两条分隔条从此一种语言。这里只剩几何：
+     · 热区 = --splitter-hit（10px，触屏 24），位置 = calc(at − 厚度一半)：热区中心
+       **永远压在缝上**，加宽只向两侧对称生长，缝的位置与可见宽度一点没动；
+     · 轨道宽度由 base 的 min(--splitter-track, 缝宽 − 2px) 算出（现 6 − 2 = 4px），
+       所以它两侧各留 1px 地面、不再填满整条缝（2026-11-29「岛间缝隙审查」的硬伤一）。
+   代价已知：热区比缝宽出来的部分压在窗格上 —— 缝 6px 时竖缝两侧各 2px（触屏 9px）落在
+   Monaco 正文里，光标落点在缝边 2px 内会被它接住（缝 4px 时代是 3px，升档后反而缩小了）；
+   横缝（--y）的 24px 还会盖住下窗格页签条带顶部约 7px（页签在条带里是底对齐，
+   条带 35 / 页签 30）。页签主体仍有 23px 可点，与侧栏热区铺进编辑器是同一类取舍，先接受。
    手势冲突的裁决（2026-11-18 用户口径「标签页手势与分隔条手势冲突，优先分隔条」）：
-   两种指针形态下这条都天然成立 —— 触屏靠下面的 z-index: 5（热区整层压过页签栏子树，
-   elementsFromPoint 在交叠带里分隔条第一、页签第二；实测按住交叠带起的是 row-resize，
-   页签无 pressing / armed / dragging、条带不滚、焦点不切），鼠标 8px 热区够不到页签
-   本体 —— 热区下缘只压进条带 2px 的顶留白（条带 35px / 页签 30px 底对齐），离页签
-   上缘还差 3px，鼠标下两个手势压根不相交。⚠️ 反过来说：这个 z-index
-   就是冲突裁决的实现，别为了盖别的浮层把它降下去 —— 降过页签栏，触屏的缝就捏不到了。 */
+   靠 `z-index: 8`（在 base 的 .ide-splitter 里）把热区整层压过页签栏子树 ——
+   elementsFromPoint 在交叠带里分隔条第一、页签第二（实测按住交叠带起的是 row-resize，
+   页签无 pressing / armed / dragging、条带不滚、焦点不切）。⚠️ 这个 z-index 就是冲突
+   裁决的实现，别为了盖别的浮层把它降下去 —— 降过页签栏，触屏的缝就捏不到了。 */
 .editor-grid__splitter {
-  --splitter-hit: 8px;
   position: absolute;
-  z-index: 5;
-  touch-action: none;
-  background: transparent;
-}
-
-@media (pointer: coarse) {
-  .editor-grid__splitter {
-    --splitter-hit: 24px;
-  }
 }
 
 .editor-grid__splitter--x {
@@ -1426,41 +1423,5 @@ defineExpose({
   cursor: row-resize;
   top: calc(var(--splitter-at) - var(--splitter-hit) / 2);
   height: var(--splitter-hit);
-}
-
-/* 整条缝的微光洗：**视觉宽度钉死在 8px**（2026-11-18 用户口径「视觉上不用加宽它」——
-   触屏热区放大到 24px 只加大命中范围，洗不跟着长）。热区是透明的本就看不见，唯一
-   会画墨迹的是这层 ::after：用 calc(50% ± 4px) 把它约束在热区正中的 8px 上 ——
-   鼠标下热区本来就是 8px（inset: 0 与 8px 等宽），两种形态下洗的视觉逐像素一致，
-   都比 4px 缝宽一点、边缘溢进窗格透明边框区被圆角裁掉，观感仍是「只罩缝」。 */
-.editor-grid__splitter::after {
-  content: '';
-  position: absolute;
-  background: var(--pane-gutter-wash, var(--text-dim));
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-
-.editor-grid__splitter--x::after {
-  top: 0;
-  bottom: 0;
-  left: calc(50% - 4px);
-  right: calc(50% - 4px);
-}
-
-.editor-grid__splitter--y::after {
-  left: 0;
-  right: 0;
-  top: calc(50% - 4px);
-  bottom: calc(50% - 4px);
-}
-
-/* 拖动期间指针可能已经离开热区（拖得快、或拖到窗格外），所以除了 :hover 还要认
-   `.is-active`（只挂在正被拖的那一条上，见 beginResize）—— 只靠 :hover 的话，
-   洗会在拖动途中闪一下就没了；而四宫格里三条缝一起亮又太吵。
-   触屏没有悬停：松手前洗不出现，也不影响拖（热区罩住整条缝，宽度见上面的 --splitter-hit）。 */
-:where(html.is-hoverable) .editor-grid__splitter:hover::after,
-.editor-grid__splitter.is-active::after {
-  opacity: 1;
 }
 </style>

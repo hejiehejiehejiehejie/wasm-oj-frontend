@@ -494,7 +494,9 @@ function measureLimits() {
   // 用户第二次改口径，理由见那个常量）：窄屏折叠后图标栏是一条通栏横条、横向上什么都没拿走，
   // 中点会落在「最窄宽度的一半」——390 档离边缘 94.5px，太远、容易误触。宽屏照旧。
   const hingePx = isNarrowLayout() ? NARROW_HINGE_PX : (collapsedPx + panelMin) / 2
-  // 分隔条的**净占宽**：热区盒 12px（触屏 24px）减去它那条负外边距，真正从两栏手里拿走的只有 4px
+  // 分隔条的**净占宽**：热区盒（--splitter-hit，触屏 24px）减去它那条负外边距，
+  // 真正从两栏手里拿走的只有 --island-gap（现 6px）—— 两个值都由样式表的 calc 决定，
+  // 这里只按实测 rect 反推，不复制任何数字。
   //（样式表 .splitter 那段注释里有算式；缩放时三者同乘 --ui-scale，差值不变）。
   // 两个数都要读：宽度用 rect（缩放后的真实值），外边距用计算值（负的，抵消一部分宽度）。
   const splitterEl = surface.querySelector('.splitter')
@@ -890,13 +892,14 @@ function beginDrag(event) {
     // 松手：把最终像素宽反算回 editorShare%（一次舍入），再退出像素直连回到百分比流
     if (panelVisible.value && dragPanelPx.value !== null) {
       // 窄屏的「轻点」什么都该不做，所以这里原样退回按下时的占比：像素直连的落点是「指针到边缘
-      // 的距离」（绝对量），而热区是一只 24px 的盒子、整个铺在细线**一侧**（侧栏在左时铺在右侧
-      // `margin: 0 -20px 0 0`，在右时镜像到左侧，见样式表 .splitter），按在热区中间就等于把面板
-      // 边缘当成指针 → 面板凭空宽十几像素并落盘。宽屏不必这么兜 ——
+      // 距离」（绝对量），而热区是一只 24px（触屏）的盒子、整个铺在细线**一侧**（侧栏在左时铺在
+      // 右侧，由 calc 从 --splitter-hit − --island-gap 算出，在右时镜像到左侧，见样式表 .splitter），
+      // 按在热区中间就等于把面板边缘当成指针 → 面板凭空宽十几像素并落盘。宽屏不必这么兜 ——
       // 那边轻点会整块翻面，这点宽度变化看不出来（且翻回来时落点由 togglePanel 决定）。
-      // 分母是 **paneSpace**（内容宽 − 分隔条净占宽的 4px），不是 width：百分比 flex-basis 是按
+      // 分母是 **paneSpace**（内容宽 − 分隔条净占宽），不是 width：百分比 flex-basis 是按
       // 内容宽算的，而这一行里还要放下分隔条，于是每条 basis 都按自己的占比缩掉一点，
-      // 面板那条少的正是 4 × 面板占比。老式子拿 width 当分母，等于把这段收缩算漏了 ——
+      // 面板那条少的正是「净占宽 × 面板占比」（现 6 × 面板占比）。老式子拿 width 当分母，
+      // 等于把这段收缩算漏了 ——
       // 松手瞬间面板会当场窄 1~2px（实测 1400 宽：拖到 470.531 → 松手 469.172，差 1.36），
       // 就是用户报的「松手时有 1px 抖动」。
       // 舍入也一并收紧到 0.01%：0.1% 在 1400 宽上还有 ≤0.7px 的余量，松手照样看得见半像素位移。
@@ -918,7 +921,7 @@ function beginDrag(event) {
   }
   // 兜底收尾两条（2026-10-30 加）：系统手势（从屏幕边缘往回划、下拉通知栏、来电）会把整串
   // 指针事件直接吞掉 —— 页面既收不到 pointerup 也收不到 pointercancel，于是 dragging 永远为真，
-  // 那条蓝线（`.workspace.is-dragging .splitter__line`）就一直亮着，直到下一次拖拽。手指
+  // 那条蓝把柄（`.splitter.is-active .ide-splitter__grip`，类由 dragging 绑上去）就一直亮着，直到下一次拖拽。手指
   // 明明已经抬起来了，这就是用户报的「有的时候松手之后蓝线还在」。窗口失焦、页面转到后台
   // 时一律按「松手」处理：那时候已经没人在按住这条线了。
   function bail() {
@@ -2321,10 +2324,11 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- 折叠态的分隔条上不再画那三点抓手（2026-10-22 用户要求去掉，见样式表里
-           .splitter__line 上面那段说明）：这里只剩热区与一条悬停才显影的线。 -->
+           .ide-splitter 上面那段说明）：这里只剩热区，与静置时看不见的轨道 / 把柄。 -->
       <div
         v-show="!mdFullscreen"
-        class="splitter"
+        class="splitter ide-splitter ide-splitter--x"
+        :class="{ 'is-active': dragging }"
         role="separator"
         aria-orientation="vertical"
         :aria-valuenow="Math.round(editorShare)"
@@ -2334,8 +2338,11 @@ onBeforeUnmount(() => {
         @keydown.left.prevent="nudgeShare(-2)"
         @keydown.right.prevent="nudgeShare(2)"
       >
-        <span class="splitter__line"></span>
-        <!-- 触屏的纵向命中层：上下各让出 1/4，只有中间一半接指针（见样式表 .splitter__grab） -->
+        <!-- 视觉层（方案三）：轨道（4px，恒比缝窄 2px）+ 中心 2×28 把柄，样式在 base.css 的 .ide-splitter -->
+        <span class="ide-splitter__track"></span>
+        <span class="ide-splitter__grip"></span>
+        <!-- 触屏的纵向命中层：上下各让出 1/4，只有中间一半接指针（见样式表 .splitter__grab）。
+             名字里的 grab 是「抓取面」，不是上面那颗视觉把柄（grip）。 -->
         <span class="splitter__grab"></span>
       </div>
 
@@ -2519,11 +2526,13 @@ onBeforeUnmount(() => {
   position: relative;
   /* 布局对调只发生在这里 */
   flex-direction: row;
-  /* 四周留白 8px + 两栏之间 8px 呼吸缝（分隔条负外边距后剩下的部分，见 .splitter）：
-     编辑器那张卡浮在地面上，侧栏是地面让出来的一块。
-     2026-11-18（悬浮岛）：留白 6 → 8、缝 4 → 8，与方案三的「Island UI」同尺度；
+  /* 四周留白 + 两栏之间的呼吸缝都走全局几何 token（:root 的 --workspace-pad / --island-gap，
+     2026-11-29「岛间缝隙审查」后收拢）：编辑器那张卡浮在地面上，侧栏是地面让出来的一块。
+     现状 外 8 / 主缝 6 / 子缝 6（分隔条的净占宽由 .splitter 用 calc 算出，不再写死 4px）。
+     沿革：2026-11-18（悬浮岛）留白 6 → 8；同日 05:39 缝曾 4 → 8，06:54 用户「8px 间隔有些宽了」
+     又退回 4（本注释此前一直停在「4 → 8」，与实际不符，2026-11-29 一并订正）；
      地面也从 --bg-editor 换成 --bg-ground（更暗一档）—— 岛要浮起来，脚下的地必须先沉下去。 */
-  padding: 8px;
+  padding: var(--workspace-pad);
   background: var(--bg-ground);
   /* 统一侧边栏（原评测面板所在的「测试栏」）最低宽度的三个参数。JS 的拖拽上限
      （measureLimits）读的就是这三个变量，同一个数字不在样式和脚本里各写一份。
@@ -2548,13 +2557,17 @@ onBeforeUnmount(() => {
 
 /* 两块独立的圆角卡片容器：overflow:hidden 让内部方角（Monaco 画布、
    面板页头页脚）被圆角裁掉，卡片边界才干净。
-   圆角与活动图标栏（ActivityBar 的 .activity-bar）必须同值：侧栏收起时
-   那张卡会顶到编辑器左边，不同值会在折叠/展开之间露出两种圆角。 */
+   圆角读 :root 的 --island-radius（与活动图标栏、分屏窗格的内圆角同源），
+   不同值会在折叠/展开之间露出两种圆角。
+   ⚠️ 下面那条 1px 描边对两个使用方都是死属性：`.pane--editor` 与 `.pane--tests` 各自
+   显式写了 `border: none`（2026-11-18「去线框化」方案二：--island-rim 归零，全站无框，
+   岛与地的分界只靠色阶）。留着它只是兜底，别据此认为「面板有 1px 线」——
+   量对比度、量缝宽时一律以实测为准（2026-11-29 审查踩过这个坑）。 */
 .pane {
   min-width: 0;
   display: flex;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: var(--island-radius);
   border: 1px solid var(--border-soft);
   background: var(--bg-panel);
 }
@@ -2617,7 +2630,8 @@ onBeforeUnmount(() => {
 }
 
 /* 分屏：外圈依然什么都不画（透明、无影、无底色）—— 背板从编辑区里透出来，
-   每片窗格自己是一个坑（坑面 / 8px 缝 / 缝缘浅槽影全在 EditorPaneGrid 的 is-split 那组里）。
+   每片窗格自己是一个坑（坑面 / 子缝 / 缝缘浅槽影全在 EditorPaneGrid 的 is-split 那组里；
+   子缝宽度读 :root 的 --pane-gap，现 6px）。
    2026-11-18 05:39 口径：缝底 = 地面 —— 05:48 地面提亮成背板后，缝里透出的正是背板，
    「两块背板之间的空隙」与实心背板模型天然自洽；
    外圈若再铺底色或影，缝就退回「一张大卡内部的装饰线」。 */
@@ -2642,7 +2656,7 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  border-radius: 10px;
+  border-radius: var(--island-radius);
   box-shadow: var(--island-rim);
 }
 
@@ -2687,14 +2701,15 @@ onBeforeUnmount(() => {
 /* 侧栏的岛沿：与编辑区（`.pane--editor:not(.is-split)::after`）和分屏窗格
    （EditorPaneGrid 的 `.editor-grid__cell::after`）同读一支 `var(--island-rim)`
    （2026-11-18 深夜「去线框化」方案二：除 contrast 全环外，十套彻底归零 none）。
-   圆角 10px 与本栏一致。z-index / pointer-events 同编辑区那版。 */
+   圆角读 --island-radius，与岛面同源（两处不同值会在 contrast 那套里露出双环错位）。
+   z-index / pointer-events 同编辑区那版。 */
 .pane--tests::after {
   content: '';
   position: absolute;
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  border-radius: 10px;
+  border-radius: var(--island-radius);
   box-shadow: var(--island-rim);
 }
 
@@ -2785,8 +2800,10 @@ onBeforeUnmount(() => {
    `:where()` 只是为了不贡献特异性 —— 与上面两块同一个写法。 */
 :where(html.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
   position: absolute;
-  inset-block: 8px;
-  left: 8px;
+  /* 抽屉贴的是 .workspace 的 padding box 内侧，所以三条偏移都读外框 token
+     （写死 8 会在「外框换档」时与工作区错开一圈） */
+  inset-block: var(--workspace-pad);
+  left: var(--workspace-pad);
   z-index: 30;
   width: min(86%, 420px);
   /* 抽屉是绝对定位浮层的**岛**：宽屏那版虽然也是 --bg-panel，但浮层必须有自己
@@ -2806,12 +2823,12 @@ onBeforeUnmount(() => {
 /* 侧栏停到右边时贴右边（上面那条的 left 是默认方向，这里连 left 一起归位） */
 :where(html.is-narrow) .workspace.is-right:not(.is-collapsed) .pane--tests {
   left: auto;
-  right: 8px;
+  right: var(--workspace-pad);
 }
 
 /* 窄屏展开态没有那条缝：分隔条整条撤掉。
    它表达的是「两栏共用这条宽度」，而抽屉已经把侧栏从主轴里摘出来了 —— 留着它只会在
-   编辑器的另一侧留一条 8px 的净占宽（16px 热区 − 8px 负外边距），宽屏那套算式在这里没有意义。
+   编辑器的另一侧留一条 --island-gap 的净占宽（热区 − 负外边距），宽屏那套算式在这里没有意义。
    收起侧栏的入口仍是侧栏底栏那枚箭头（Sidebar.vue 的 .sidebar-switcher__collapse，只在窄屏出现）。 */
 :where(html.is-narrow) .workspace:not(.is-collapsed) .splitter {
   display: none;
@@ -2873,8 +2890,8 @@ onBeforeUnmount(() => {
        正好相反：正排 column 落在最下、column-reverse 落到最上。
    于是四条规则都不需要 !important 去压内联 order（两档各两条，互不重叠）。
 
-   ⚠️ 分隔条在这一形态下整条不参与排版：竖排里它 12/24px 的 flex-basis 会变成一条 12px 高的
-   横带，而它想表达的那条竖缝已经不存在了。折叠态本来也无从拖宽（侧栏已经收没），要改宽先展开。
+   ⚠️ 分隔条在这一形态下整条不参与排版：竖排里它那点 flex-basis（--splitter-hit）会变成一条
+   同样高的横带，而它想表达的那条竖缝已经不存在了。折叠态本来也无从拖宽（侧栏已经收没），要改宽先展开。
    ⚠️ 侧栏那一栏（.pane--tests）仍留在排版里、高度收成 0 —— View Transitions 要靠它的旧快照
    补间，摘掉 display 会让展开退化成「凭空出现」（同上面折叠态那段的理由）。
    ⚠️ 判据是一个**类**（`shellSettings.js` 的 `isNarrowLayout()` 给 <html> 挂 `is-narrow`，
@@ -2932,15 +2949,17 @@ onBeforeUnmount(() => {
   padding: 4px 8px;
 }
 
-/* 与编辑器卡片之间那条 4px 空隙：分隔条已经不排版了，改由这里补。
+/* 与编辑器卡片之间那条缝（= --island-gap）：分隔条已经不排版了，改由这里补。
+   ⚠️ 原来写死 4px，与展开态那条缝的宽度是两份来源（2026-11-29 审查记为一致性债之一）；
+   现在统一读 token —— 窄屏横排的图标栏与编辑区之间，也是同一条「岛间缝」。
    写在两档里而不是合并成一条 —— 栏在下补上边距、栏在上补下边距；
    用物理的 margin-top / margin-bottom，column-reverse 也不会把它翻到另一边去。 */
 :where(html.is-narrow) .workspace.is-collapsed.is-fold-bottom :deep(.activity-bar) {
-  margin-top: 4px;
+  margin-top: var(--island-gap);
 }
 
 :where(html.is-narrow) .workspace.is-collapsed.is-fold-top :deep(.activity-bar) {
-  margin-bottom: 4px;
+  margin-bottom: var(--island-gap);
 }
 
 /* 软键盘弹起 + 图标栏贴底：这时候整块应用挂到 visualViewport 实测出来的范围上
@@ -2967,34 +2986,36 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-/* 简洁版分隔条：12px 透明热区（视觉上只有中缝里一条线，且只在悬停/聚焦/拖拽时出现 ——
-   平时连这条线也不画，见 .splitter__line 的 opacity: 0）。
-   热区做宽是为了好抓：线的视觉不变，但左右各多出几像素可以被按住。
-   负外边距（只往右扩 −8）把热区整体推进空隙右侧，占宽 = 12 − 8 = 4px，于是两块卡片
-   实际只离 4px（2026-11-18 06:54 用户「8px 间隔有些宽了」：热区 16 → 12，缝 8 → 4；
-   热区往编辑器里压的 8px 不变，手感不缩水）。
-   ⚠️ 热区**只向一侧外扩**，不左右对称（2026-10-13 改）：原先是 margin: 0 -4px，热区
-   左缘要伸进树里 4px，正好压住资源树那条覆盖式滚动条（滑块右缘只在侧栏右缘里 1px），
-   于是瞄准线左侧想抓分隔条时会抓到滚动条、光标还不一样。现在左缘正好落在侧栏右缘上，
-   两者只隔 1px，谁也不压谁。
-   代价：热区的 50% 不再等于空隙中心，线得在 .splitter__line 里单独减掉。
-   净空隙 = 12 − 8 = 4；线的偏移刚好还是 `calc(50% - 4px)`（6 − 4 = 2 = 缝的正中）——
-   热区与缝同步缩 4px 时这个偏移值不变（16px 时代是 8 − 4 = 4，缝 8px 的正中也是它），
-   改热区宽度时这个自洽要被重新算一遍。
-   ⚠️ 上面那套只描述「侧栏在左」。侧栏停到右边时同一个方向就变成**往侧栏里长**，
-   必须整体镜像 —— 见下面 .workspace.is-right 那两条。 */
+/* 分隔条（2026-11-29 方案三：收束轨道 + 中心把柄）。视觉与三种状态（悬停 80ms 后浮出、
+   按下 / 拖动 / 聚焦点亮并拉长把柄）全在 base.css 的 `.ide-splitter` 里，这里只剩
+   「热区盒放在哪、多宽」—— 它是 flex 项，占宽就是那条缝加上一点可抓余量。
+   **缝宽不再写死**（2026-11-29「岛间缝隙审查」后）：热区 = --splitter-hit、缝 = --island-gap，
+   负外边距由二者相减算出（热区 − 缝），于是「缝 4 → 6」只是改 token 的事。
+   触屏的 --splitter-hit 由 base.css 那条媒体查询覆盖成 24px ⇒ flex 与负边距一起跟着变，
+   净占宽仍是 --island-gap —— 放大只加可抓范围，两块卡片的位置一点没动，
+   所以这里**不再需要**单独写一条触屏媒体查询（旧版那对 24 / −20 的硬编码已删）。
+   ⚠️ 负外边距**只向编辑器一侧扩**，不左右对称（2026-10-13 改）：热区左缘必须正好落在
+   侧栏右缘上，否则会压住资源树那条覆盖式滚动条（滑块右缘只在侧栏右缘里 1px），瞄准缝
+   左侧想抓分隔条时反而抓到滚动条。代价：热区盒与缝**不同心** —— 盒左缘就是缝的起点，
+   缝心在盒内「缝宽的一半」处，所以视觉层的锚点是 `--sp-seam-x`（不是 50%，见下面那两条）。
+   ⚠️ 上面只描述「侧栏在左」。侧栏停到右边时同一个方向就变成往侧栏里长，必须整体镜像
+   （margin 反向 + 缝心改从盒右缘量），见 `.workspace.is-right` 那两条。 */
 .splitter {
-  flex: 0 0 12px;
-  margin: 0 -8px 0 0;
+  flex: 0 0 var(--splitter-hit);
+  margin: 0 calc((var(--splitter-hit) - var(--island-gap)) * -1) 0 0;
   /* 不加这行，热区会被 flex 的自动最小尺寸（内容宽度）影响 */
   min-width: 0;
   position: relative;
-  z-index: 5;
   cursor: col-resize;
-  /* 触屏的关键：pointerdown 里的 preventDefault() 只挡得住兼容鼠标事件，挡不住浏览器把这一拖
-     当成滚动/缩放手势 —— 那样触屏按下后会立刻收到 pointercancel，拖拽刚起手就被 stop() 结束，
-     表现就是手机上完全拖不动。touch-action 要在元素上声明，才算把这条手势交给我们。 */
-  touch-action: none;
+  /* 缝心相对热区盒左缘的位置 = 缝宽的一半（触屏 24px 盒同理：
+     负外边距让盒左缘仍然压在缝的起点上，所以这一条不用分触屏再写一份）。 */
+  --sp-seam-x: calc(var(--island-gap) / 2);
+}
+
+/* 轨道（4px）与把柄（2×28）都钉在缝心上；居中用的 translate 在 base.css 统一给 */
+.splitter .ide-splitter__track,
+.splitter .ide-splitter__grip {
+  left: var(--sp-seam-x);
 }
 
 /* 触屏专用的纵向命中层（空元素）：鼠标下完全不存在，见下面 @media (pointer: coarse)。
@@ -3003,49 +3024,30 @@ onBeforeUnmount(() => {
   display: none;
 }
 
-/* 触屏：指尖比鼠标粗得多，12px 热区太窄。热区放大到 24px，负外边距保持 −20
-   （仍是只往右扩：24 − 20 = 4），于是两块卡片的位置和间距与鼠标下逐像素一致
-   （净空隙同为 4px，06:54 缩缝后口径）—— 只有可抓区域变宽，视觉一点没动。
-   热区加宽后它的 50% 又往外挪了，线要跟着挪回来 —— 那条偏移写在 .splitter__line 后面的
-   同名媒体查询里（⚠️ 不能写在这个块里：同特异性下会被后面那条基础规则压掉，实测踩过）。
-   06:54 缩缝后 24px 热区 / −20 边距：50% = 12 − 10 = 2 = 缝的正中，偏移值与 28px 时代
-   （14 − 10 = 4）不同值但同一条规则 —— 因为热区与缝同步缩 4px，偏移恰好都不变。
-   折叠态也用这一条宽度（不再另写一条），所以触屏下折叠前后仍是同一个 24px 热区。 */
-@media (pointer: coarse) {
-  .splitter {
-    flex: 0 0 24px;
-    margin: 0 -20px 0 0;
-  }
-}
-
 /* 侧栏停在**右边**时，热区整体镜像：多出来的宽度改从**编辑器**那一侧借，热区永远
    「一侧贴住侧栏、其余铺在编辑器上」（2026-10-13 加，用户报「侧栏在右、窄屏下热区有问题」）。
    不镜像的后果：那条「只往右扩」的负外边距本是冲着侧栏在左时那只覆盖式滚动条去的
    （左缘必须正好落在侧栏右缘上才不压它），侧栏一到右边，同一个方向就整段长进侧栏里 ——
-   触屏 24px 里有 20px 压在侧栏左缘上，树行最左边那一段（含文件夹的展开箭头）点不动，
-   而且在上面拖**滑不动树**（热区带 touch-action: none）；宽屏那 12px 里同样压进 8px，
-   还会被当成「单击分隔条」直接把侧栏折了（宽屏的轻点入口）。镜像后与在左时逐像素对称：
-   净空隙同为 4px，热区盒只是翻转了朝哪边长的方向 —— 线那条偏移跟着取反号
-   （见 .splitter__line 的 is-right 规则）。 */
+   热区（10px，触屏 24px）里会有一多半压在侧栏左缘上，树行最左边那一段（含文件夹的
+   展开箭头）点不动，而且在上面拖**滑不动树**；宽屏那 10px 里也会压进几像素，还会被当成
+   「单击分隔条」直接把侧栏折了（宽屏的轻点入口）。
+   镜像后在左 / 在右逐像素对称：净空隙同为 --island-gap，热区盒只是翻转了朝哪边长的方向 ——
+   于是缝心也改成从盒**右缘**往左量（盒右缘正好是缝的终点，退「缝宽的一半」回缝心）。 */
 .workspace.is-right .splitter {
-  margin: 0 0 0 -8px;
-}
-
-@media (pointer: coarse) {
-  .workspace.is-right .splitter {
-    margin: 0 0 0 -20px;
-  }
+  margin: 0 0 0 calc((var(--splitter-hit) - var(--island-gap)) * -1);
+  --sp-seam-x: calc(100% - var(--island-gap) / 2);
 }
 
 /* 触屏：纵向热区只留中间一半（2026-11-02 用户要求）。
    问题出在高度上 —— 热区是满高的，最顶上那一段正好与页签栏同高，而触屏的 24px 热区又有
-   20px 铺在编辑区左缘上，于是手指想点最靠左的页签组时先撞上这条看不见的热区：宽屏那条
+   十几像素铺在编辑区左缘上，于是手指想点最靠左的页签组时先撞上这条看不见的热区：宽屏那条
    「轻点分隔条 = 展开侧栏」当场被误触发，侧栏弹出来。
    所以粗指针下让根节点整块退出命中测试，改由 __grab 只承接中间 50%（上下各让出 1/4）：
    上下两段直接透给底下的页签栏 / 侧栏，轻点落在页签上就是点页签。
    ⚠️ 不能只在 beginDrag 里按 Y 提前 return：pointerdown 的 target 仍是分隔条，那一趟既不会
    开始拖、也不会落到页签上，等于白点一下。必须让指针真的穿过去。
-   ⚠️ 宽度那套（28px / −20px）一个字不改：可见的线、净空隙、左右可抓范围都维持原样。 */
+   ⚠️ 宽度那套（热区 = --splitter-hit，触屏 24px；负边距 = 热区 − --island-gap）这一条不改：
+   可见的缝、净空隙、左右可抓范围都维持原样（热区放大只由 base.css 覆盖 --splitter-hit 完成）。 */
 @media (pointer: coarse) {
   .splitter {
     pointer-events: none;
@@ -3066,72 +3068,24 @@ onBeforeUnmount(() => {
 
 /* 折叠态的分隔条不再单独加宽。它以前贴窗口边缘（加宽到 24px 才抓得住），现在两侧是
    编辑器卡片和折叠图标栏、不是边缘；若在这里只加宽 flex-basis 而不同步负外边距，
-   净空隙会从 8px 变成 20px —— 折叠前后两块卡片的间距就不一样了。
-   折叠态因此直接用上面那条 16px 热区（触屏按媒体查询走 28px / −20px，净空隙同为 8px）。 */
+   净空隙会从 --island-gap 变成一个大窟窿 —— 折叠前后两块卡片的间距就不一样了。
+   折叠态因此直接用上面那条规则（热区 = --splitter-hit、触屏由 base 的媒体查询覆盖成 24px，
+   负外边距跟着 calc 走，净空隙恒为 --island-gap）。 */
 
-/* 两栏各有自己的边，空隙里默认不再画线；指针移上来时才显出一条蓝线
-   （2026-10-11 当天在「--focus 亮蓝 → 中性灰 → 比 --focus 暗一档的干净蓝」之间落定，
-   取值见 base.css 的 --splitter-line：同色相压亮度、饱和度拉满，不掺灰），
-   提示「这里可以拖，一直拖到侧边栏那侧就会折叠」。悬停、键盘聚焦、拖拽三态同色，
-   改这一处即可 */
-.splitter__line {
-  position: absolute;
-  /* 不顶到两栏的上下边，上下各让出 4px（全长比通栏短 8px）。写 px 而不是百分比：
-     要的是一小截固定退让，与窗口/面板高度无关（4px ≥ 3 会跟着界面缩放走，与线上同口径） */
-  top: 4px;
-  bottom: 4px;
-  /* 不从热区中心起算：热区只向右侧外扩，它的 50% 落在空隙里偏右（见 .splitter 的
-     margin）。减掉这 4px 把线钉回空隙正中（12px 热区：50% = 6，6 − 4 = 2，即热区左缘起
-     第 2px，正好是 4px 缝隙的中线 —— 16px/8px 时代是 8 − 4 = 4，热区与缝同步缩 4px 后
-     偏移值恰好不变）。
-     两个数都经 postcss-pxtorem 转 rem，界面缩放时比例不变；触屏那条 24px 热区另有偏移。 */
-  left: calc(50% - 4px);
-  /* 用 translate 居中，不写 margin-left: -1px：这样居中与线的宽度无关，将来宽度
-     若涨到 3px 以上（会被 postcss-pxtorem 转成 rem 跟着界面缩放走），也不会偏 */
-  transform: translateX(-50%);
-  width: 2px;
-  background: var(--splitter-line);
-  opacity: 0;
-  transition: opacity 0.16s ease;
-  pointer-events: none;
-}
-
-/* 触屏那条 28px 热区的线偏移（热区加宽后 50% = 14，空隙中心在左缘起第 4px，故减 10）。
-   ⚠️ 必须写在这里，不能并进上面那个 `@media (pointer: coarse)`：同特异性下，位置更靠后的
-   基础规则 `left: calc(50% - 4px)` 会把它压掉（实测：线停在 4px 偏移上、跑到空隙外 6px）。 */
-@media (pointer: coarse) {
-  .splitter__line {
-    left: calc(50% - 10px);
-  }
-}
-
-/* 侧栏在右时热区镜像（见 .splitter 的 is-right 那两条），线要改成从热区**右缘**往左数：
-   偏移量与上面两条同源、号取反（16px 热区：50% = 8，要落到热区左缘起第 12px ⇒ 8 + 4）。
-   ⚠️ 粗指针那条必须写在这个基础规则之后（同特异性 (0,3,0)，靠顺序分胜负）。 */
-.workspace.is-right .splitter__line {
-  left: calc(50% + 4px);
-}
-
-@media (pointer: coarse) {
-  .workspace.is-right .splitter__line {
-    left: calc(50% + 10px);
-  }
-}
+/* 显影（悬停 80ms 防抖、按下 / 拖动 / 聚焦点亮并拉长把柄）不再写在这里：2026-11-29
+   起两条分隔条共用 base.css 的 `.ide-splitter` 那一套，本条只保留「缝心锚点」两条。
+   三态判据仍各自成立 —— 悬停走 `.splitter:hover`（在 base 里带 is-hoverable 门），
+   拖动走本元素的 `.is-active`（模板上由 `dragging` 绑），键盘走 `:focus-visible`（tabindex=0 那一条）。
+   ⚠️ 拖动那条**只能挂在被拖的元素上**：写成 `.workspace.is-dragging .ide-splitter…` 会连
+   编辑器里的分屏缝一起点亮（2026-11-29 用户报的 bug，见 base.css 那段说明）。 */
 
 /* 折叠态的分隔条上曾有一列三点抓手（2026-10-11 加，2026-10-22 用户要求去掉）。
    那时它是折叠后「往这边拖能拉出来」的常驻视觉提示；去掉的理由是它太吵 ——
    折叠态本来就只剩一条图标栏，中缝上再挂三个小点，像多出一串挂件。
    去掉之后把侧栏拉回来仍有几条路，都不依赖它：拖这条热区（悬停 / 聚焦 / 拖拽时
-   线才显影）、宽屏轻点分隔条走 togglePanel、窄屏点图标栏上那两枚面板按钮。
-   ⚠️ 因此别顺手把 .splitter 的热区收窄：点没了之后，那 12px（触屏 24px）就是
+   轨道与把柄才显影）、宽屏轻点分隔条走 togglePanel、窄屏点图标栏上那两枚面板按钮。
+   ⚠️ 因此别顺手把 .splitter 的热区收窄：点没了之后，那 10px（触屏 24px）就是
    折叠态唯一的抓取面。颜色变量 --splitter-dot 随三点一起从 base.css 删掉了。 */
-.splitter:focus-visible .splitter__line,
-.workspace.is-dragging .splitter__line {
-  opacity: 1;
-}
-  :where(html.is-hoverable) .splitter:hover .splitter__line {
-  opacity: 1;
-}
 
 /* ---------------------------------------------------------------- 提交确认
    外壳 / 标题 / 按钮都在 AppDialog（含 base.css 的 .app-dialog__btn），这里只剩正文。 */

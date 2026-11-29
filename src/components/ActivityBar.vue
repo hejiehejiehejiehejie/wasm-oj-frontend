@@ -362,7 +362,9 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
    ⚠️ 展开态侧栏（Sidebar 的 .sidebar / 外层 .pane--tests）铺的仍是 --bg-panel ——
    展开是一座岛、折叠贴回地面，两处是**有意**不同值，别再「对齐」。
    **不描边**（2026-10-22 用户要求去掉外面那一圈细线）：折叠态下它与编辑器卡片之间
-   还隔着一条 8px 空隙；贴地之后再描一圈 1px 更没有着落。
+   还隔着一条 --island-gap（现 6px，由 App.vue 的 .splitter 净占宽给出；这段注释此前
+   写的是 8px，与实际不符，2026-11-29「岛间缝隙审查」一并订正）；贴地之后再描一圈 1px
+   更没有着落。
    ⚠️ 边框一去掉，内容盒就是栏宽，下面 .activity-bar__item 的左边距就是
    (栏宽 − 方块 40) / 2（`box-sizing: border-box` 是全局的）。2026-10-26 按用户
    「收窄一点」把栏从 48 收到 44，左边距随之 4 → 2；2026-11-19 那 2px 又整体挪到
@@ -380,7 +382,9 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
      横排（窄屏）另有自己的 padding，见 App.vue 的 is-narrow 那组规则。 */
   padding: 4px 0;
   overflow: hidden;
-  border-radius: 10px;
+  /* 岛屿圆角读全局 token（与 .pane / 分屏窗格同源）；侧栏收起时这张卡会顶到编辑器左边，
+     不同值会在折叠 / 展开之间露出两种圆角 */
+  border-radius: var(--island-radius);
   /* 地面色（--bg-ground，2026-11-18 06:08 定稿，沿革见上）：折叠态贴回背景底色。
      十套主题各自路由到自己的地面色（oled / contrast 为纯黑），不用另配。 */
   background: var(--bg-ground);
