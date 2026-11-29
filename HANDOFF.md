@@ -8247,3 +8247,139 @@ E/F 为环境既有红（本轮未触碰其链路）。探针脚本全部在 `/t
 （`SHOT_DIR=/tmp/island-gap/v3/ npm run verify > verify.log`）后才看清：A/B/C/D 仍是 `ok: true`，
 E（`cardsAfterAdd: 0`，要真实评测后端）/F（`.tree-item__label` 选不到，新上下文没种工作区文件）
 是既有红。**教训：这个脚本别用管道裁输出，直接看 `verify.log` 尾部 6 条 step。**
+
+## 83. 新手引导第三版：从「冷启动全屏考试」改成「邀请 + 三步 + 拖拽让位」（2026-11-29，用户转来一份体验批评要我定方向）
+
+### 83.1 结论先说：批评里 3 条成立、2 条要修正，另有 2 条它没看到
+
+按「五条」逐条核到代码上（行号是改前的）：
+
+| 批评 | 代码事实 | 判定 |
+|---|---|---|
+| 900ms 强弹窗打断 | `EditorPaneGrid` 900ms 定时器，`prepareTestsGuideScene('detach')` 当场摆场景 | **成立**，但责任主要在**窄屏首屏**：`panelVisible` 默认 `true`，手机一进站抽屉就被强行收起；宽屏首屏岛本来关着，`closeTestsPane()` 是空操作，布局其实没动 |
+| 遮罩压暗拖拽落点 | 4 块 `scrim` 只挖空起点，但 `pointer-events: none` | **半成立**：拖拽**不会被拦**，只是视觉上没信心 + 卡片可能盖住落点。所以改法是「拖起来就让位」，不是重做多区域挖空 |
+| 5 步里 3 步是拖 | 实际 **4 步**是拖（含 `resize`），`toggle` 是点两下 | **成立**（结论对，数字错） |
+| 信息重复 | `title` / `doing` / `text` 三行讲同一件事 | **成立** |
+| 120ms 轮询造成迟钝 | 120ms 不是体感来源；`650ms` 停留 + `450ms` 静置才是 | **半成立**，且那个 450ms 里藏着真 bug（见 83.2 第二条） |
+
+它没看到的：
+
+1. **`450ms` 静置期会把用户的动作吃掉**：静置期里 `tick()` 每 120ms 重采一次基线，手快的人在窗口内做完动作，新状态被采成基线 ⇒ `stepComplete()` 永远相等、`stateValid()` 又是 `true` ⇒ 不复位、不前进，**只能点「跳过」**。帮助面板重看时最容易撞上。
+2. **中途退出会把岛换到另一侧**：开场快照只存 `open / floating / sidebarOpen`，没存 `testsPaneSide()`，`openTestsPane()` 重开按默认侧落位。
+
+### 83.2 改法
+
+**入口**：`900ms 直接开全屏` → `1.2s 递一条右下角邀请条`（`testsGuide.invite`，不压暗、不动布局、`pointer-events` 只在自己身上）。点「15 秒试一下」才 `startTestsGuide()`；点「知道了」`dismissTestsGuideInvite()` 直接记 `seen`。帮助面板的「重看」仍走 `openTestsGuide()`。
+
+**轨道瘦身**（`STEPS_WIDE = ['detach','move','toggle']`，`STEPS_NARROW = ['detach','toggle']`）：
+
+- 砍 `resize`：分隔条有拖拽条悬停反馈，通用 IDE 直觉，不教也能自发现；
+- 砍 `float`：与 `move` 是**同一种手势**（抓页头拖到边），学会 move 只是换了个抓取点 —— 收尾卡一句话带过；
+- 窄屏仍不发 `move`（岛固定停底部，竖切 430px 没意义，理由见 §79）。
+
+**结束态**：最后一步不再 `closeTestsGuide({ keepScene: true })` 把人丢在浮岛态，改 `finishTestsGuide()` 换成**收尾卡**：「展开评测区」（`expandTestsPane()` + 关）/「保持浮岛」（直接关）。
+
+**完成判定改成事件驱动**：`watch([testsLeaf(), testsRail.floating, testsPaneSide()])` → `check()`。轮询只留 `measure()` 量坐标。基线**只采一次**（`goToStep` 里同步采），`armedUntil / 450ms` 整个概念删掉。
+
+**目标消失不再抢布局**：1.2s 自动 `repair()` 删掉，改成卡片转暖色环 + `lost` 状态显示「恢复本步场景」按钮（`restoreScene()` 才重摆）。
+
+**拖起来就撤遮罩**（纯 CSS，复用 `testsPaneDrag` 在越过阈值时挂的 `body.is-tests-pane-dragging`）：
+
+```css
+:global(body.is-tests-pane-dragging .tests-guide__scrim) { opacity: 0 }
+:global(body.is-tests-pane-dragging .tests-guide__card)  { opacity: .12; pointer-events: none }
+:global(body.is-tests-pane-dragging .tests-guide__ring)  { opacity: .45 }
+```
+
+**文案减负**：删掉每步的 `text`，卡片只剩「计数 + 标题 + 一句动作 + 按钮」；`toggle` 不再解释「第一下会冒出提示、第二下才收起」（`is-tests-pane-dragging` 那条 `z-index: 9001` 的提示气泡本来就负责说这件事）。中英各一套，`narrow` 只留 `detach`（要说对图标栏在哪条边）。
+
+### 83.3 实测（dev server + 无头 Chrome，探针在 `/tmp/guide-v3`）
+
+| 项 | 改后 |
+|---|---|
+| 邀请条出现时 | `fullscreen=false / scrims=0`，侧栏 `sidebarOpen=true`（窄屏抽屉 370px 原样开着）→ **不压暗、不动布局** |
+| 拖动中 | `is-tests-pane-dragging=true`，`scrim.opacity=0`、`card.opacity=.12`、`card.pointer-events=none`、`ring.opacity=.45` |
+| 松手 → 亮绿灯 | **6~7ms**（改前最多 120ms 轮询 + 450ms 静置） |
+| 绿灯 → 下一步 | **431ms**（420ms 停留 + 一帧） |
+| 宽屏全程 | 1/3 侧栏段 → 2/3 页头换边 → 3/3 grip 点两下（第一下气泡「再次点击折叠」）→ 收尾卡；点「展开评测区」⇒ `floating=false / docked=true / guide=false / seen=1` |
+| 窄屏全程 | 1/2 底部图标拖进编辑区（抽屉先自动收起，`sidebarOpen=false`）→ 2/2 高亮环与 `.tests-pane__grip` **rect 完全一致**（386,406,24,42）→ 点两下成浮岛 → 收尾卡 |
+| 中途 Esc | 开场在**左侧**且开着 → 演练中岛被收走 → Esc 后 `side='left' / open=true / seen=1`（`snapshot.side` 生效；改前会还到右侧） |
+| 「知道了」 | 邀请收走、`seen=1`；重载 2.2s 内不再出现 |
+| 走完全程后重载 | 邀请条不再出现 |
+
+### 83.4 别改回去
+
+- **别把入口改回「冷启动直接开全屏」**：这是本轮唯一的「产品口径」改动，冷启动那一下最招致直接退出。要更侵入的入口，先问。
+- **`armedUntil` 那 450ms 静置期删掉是对的**，不要再加回来「防误触发」：它防的是 `resize` 的比例动画，而 `resize` 这一步已经砍了；真需要等布局，用 `requestAnimationFrame ×2`，**绝不能**在窗口里反复重采基线（就是 83.1 那个吞动作的 bug）。
+- **`:global(...)` 必须把整条选择器包进去**：本轮第二次踩 —— 写成 `:global(html.is-narrow) .tests-guide__invite` 会被 scoped 编译丢掉后代，规则**整个不进产物**（`document.styleSheets` 里搜不到），症状是「CSS 明明写了却没生效」（见 §80 那次同款）。
+- **窄屏邀请条要抬到 `.sidebar__switcher` 上面**（`html.is-narrow` 那条 `bottom: 61px`）：`--menu-bg` 是半透明的，压上去虽然 z 序在上层，栏里的图标会从字底下透出来。switcher 高 39px，39+14+8 = 61。
+- **收尾卡的两个按钮不许合并成一个「完成」**：一个展开、一个保持浮岛，是这版「结束落在可用态」的全部意义。
+
+### 83.5 验证
+
+- `npm run lint` 退出 0（18 + 62 与基线同数，无新增）；`npx vitest run` 14 passed。
+- `npm run verify`：**A/B/C/D 通过，E/F 红**。为排除本轮牵连，另开 `git worktree` 检出 HEAD（`ef82796`）
+  跑了同一套：**基线就是 A/B/C/D 绿 + E/F 红**（E：`.panel .add` 不可点、`cardsAfterAdd: 0`；
+  F：`showPanel('explorer')` 之后 `.tree-item__label` 等不到 —— 是 E 留下的塌陷态cascade，与引导无关）。
+  把本轮四个文件单独贴到那份基线上再跑，结果逐项相同 ⇒ 本轮没有引入新的回归。
+- ⚠️ B 步**偶发**（`monacoInstanceReused: false`）：同一份代码连跑两次，一次红一次绿。工作区里
+  `App.vue` / `base.css` / `EditorPaneGrid.vue` 还有别的会话未提交的「岛间缝隙 4→6」改动，B 的
+  Monaco 复用判定在那套改动下不稳。判读时要连跑，别单次定生死。
+
+## 83.6 复查补的四处边界（同日，用户对照源码逐条提的）
+
+上一轮只做了「入口 / 轨道 / 让位 / 收尾」。用户对照源码又点了四处隐藏边界，逐条核到代码上：**三条成立、一条已经满足**。
+
+| 用户指出的边界 | 改前事实 | 处置 |
+|---|---|---|
+| 快照还原只写了 `wasOpen && !isOpen` / `!wasOpen && isOpen` | **成立**。老用户停在**左侧**、重看时被拖到右侧（或折成浮岛）后退出，`wasOpen` 与 `isOpen` 同为 true，两个分支一个都不进 —— 岛留在被教程改过的那一侧 | 抽出 `restoreIslandState()`，按**目标终态**对齐：形态（停靠/浮岛）→ 停靠侧 / 吸附边逐项比对，不一致才动。快照补 `edge`（浮岛态 `side` 是 null，位置只能靠它还原） |
+| `armedUntil` 静置期应当废弃，用 `isPreparing` 锁 + 同步采基线替代 | **已满足**。第三版直接删掉了静置期，`goToStep` 里 `prepareTestsGuideScene()` 之后**同一个同步块**里采 `baselineSide`。不需要 `isPreparing`：`prepare` 走到的 `openTestsPane / collapseTestsPane / moveTestsPane` 全是同步改布局树，`testsPaneSide()` 当场就是新值；`watch` 回调是微任务，最早也在基线采完之后才跑 | 不加锁（多一个布尔反而多一处能忘掉复位的地方），在 `goToStep` 的注释里写明「为什么不用等一帧」 |
+| 拖拽三小坑：两个入口是否都挂类、卡片要 `pointer-events: none`、环要淡出 | 前两条**已满足**：`beginTestsPaneDrag(event, source)` 侧栏 / 活动栏 / 岛页头**三个入口**共用 `onMove`，`is-tests-pane-dragging` 只在越过阈值时挂一次；卡片的 `pointer-events: none` 已经写了。环之前只降到 `0.45` | 环改 `opacity: 0`（起点已经空了，留个环像框住一团空气），并选一版：`A4` 实测 `ringOpacity=0` |
+| 邀请条窄屏避让 / 自发现消隐；收尾卡 `Esc` 语义；旋屏对不齐 `stepKey` | 三条**全成立** | 见下 |
+
+### 83.7 那三条的具体改法
+
+**邀请条（两层挡 + 避让口径）**
+
+- 递之前：`inviteTestsGuide()` 里若 `testsLeaf() || testsRail.floating` 已经成立，直接 `markSeen()` 返回 —— 他要的东西已经到手，不必再问「要不要试一下」。
+- 递出来之后：组件里 `watch(() => Boolean(testsLeaf()) || testsRail.floating)`，岛一出现就 `dismissTestsGuideInvite()`（收起 + 记 seen）。
+- 窄屏避让：`bottom: calc(env(safe-area-inset-bottom) + 61px)` 是**宁多不少**的一档。底部那条可能是抽屉里的 `.sidebar__switcher`（39px，抽屉开着时一定在），也可能是折叠方向设成 `bottom` 的图标栏；折叠方向设 `top` 且抽屉收着时底部其实是空的，这一档会多留 22px 空隙 —— 为这点空隙去读 `narrowCollapseSide` + 抽屉状态不值得，先按最坏情况留。
+
+**收尾卡 Esc**：`closeTestsGuide(testsGuide.finished ? { keepScene: true } : undefined)`。收尾卡阶段全程已经走完，Esc 的意思是「就照我现在这样」；按快照还原会把他刚练出来的浮岛抹掉。
+
+**旋屏换轨道按 key 重映射**（原来只判 `steps.length` 越界）：
+
+```js
+watch(steps, (next, prev) => {
+  if (!testsGuide.open || testsGuide.finished) return
+  if (next === prev) return
+  const key = prev?.[testsGuide.step]
+  const index = key ? next.indexOf(key) : -1
+  goToStep(index >= 0 ? index : next.length - 1)
+})
+```
+
+宽 2/3 的 `move` 旋到窄屏：`move` 不在窄轨道里 → 退到窄屏最后一步（`toggle`，2/2）；窄屏 2/2 的 `toggle` 转回宽屏 → 找到 `toggle` 在宽轨道的下标 2（3/3）。**不能只看下标**：宽屏第 2 步与窄屏第 2 步下标都是 1，`step(1) > len-1(1)` 为 false，不重摆场景，步骤身份却已经悄悄从「拖页头换边」变成「双击折叠」；反过来更糟（刚折完，一下变成要重做换边）。
+
+⚠️ `watch(steps)` 第一行必须是 `if (!testsGuide.open || testsGuide.finished) return`：收尾卡阶段（`finished === true`）只差最后一步，旋屏会算出「`toggle` 在宽轨道是下标 2 / 在窄轨道是下标 1」，一旦重摆就把用户从收尾卡拉回步骤卡。S8 专门守这个（宽 → 窄 → 宽三次都停在 `finished=true / 上手完成`）。
+
+### 83.8 实测（`/tmp/guide-v3/edge.mjs`，dev server + 无头 Chrome）
+
+| 场景 | 期望 | 实测 |
+|---|---|---|
+| S1 停靠左 → 教程换到右 → Esc | 回左侧、停靠 | `side=left, floating=false, seen=1` |
+| S2 停靠左 → 折成浮岛 → Esc | 回左侧、停靠 | `open=true, floating=false, side=left` |
+| S3 浮岛右 → 展开 → Esc | 回浮岛、吸附右边 | `floating=true, edge=right` |
+| S4 第 3 步折完 → 收尾卡 → Esc | 留在浮岛、引导关 | `floating=true, guide=false` |
+| S5 宽 2/3（move）→ 旋成窄屏 | 2/2 折叠，环落在 grip | `2 / 2`、`ring == grip == [388,8,24,35]` |
+| S5 再转回宽屏 | 3/3 折叠 | `3 / 3`、`ring == grip == [1358,8,24,35]` |
+| S6 邀请条挂着时用户自己拖出岛 | 邀请收走 + 记看过 | `invite=false, seen=1` |
+| S7 开机岛已开着（早于 1.2s 定时器） | 不递邀请 | `invite=false, seen=1` |
+| S8 收尾卡上旋屏（宽 → 窄 → 宽） | 一直是收尾卡，不被拉回 `toggle` 步骤 | 三次都是 `finished=true / 上手完成`，`step` 停在 2 没被重摆；Esc 仍是 `keepScene`（`floating=true`） |
+
+主流程 `probe.mjs` 复跑：宽屏 1/3→2/3→3/3→收尾卡→展开（A5 松手 430ms 进第 2 步、A7 松手 6ms 亮绿灯、A4 `ringOpacity=0`）；窄屏 1/2→2/2（环与 grip rect 完全一致）；C 组 Esc 还原 `left`+`open`。
+
+### 83.9 这一轮踩的两个探针坑（不是 bug，别再误判）
+
+- **puppeteer `setViewport` 改 `hasTouch` 会整页重载**：旋屏探针第一次跑出「引导被关了、`seen` 还是 false」，`framenavigated` 一抓才发现是整页 reload（模块重建 → `open=false`、1.2s 后重新递邀请）。测旋屏只改宽高，别动触摸仿真。
+- **面板水合前 `openTestsPane()` 返回 `null`**：`document.querySelector('.editor-pane__host')` 在，不代表布局树已恢复。探针里要么轮询到 `testsLeaf()` 为真，要么先等 900ms 再动手；否则会得出「Esc 没还回左侧」这种假结论（S7 与旧 C 组都撞过）。

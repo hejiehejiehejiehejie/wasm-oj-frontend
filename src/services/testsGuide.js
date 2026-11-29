@@ -1,19 +1,22 @@
 /**
- * 评测岛新手引导（2026-11-21 第二版：交互式）。
+ * 评测岛新手引导（2026-11-29 第三版：邀请式 + 三步）。
  *
- * 第一版是「看卡片」，用户没有操作感；这一版每一步都是**真机任务**：
- * 固定场景 → 用户自己做手势 → 检测状态变化自动进入下一步。
+ * 【为什么从「冷启动全屏」改成「邀请」】第一、二版都是页面加载 900ms 后直接压暗全屏、
+ * 顺手把布局摆成考题，用户还没看清编辑器长什么样就被塞进一场手势考试 —— 在 IDE 这类
+ * 「先上手看」的工具里，这等于夺走控制权。第三版起只有**用户自己点了**「15 秒试一下」
+ * 才进全屏演练，平时只留一条不压暗的邀请条（`testsGuide.invite`）。
  *
- * 场景仍然只由步骤决定，不看用户当前开没开岛、停在哪一侧、侧栏收没收起：
- *   · `detach`：岛收回侧栏（侧栏拖出口必须存在）；
- *   · `move` / `resize`：岛开在编辑区、停靠态；
- *   · `toggle`：同上（双击折叠要从停靠态起手）；
- *   · `float`：岛处于浮岛态（最后一步拖浮岛）。
- * 教程结束只还原「开 / 关」：原本关着就关回去，原本开着或浮岛则保持演练后的位置。
+ * 【为什么三步】五个动作里，`resize`（拖分隔条）是通用 IDE 直觉 + 有拖拽条悬停反馈，
+ * 不教也能自发现；`float`（拖浮岛换边）和第二步 `move` 是**同一种手势**（抓页头拖到边），
+ * 学会 move 之后只是换了个抓取点。所以宽屏只教 `detach → move → toggle`，
+ * 窄屏不发 `move`（岛固定停底部，把 430px 竖屏再竖着切成两条 215px 没有意义），
+ * 只教 `detach → toggle`。浮岛换边放在收尾卡里一句话带过。
  *
- * 【宽屏五步 / 窄屏四步】窄屏的岛固定停底部（见 editorPanes 的 autoTestsPaneSide），
- * 「拖到另一侧」在手机上只会把 430px 竖屏再竖着切成两条 215px 的窄栏 —— 不教这一步。
- * 窄屏另有一套文案（`steps.<key>.narrow`）：图标栏在屏幕边上、分隔线是横的、页头形态也不同。
+ * 【为什么收尾不直接关】第二版走完全程停在浮岛态，新手刚学完却找不到展开的评测区。
+ * 现在最后一步完成时留在场上、把卡片换成收尾卡（`testsGuide.finished`）：
+ * 「展开评测区」/「保持浮岛」由用户自己选，退出后落在他自己挑的形态上。
+ *
+ * 场景仍然只由步骤决定（见 prepareTestsGuideScene），不看用户当前开没开岛、停在哪一侧。
  *
  * 只存一个「看过没有」的布尔值（`cp.testsGuideSeen`），不存进度。
  */
@@ -22,8 +25,10 @@ import {
   closeTestsPane,
   collapseTestsPane,
   expandTestsPane,
+  moveTestsPane,
   openTestsPane,
   testsLeaf,
+  testsPaneSide,
   testsRail,
 } from './editorPanes.js'
 import { isNarrowLayout } from './shellSettings.js'
@@ -39,17 +44,22 @@ function readSeen() {
 }
 
 export const testsGuide = reactive({
+  /** 全屏演练开着 */
   open: false,
+  /** 右下角邀请条是否可见（用户点了才进 open） */
+  invite: false,
+  /** 最后一步已完成、正在显示收尾卡（仍在 open 内，场景不再变） */
+  finished: false,
   step: 0,
-  /** 第几次开：重看引导（帮助面板）时 +1，让 TestsGuide 重新初始化一轮（重新量、重新轮询） */
+  /** 第几次开：重看引导（帮助面板）时 +1，让 TestsGuide 重新初始化一轮 */
   runId: 0,
   seen: readSeen(),
 })
 
-/** 宽屏五步：分出岛 → 换边 → 改大小 → 折叠 → 浮岛换边 */
-const STEPS_WIDE = ['detach', 'move', 'resize', 'toggle', 'float']
-/** 窄屏四步：换边这一步不教（岛固定停底部，竖切两半对手机没有意义） */
-const STEPS_NARROW = ['detach', 'resize', 'toggle', 'float']
+/** 宽屏三步：分出岛 → 换边 → 折叠成浮岛 */
+const STEPS_WIDE = ['detach', 'move', 'toggle']
+/** 窄屏两步：岛固定停底部，「换边」不教 */
+const STEPS_NARROW = ['detach', 'toggle']
 
 /**
  * 本次会话的步骤表。**按屏宽分两套**，key 而不是下标才是步骤身份 ——
@@ -75,13 +85,59 @@ export const testsGuideLayout = {
   setSidebarOpen: () => {},
 }
 
-/** 开场快照：只记「开没开 / 是不是浮岛 / 抽屉开没开」，中途退出时按它还原 */
+function markSeen() {
+  if (testsGuide.seen) return
+  testsGuide.seen = true
+  try {
+    window.localStorage.setItem(SEEN_KEY, '1')
+  } catch {
+    /* 隐私模式：只在内存里记这次 */
+  }
+}
+
+/**
+ * 开场快照：记「开没开 / 是不是浮岛 / 停在哪一侧 / 浮岛吸在哪条边 / 抽屉开没开」，
+ * 中途退出时按它还原。
+ *
+ * `side` 必须记 —— 不记的话 `openTestsPane()` 会按默认侧重开，用户原本停在左边、
+ * 中途退出却还到右边（第三版补上的）。`floating` 时 `side` 是 null，改由 `edge` 还原。
+ */
 let restore = null
+
+/**
+ * 首次启动时递一条邀请，**不压暗、不动布局**。
+ * 已看过 / 已经在跑 / 已经邀请过就不重复打扰。
+ */
+export function inviteTestsGuide() {
+  if (testsGuide.seen || testsGuide.open || testsGuide.invite) return
+  // 岛已经在场上（老用户 / 存档里就停靠着）：他要的东西已经到手，不必再被邀请，
+  // 直接记看过 —— 否则这条邀请会一直在右下角挂着问「要不要试一下」。
+  if (testsLeaf() || testsRail.floating) {
+    markSeen()
+    return
+  }
+  testsGuide.invite = true
+}
+
+/** 用户点了「知道了」：收起邀请并记为看过，以后只在帮助面板里出现 */
+export function dismissTestsGuideInvite() {
+  testsGuide.invite = false
+  markSeen()
+}
+
+/** 邀请条上的「15 秒试一下」：邀请收走，进全屏演练 */
+export function startTestsGuide() {
+  testsGuide.invite = false
+  openTestsGuide()
+}
 
 export function openTestsGuide() {
   restore = {
     open: Boolean(testsLeaf()),
     floating: testsRail.floating,
+    side: testsPaneSide() ?? null,
+    // 浮岛吸附边：`side` 在浮岛态是 null，形态的位置只能靠它还原
+    edge: testsRail.edge,
     // 宽屏不碰侧栏，记 null 表示「不用还原」
     sidebarOpen: isNarrowLayout() ? testsGuideLayout.sidebarOpen() : null,
   }
@@ -89,13 +145,15 @@ export function openTestsGuide() {
   // 之前只关不摆，岛停靠 / 浮岛着的时候重看，第一步的高亮落点根本不存在。
   prepareTestsGuideScene('detach')
   testsGuide.step = 0
+  testsGuide.finished = false
+  testsGuide.invite = false
   testsGuide.open = true
   testsGuide.runId += 1
 }
 
 /**
  * 把场景摆到某一步的「动作之前」：
- *   detach：岛在侧栏；move / resize / toggle：岛停靠在编辑区；float：岛是浮岛。
+ *   detach：岛在侧栏；move / toggle：岛停靠在编辑区。
  * 窄屏每一次都先把抽屉收起来（理由见 `testsGuideLayout`）。
  * @param {string} key 步骤 key（见 guideSteps）
  */
@@ -105,13 +163,18 @@ export function prepareTestsGuideScene(key) {
     if (testsLeaf() || testsRail.floating) closeTestsPane()
     return
   }
-  if (key === 'float') {
-    if (!testsLeaf() && !testsRail.floating) openTestsPane()
-    if (!testsRail.floating) collapseTestsPane()
-    return
-  }
-  if (testsRail.floating) expandTestsPane()
-  if (!testsLeaf()) openTestsPane()
+  // openTestsPane 自带「浮岛态直接展开」（摘掉 floating 标记后重建叶子），两种起点一个入口
+  if (testsRail.floating || !testsLeaf()) openTestsPane()
+}
+
+/**
+ * 最后一步做完：留在场上把卡片换成收尾卡，不关会话。
+ * 第二版在这里直接 `closeTestsGuide({ keepScene: true })`，用户学完被丢在浮岛态，
+ * 反而找不到展开的评测区 —— 展开与否交给他自己点。
+ */
+export function finishTestsGuide() {
+  if (!testsGuide.open) return
+  testsGuide.finished = true
 }
 
 /**
@@ -119,20 +182,45 @@ export function prepareTestsGuideScene(key) {
  * @param {{ keepScene?: boolean }} [options] `keepScene`：不按开场快照还原（走完全程时用，
  *   让用户留在自己刚摆出的位置）；中途退出 / 跳过仍按快照还原。
  */
+/**
+ * 按开场快照把岛的形态对齐回去。
+ *
+ * ⚠️ 不能只写「该开的关了 / 该关的开着」这两个分支：用户原本停靠在**左侧**、重看引导
+ * 走到第 2 步把它拖到右侧（或第 3 步折成浮岛）后退出时，`wasOpen` 与 `isOpen` 同为 true，
+ * 那两个分支一个都不进 —— 岛就留在被教程改过的那一侧。所以这里按**目标终态**对齐：
+ * 形态（停靠 / 浮岛）→ 停靠侧 / 吸附边，逐项比对，不一致才动。
+ * @param {{ open: boolean, floating: boolean, side: string|null, edge: string }} snapshot
+ */
+function restoreIslandState(snapshot) {
+  const wasOpen = Boolean(snapshot.open) || Boolean(snapshot.floating)
+  const isOpen = Boolean(testsLeaf()) || testsRail.floating
+  if (!wasOpen) {
+    if (isOpen) closeTestsPane()
+    return
+  }
+  if (snapshot.floating) {
+    // 浮岛：先让它停在场上，再收成浮岛（这一步会把 edge 按当前停靠边写一遍），
+    // 最后覆盖回原来的吸附边 —— `edge` 是响应式的，浮岛自己会挪过去。
+    if (!isOpen) openTestsPane()
+    if (!testsRail.floating) collapseTestsPane()
+    testsRail.edge = snapshot.edge
+    return
+  }
+  // 停靠：浮岛要先展开回停靠态；开着但被换到另一侧就搬回去
+  if (!isOpen) openTestsPane()
+  else if (testsRail.floating) expandTestsPane()
+  if (snapshot.side && testsPaneSide() !== snapshot.side) moveTestsPane(snapshot.side)
+}
+
 export function closeTestsGuide(options = {}) {
   const keepScene = options?.keepScene === true
   testsGuide.open = false
+  testsGuide.finished = false
+  testsGuide.invite = false
   const snapshot = restore
   restore = null
   if (snapshot && !keepScene) {
-    const wasOpen = snapshot.open || snapshot.floating
-    const isOpen = Boolean(testsLeaf()) || testsRail.floating
-    if (wasOpen && !isOpen) {
-      openTestsPane()
-      if (snapshot.floating) collapseTestsPane()
-    } else if (!wasOpen && isOpen) {
-      closeTestsPane()
-    }
+    restoreIslandState(snapshot)
     // 窄屏开场抽屉是开着的：中途退出要还回去。**但岛上还开着就不还** ——
     // 窄屏没法并排，抽屉一展开就把刚摆出来的岛整块盖住（走完全程也不还，见 keepScene）。
     const islandLeft = Boolean(testsLeaf()) || testsRail.floating
@@ -140,13 +228,7 @@ export function closeTestsGuide(options = {}) {
       testsGuideLayout.setSidebarOpen(snapshot.sidebarOpen)
     }
   }
-  if (testsGuide.seen) return
-  testsGuide.seen = true
-  try {
-    window.localStorage.setItem(SEEN_KEY, '1')
-  } catch {
-    /* 隐私模式：只在内存里记这次 */
-  }
+  markSeen()
 }
 
 export function setTestsGuideStep(step) {

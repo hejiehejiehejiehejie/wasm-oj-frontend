@@ -1,51 +1,59 @@
 <script setup>
 /**
- * TestsGuide —— 评测岛交互式新手引导（2026-11-21 第二版）。
+ * TestsGuide —— 评测岛新手引导（2026-11-29 第三版：邀请式 + 三步）。
  *
- * 每一步都是真机任务：固定场景 → 用户自己做手势 → 检测到状态变化后自动进入下一步。
- * 宽屏五步：① 从侧栏分出岛 → ② 拖页头换边 → ③ 拖分隔条改大小 → ④ 双击页头空白折叠
- * → ⑤ 拖浮岛换边。窄屏四步（去掉换边，岛固定停底部）：① 从图标栏拖出 → ② 改大小
- * → ③ 折叠 → ④ 拖浮岛。（第 4 步在宽屏必须落在 `.tests-pane__grip` 那一格空白上：页签轨和加号
- * 会把页头吃满，中间的双击点往往是页签或「添加测试样例」，点了不折叠反而切样例 / 多建一条。）
+ * 全部由用户主动进入：平时只有右下角一条不压暗的邀请条（`testsGuide.invite`），
+ * 点了「15 秒试一下」才进全屏演练。每一步仍是真机任务：固定场景 → 用户自己做手势
+ * → 状态一变就亮绿灯。
  *
- * 步骤身份是 **key**（detach / move / resize / toggle / float），不是下标：两套轨道长度不同，
+ * 宽屏三步：① 从侧栏分出岛 → ② 拖页头换边 → ③ 双击页头空白折叠成浮岛；
+ * 窄屏两步（岛固定停底部，不教换边）：① 从图标栏拖出 → ② 折叠。
+ * 第 3 步必须落在 `.tests-pane__grip` 那一格空白上：页签轨和加号会把页头吃满，
+ * 中间的双击点往往是页签或「添加测试样例」，点了不折叠反而切样例 / 多建一条。
+ *
+ * 步骤身份是 **key**（detach / move / toggle），不是下标：两套轨道长度不同，
  * 完成判定、落点、文案全按 key 分支，下标只用来取「当前第几个」。
  *
- * 场景只由步骤 key 决定（见 prepareTestsGuideScene），不看用户当前布局；每一步进入前
- * 都先把状态摆到「动作之前」，所以目标一定存在。用户乱操作导致目标消失（如改大小
- * 中途折叠了岛）时，1.2s 后自动复位到本步起点并提示「已复位」。
+ * 【完成判定是事件驱动的】直接 watch `testsLeaf()` / `testsRail.floating` /
+ * `testsPaneSide()` —— 松手即判定（第二版靠 120ms 轮询，还要在进入步骤后的 450ms
+ * 静置期里反复重采基线：手快的人在静置期里做完动作，新状态会被采成基线，
+ * 这一步就永远判不完成、也不复位，只能跳过）。轮询现在只管量坐标。
+ *
+ * 【目标消失不再自动抢回布局】第二版 1.2s 后自动 `repair()` 强行重摆场景，
+ * 正在试探的用户会觉得界面在跟自己较劲。现在改成卡片转暖色提示 + 「恢复本步场景」
+ * 按钮，主动权还给用户。最后一步完成也不直接关会话，换成收尾卡让他自己选
+ * 「展开评测区」还是「保持浮岛」。
  *
  * 聚光灯只压暗、不拦指针 —— 用户必须能操作高亮目标；卡片自己可点，放在目标对侧。
+ * 拖起来的那一刻（body.is-tests-pane-dragging，由 testsPaneDrag 在越过阈值时挂上）
+ * 遮罩与卡片让位，落点回到正常亮度。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../i18n/index.js'
 import {
   closeTestsGuide,
+  dismissTestsGuideInvite,
+  finishTestsGuide,
   guideSteps,
   prepareTestsGuideScene,
+  startTestsGuide,
   testsGuide,
 } from '../services/testsGuide.js'
-import { testsLeaf, testsPaneSide, testsRail, testsSplitInfo } from '../services/editorPanes.js'
+import { expandTestsPane, testsLeaf, testsPaneSide, testsRail } from '../services/editorPanes.js'
 import { isNarrowLayout, narrowCollapseSide } from '../services/shellSettings.js'
 
-const props = defineProps({
-  /** 用户是否正在拖分隔条：第 3 步要等松手后才判完成，避免拖到一半就切步 */
-  resizing: { type: Boolean, default: false },
-})
-
-/** 两套轨道（宽屏五步 / 窄屏四步），旋屏当场换；`step` 是下标，key 才是身份 */
+/** 两套轨道（宽屏三步 / 窄屏两步），旋屏当场换；`step` 是下标，key 才是身份 */
 const steps = computed(() => guideSteps())
 const LAST_STEP = computed(() => steps.value.length - 1)
 const stepKey = computed(() => steps.value[testsGuide.step] ?? steps.value[0] ?? 'detach')
-/** 窄屏专用文案只覆盖这四步（窄屏轨道正好就这四步） */
-const NARROW_COPY = new Set(['detach', 'resize', 'toggle', 'float'])
+/** 只有第一步需要窄屏说法（图标栏在屏幕边上、要往「{where}」找） */
+const NARROW_COPY = new Set(['detach'])
 const stepBase = computed(() => {
   const base = `tests.guide.steps.${stepKey.value}`
   // 旋屏的瞬间 step 可能还停在旧轨道的下标上（'move'）：宁可用宽屏文案，也不露 key
   return isNarrowLayout() && NARROW_COPY.has(stepKey.value) ? `${base}.narrow` : base
 })
 const titleKey = computed(() => `${stepBase.value}.title`)
-const textKey = computed(() => `${stepBase.value}.text`)
 const doingKey = computed(() => `${stepBase.value}.doing`)
 /** 窄屏图标栏在哪条边（设置里可选上 / 下）—— 第一步文案要说对是哪条边 */
 const barWhere = computed(() =>
@@ -57,18 +65,15 @@ const scrims = ref([])
 const cardEl = ref(null)
 const cardStyle = ref({ left: '50%', top: '50%', transform: 'translate(-50%, -50%)' })
 const done = ref(false)
-const notice = ref('')
+/** 目标不见了（用户把岛关了 / 换成了另一形态）：显示提示 + 「恢复本步场景」 */
+const lost = ref(false)
 
-/** 每步起点：换边比 side、改大小比 ratio、拖浮岛比 edge */
-let baseline = { side: '', ratio: null, edge: '' }
+/** 第 2 步的起点侧：**只采一次**（见文件头「事件驱动」那段） */
+let baselineSide = ''
 let pollTimer = 0
 let advanceTimer = 0
-let noticeTimer = 0
-let invalidSince = 0
-/** 进入新步骤后的静置期：期间只重采基线，不判完成，避免布局收尾误触发 */
-let armedUntil = 0
 
-/** move / toggle / float 的页头：浮岛 / 底部裸轨 / 左右页头三种形态 */
+/** move / toggle 的页头：浮岛 / 底部裸轨 / 左右页头三种形态 */
 function headerEl() {
   if (testsRail.floating) return document.querySelector('.tests-float')
   if (testsPaneSide() === 'bottom') return document.querySelector('.workbench__rail-head')
@@ -92,17 +97,9 @@ function detachTarget() {
 function resolveTarget() {
   const key = stepKey.value
   if (key === 'detach') return detachTarget()
-  if (key === 'float') return document.querySelector('.tests-float') || headerEl()
-  // 折叠这一步要落在页头那块常驻空白上：页签轨 + 加号会把页头吃满，中间的双击
-  // 落点常常是一颗页签或「添加测试样例」，点了不折叠反而切样例 / 多建一条。
+  // 折叠这一步要落在页头那块常驻空白上（页签轨 + 加号会把页头吃满）。
   // 窄屏停靠底部时页头换成工作台的样例轨头（没有 grip），回退到轨头本身。
   if (key === 'toggle') return document.querySelector('.tests-pane__grip') || headerEl()
-  if (key === 'resize') {
-    const info = testsSplitInfo()
-    return info
-      ? document.querySelector(`.editor-grid__splitter[data-split-id="${info.splitId}"]`)
-      : null
-  }
   return headerEl()
 }
 
@@ -188,25 +185,15 @@ function placeCard() {
   }
 }
 
-function captureBaseline() {
-  baseline = {
-    side: testsPaneSide() ?? '',
-    ratio: testsSplitInfo()?.ratio ?? null,
-    edge: testsRail.edge ?? '',
-  }
-}
-
-/** 切到某一步：先把场景摆到「动作之前」，再记基线 */
+/** 切到某一步：先把场景摆到「动作之前」，**立刻**采基线（姿态是同步改的，等一帧反而会漏动作） */
 function goToStep(step) {
   clearTimeout(advanceTimer)
   const target = Math.min(LAST_STEP.value, Math.max(0, step))
   prepareTestsGuideScene(steps.value[target])
   testsGuide.step = target
   done.value = false
-  notice.value = ''
-  invalidSince = 0
-  armedUntil = Date.now() + 450
-  captureBaseline()
+  lost.value = false
+  baselineSide = testsPaneSide() ?? ''
   nextTick(() => {
     measure()
     placeCard()
@@ -219,33 +206,18 @@ function stepComplete() {
       return Boolean(testsLeaf()) || testsRail.floating
     case 'move':
       // 必须真的换到另一侧：折叠（岛被摘走）时 side 会短暂变 null，那不算换边
-      return (
-        Boolean(baseline.side) &&
-        Boolean(testsPaneSide()) &&
-        testsPaneSide() !== baseline.side
-      )
-    case 'resize': {
-      if (props.resizing) return false
-      const ratio = testsSplitInfo()?.ratio
-      return (
-        typeof ratio === 'number' &&
-        baseline.ratio != null &&
-        Math.abs(ratio - baseline.ratio) > 0.003
-      )
-    }
+      return Boolean(baselineSide) && Boolean(testsPaneSide()) && testsPaneSide() !== baselineSide
     case 'toggle':
       return testsRail.floating === true
-    case 'float':
-      return testsRail.floating && Boolean(baseline.edge) && testsRail.edge !== baseline.edge
     default:
       return false
   }
 }
 
-/** 当前步骤的目标是否还成立；不成立 1.2s 后复位 */
+/** 当前步骤的目标是否还成立；不成立就转暖色提示，不自动复位 */
 function stateValid() {
   if (stepKey.value === 'detach') return true
-  if (stepKey.value === 'float') return testsRail.floating
+  if (stepKey.value === 'toggle') return Boolean(testsLeaf()) || testsRail.floating
   return Boolean(testsLeaf()) && !testsRail.floating
 }
 
@@ -253,48 +225,30 @@ function advance() {
   if (done.value) return
   done.value = true
   clearTimeout(advanceTimer)
+  // 停留 420ms 让绿灯被看见（第二版 650ms，每步都显得慢半拍）
   advanceTimer = window.setTimeout(() => {
     if (!testsGuide.open) return
     if (testsGuide.step >= LAST_STEP.value) {
-      // 走完全程：保留用户最后摆出的样子（浮岛停在他刚拖到的那条边上），
-      // 不再按开场快照「关回去」—— 否则最后一步做完，岛会当场消失。
-      closeTestsGuide({ keepScene: true })
+      // 走完全程不再直接关：换成收尾卡，展开与否交给用户自己点
+      finishTestsGuide()
       return
     }
     goToStep(testsGuide.step + 1)
-  }, 650)
+  }, 420)
 }
 
-function repair() {
-  goToStep(testsGuide.step)
-  notice.value = t('tests.guide.repaired')
-  clearTimeout(noticeTimer)
-  noticeTimer = window.setTimeout(() => {
-    notice.value = ''
-  }, 2200)
-}
-
-function tick() {
-  measure()
-  if (!testsGuide.open || done.value) return
-  // 静置期：布局可能在开岛 / 换边 / 折叠后收尾，期间持续重采基线，不判完成
-  if (Date.now() < armedUntil) {
-    captureBaseline()
-    return
-  }
+function check() {
+  if (!testsGuide.open || testsGuide.finished || done.value) return
   if (stepComplete()) {
     advance()
     return
   }
-  if (stateValid()) {
-    invalidSince = 0
-    return
-  }
-  if (!invalidSince) invalidSince = Date.now()
-  else if (Date.now() - invalidSince > 1200) {
-    invalidSince = 0
-    repair()
-  }
+  lost.value = !stateValid()
+}
+
+/** 用户在试探中把岛关了 / 折了：不抢布局，摆一句提示 + 一个按钮 */
+function restoreScene() {
+  goToStep(testsGuide.step)
 }
 
 function skipStep() {
@@ -305,13 +259,26 @@ function skipStep() {
   goToStep(testsGuide.step + 1)
 }
 
+function keepFloating() {
+  closeTestsGuide({ keepScene: true })
+}
+
+function expandAndClose() {
+  expandTestsPane()
+  closeTestsGuide({ keepScene: true })
+}
+
 function onKeydown(event) {
-  if (event.key === 'Escape') closeTestsGuide()
+  if (event.key !== 'Escape') return
+  // 收尾卡阶段全程已经走完，此刻按 Esc 的意思是「就照我现在这样」——按快照还原
+  // 反而会把他刚练出来的浮岛抹掉，所以这一档必须 keepScene。
+  closeTestsGuide(testsGuide.finished ? { keepScene: true } : undefined)
 }
 
 function startPolling() {
   clearInterval(pollTimer)
-  pollTimer = window.setInterval(tick, 120)
+  // 只量坐标：完成判定走 watch（见文件头）
+  pollTimer = window.setInterval(measure, 120)
 }
 
 function stopPolling() {
@@ -321,12 +288,10 @@ function stopPolling() {
 
 function startSession() {
   done.value = false
-  notice.value = ''
-  invalidSince = 0
-  armedUntil = Date.now() + 450
+  lost.value = false
   // 折叠确认气泡靠这个类浮到遮罩之上（见 EditorPaneGrid 里 `body.is-tests-guide` 那条）
   document.body.classList.add('is-tests-guide')
-  captureBaseline()
+  baselineSide = testsPaneSide() ?? ''
   measure()
   nextTick(placeCard)
   startPolling()
@@ -335,7 +300,9 @@ function startSession() {
 
 function endSession() {
   stopPolling()
-  invalidSince = 0
+  clearTimeout(advanceTimer)
+  done.value = false
+  lost.value = false
   rect.value = null
   scrims.value = []
   document.body.classList.remove('is-tests-guide')
@@ -348,21 +315,53 @@ watch(
   () => [testsGuide.open, testsGuide.runId],
   ([open]) => {
     clearTimeout(advanceTimer)
-    clearTimeout(noticeTimer)
     if (open) startSession()
     else endSession()
   },
 )
 
-// 旋屏 / 拉窗口会换轨道（五步 ↔ 四步）：下标可能越界，收到最后一步并重摆场景。
-// 反过来（窄 → 宽）下标仍合法，只是步骤身份变了，按 key 走的判定 / 文案会自己跟上。
+// 收尾卡的尺寸和步骤卡不同：换卡后重量一次位置
 watch(
-  () => steps.value.length,
-  (len) => {
-    if (!testsGuide.open) return
-    if (testsGuide.step > len - 1) goToStep(len - 1)
+  () => testsGuide.finished,
+  () => nextTick(placeCard),
+)
+
+/**
+ * 邀请条挂着的时候，用户**自己**把岛拖出来了（没点「试一下」）：他要的东西已经到手，
+ * 这条邀请立刻收走并记看过。服务层的 `inviteTestsGuide` 只挡「递之前就开着」这一种，
+ * 递出来之后自己动手的必须在这里收 —— 否则邀请会一直挂在右下角问「要不要试一下」。
+ */
+watch(
+  () => Boolean(testsLeaf()) || testsRail.floating,
+  (open) => {
+    if (open && testsGuide.invite) dismissTestsGuideInvite()
   },
 )
+
+/**
+ * 事件驱动的完成判定：这三个响应式状态任意一个变了就立刻判一次 ——
+ * 用户松手的下一帧就亮绿灯，不再等轮询。
+ */
+watch(
+  () => [Boolean(testsLeaf()), testsRail.floating, testsPaneSide()],
+  () => check(),
+)
+
+/**
+ * 旋屏 / 拉窗口会换轨道（宽三步 ↔ 窄两步）。**按 key 重新定位，不能只看下标**：
+ * 宽屏第 2 步是 `move`、窄屏第 2 步是 `toggle`，下标 1 在两条轨道里都合法，
+ * 只判越界的话不会重摆场景，步骤身份却已经悄悄从「拖页头换边」变成「双击折叠」了；
+ * 反过来窄 → 宽更糟（用户刚折完，一下变成要重做换边）。
+ * 找得到同一个 key 就停在那一步（窄 1 的 toggle → 宽 2），找不到（宽屏的 move 到窄屏）
+ * 就退到新轨道的最后一步。`steps` 是常量数组换引用，同一轨道内不会误触发。
+ */
+watch(steps, (next, prev) => {
+  if (!testsGuide.open || testsGuide.finished) return
+  if (next === prev) return
+  const key = prev?.[testsGuide.step]
+  const index = key ? next.indexOf(key) : -1
+  goToStep(index >= 0 ? index : next.length - 1)
+})
 
 onMounted(() => {
   if (!testsGuide.open) return
@@ -372,7 +371,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopPolling()
   clearTimeout(advanceTimer)
-  clearTimeout(noticeTimer)
   document.body.classList.remove('is-tests-guide')
   window.removeEventListener('keydown', onKeydown)
 })
@@ -380,6 +378,21 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
+    <!-- 邀请条：不压暗、不动布局，用户自己点进来才进演练 -->
+    <div v-if="testsGuide.invite" class="tests-guide__invite" role="dialog" aria-live="polite">
+      <p class="tests-guide__title">{{ t('tests.guide.inviteTitle') }}</p>
+      <p class="tests-guide__text">{{ t('tests.guide.inviteText') }}</p>
+      <div class="tests-guide__actions">
+        <button type="button" class="tests-guide__ghost" @click="dismissTestsGuideInvite">
+          {{ t('tests.guide.inviteLater') }}
+        </button>
+        <span class="tests-guide__spacer"></span>
+        <button type="button" class="tests-guide__primary" @click="startTestsGuide">
+          {{ t('tests.guide.inviteGo') }}
+        </button>
+      </div>
+    </div>
+
     <div
       v-if="testsGuide.open"
       class="tests-guide"
@@ -412,7 +425,33 @@ onBeforeUnmount(() => {
         aria-hidden="true"
       ></div>
 
-      <div ref="cardEl" class="tests-guide__card" :class="{ 'is-done': done }" :style="cardStyle">
+      <!-- 收尾卡：走完最后一步，展开 / 保持浮岛由用户自己选 -->
+      <div
+        v-if="testsGuide.finished"
+        ref="cardEl"
+        class="tests-guide__card tests-guide__card--finish"
+        :style="cardStyle"
+      >
+        <p class="tests-guide__title">{{ t('tests.guide.finishTitle') }}</p>
+        <p class="tests-guide__text">{{ t('tests.guide.finishText') }}</p>
+        <div class="tests-guide__actions">
+          <button type="button" class="tests-guide__ghost" @click="keepFloating">
+            {{ t('tests.guide.finishKeep') }}
+          </button>
+          <span class="tests-guide__spacer"></span>
+          <button type="button" class="tests-guide__primary" @click="expandAndClose">
+            {{ t('tests.guide.finishExpand') }}
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-else
+        ref="cardEl"
+        class="tests-guide__card"
+        :class="{ 'is-done': done, 'is-lost': lost }"
+        :style="cardStyle"
+      >
         <div class="tests-guide__meta">
           <span class="tests-guide__count">{{ testsGuide.step + 1 }} / {{ steps.length }}</span>
           <span class="tests-guide__dots" aria-hidden="true">
@@ -425,13 +464,15 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <p class="tests-guide__title">{{ t(titleKey, { where: barWhere }) }}</p>
-        <p class="tests-guide__status" :class="{ 'is-done': done, 'is-notice': notice }">
+        <p class="tests-guide__status" :class="{ 'is-done': done, 'is-notice': lost }">
           <span class="tests-guide__signal" aria-hidden="true"></span>
-          {{ done ? t('tests.guide.done') : notice || t(doingKey, { where: barWhere }) }}
+          {{ done ? t('tests.guide.done') : lost ? t('tests.guide.lost') : t(doingKey, { where: barWhere }) }}
         </p>
-        <p class="tests-guide__text">{{ t(textKey, { where: barWhere }) }}</p>
         <div class="tests-guide__actions">
-          <button type="button" class="tests-guide__ghost" @click="skipStep">
+          <button v-if="lost" type="button" class="tests-guide__ghost" @click="restoreScene">
+            {{ t('tests.guide.restore') }}
+          </button>
+          <button v-else type="button" class="tests-guide__ghost" @click="skipStep">
             {{ t('tests.guide.skipStep') }}
           </button>
           <span class="tests-guide__spacer"></span>
@@ -445,6 +486,48 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+/* ---------------------------------------------------------------- 邀请条
+   与引导卡同一套菜单语言，但不压暗、不拦整屏：右下角一条，用户自己决定要不要进来。 */
+.tests-guide__invite {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 8900;
+  box-sizing: border-box;
+  width: min(304px, calc(100vw - 28px));
+  padding: calc(6px * var(--menu-scale) * 2)
+    calc((var(--menu-item-pad-x) + var(--menu-pad-x)) * var(--menu-scale));
+  border: none;
+  border-radius: calc(6px * var(--menu-scale));
+  background: var(--menu-bg);
+  backdrop-filter: var(--menu-backdrop);
+  box-shadow: var(--menu-shadow);
+  color: var(--menu-text);
+  font-family: var(--ui-font);
+  animation: tests-guide-invite-in 0.18s ease-out;
+}
+
+@keyframes tests-guide-invite-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 窄屏的「底部」不是空的：侧栏收成了底部那条切换栏（`.sidebar__switcher`，39px）。
+   卡片压上去虽然在上层，但 `--menu-bg` 是半透明的，栏里的图标会从字底下透出来 ——
+   把卡片抬到那条栏上面（39 + 14 + 8）。`html.is-narrow` 由 isNarrowLayout() 挂。
+   ⚠️ 整条选择器都要在 `:global()` 里面：写成 `:global(html.is-narrow) .tests-guide__invite`
+   会被 scoped 编译丢掉后代，整条规则不进产物（本仓库踩过第二次，见
+   EditorPaneGrid 那条 `body.is-tests-guide` 的注释）。 */
+:global(html.is-narrow .tests-guide__invite) {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 61px);
+}
+
 .tests-guide {
   position: fixed;
   inset: 0;
@@ -457,10 +540,30 @@ onBeforeUnmount(() => {
   position: fixed;
   background: var(--dialog-scrim);
   pointer-events: none;
+  transition: opacity 0.12s ease;
 }
 
 .tests-guide__scrim--full {
   inset: 0;
+}
+
+/* 拖起来的那一刻让位：`is-tests-pane-dragging` 由 testsPaneDrag 在越过阈值时挂到 body 上
+   （按下不挂，普通点击页签不会闪；侧栏 / 活动栏起手与页头起手走的是同一个 onMove，
+   两处入口都挂得到）。遮罩淡出，落点与边缘吸附高亮回到正常亮度；
+   卡片淡到几乎看不见并**放开指针** —— 只降 opacity 不禁 pointer-events 的话，
+   岛从透明卡片上方经过时，卡片会接住悬停与落点反馈；
+   高亮环一起去掉：起点那块已经没有东西可看，留个环会像框住一团空气。 */
+:global(body.is-tests-pane-dragging .tests-guide__scrim) {
+  opacity: 0;
+}
+
+:global(body.is-tests-pane-dragging .tests-guide__card) {
+  opacity: 0.12;
+  pointer-events: none;
+}
+
+:global(body.is-tests-pane-dragging .tests-guide__ring) {
+  opacity: 0;
 }
 
 /* 目标外圈：1.5px 主色环 + 14% 光晕，轻微呼吸 */
@@ -475,7 +578,8 @@ onBeforeUnmount(() => {
     top 0.16s ease,
     left 0.16s ease,
     width 0.16s ease,
-    height 0.16s ease;
+    height 0.16s ease,
+    opacity 0.12s ease;
   animation: tests-guide-breathe 2.2s ease-in-out infinite;
 }
 
@@ -513,7 +617,13 @@ onBeforeUnmount(() => {
   color: var(--menu-text);
   font-family: var(--ui-font);
   pointer-events: auto;
-  transition: box-shadow 0.16s ease;
+  transition:
+    box-shadow 0.16s ease,
+    opacity 0.12s ease;
+}
+
+.tests-guide__card--finish {
+  width: 320px;
 }
 
 /* 完成态：菜单体系里没有「描边」，但这一步做完了必须看得出来 —— 用一层 1px 的
@@ -522,6 +632,13 @@ onBeforeUnmount(() => {
 .tests-guide__card.is-done {
   box-shadow:
     0 0 0 1px color-mix(in srgb, var(--ok) 45%, transparent),
+    var(--menu-shadow);
+}
+
+/* 目标不见了：暖色环，提示但不抢布局 */
+.tests-guide__card.is-lost {
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--warn, var(--accent)) 45%, transparent),
     var(--menu-shadow);
 }
 
@@ -669,9 +786,33 @@ onBeforeUnmount(() => {
   background: var(--menu-hover-bg);
 }
 
+/* 主按钮（邀请条的「试一下」/ 收尾卡的「展开评测区」）：菜单里被高亮的那一条 */
+.tests-guide__primary {
+  height: 24px;
+  padding: 0 calc(8px * var(--menu-scale));
+  border: none;
+  border-radius: calc(4px * var(--menu-scale));
+  background: transparent;
+  color: var(--accent);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color 0.1s ease,
+    color 0.1s ease;
+}
+
+:where(html.is-hoverable) .tests-guide__primary:hover {
+  color: var(--menu-hover-text);
+  background: var(--menu-hover-bg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tests-guide__ring,
-  .tests-guide__signal {
+  .tests-guide__signal,
+  .tests-guide__invite {
     animation: none;
   }
 }
