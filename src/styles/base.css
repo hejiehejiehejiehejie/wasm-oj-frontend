@@ -513,6 +513,11 @@
 
   /* 语言/文件图标（沿用 VS Code 的约定色） */
   --icon-code: #519aba;
+  /* 页签栏里语言 logo 的统一色（2026-11-29）：页签只有 12px 的一枚小图，C++ / Python /
+     Markdown 各自的官方蓝挤在一起读不出「三种语言」，只剩三种相近又不相等的蓝互相打架
+     —— 语言的身份交给文件名与文件树去表达，页签内一律走这一支。
+     只在页签里用（EditorTabs.vue 覆盖），文件树仍按语言各自着色。 */
+  --icon-tab: #519aba;
   /* 语言标志：深色底上取官方色的亮一档（浅色主题里换回官方深色，见下） */
   --icon-cpp: #659ad2;
   --icon-python: #4b8bbe;
@@ -835,6 +840,9 @@
   --icon-python: #3776ab;
   /* 题解（Markdown）：seti-ui 的 @blue-highlight —— 原色 #519aba 压在白底上太淡 */
   --icon-markdown: #1d5b91;
+  /* 页签栏统一色（对应 :root 里 --icon-tab）：浅底沿用上面 Markdown 那条结论，
+     #519aba 压在白底上太淡，取压深一档的 #1d5b91 */
+  --icon-tab: #1d5b91;
   /* Codeforces：官方的 #1f8acb，浅底上本来就够读，不用再压深 */
   --icon-codeforces: #1f8acb;
   /* 倒计时：与深色那支同理，跟随 Codeforces 这一支蓝（浅底上用官方原色） */

@@ -8383,3 +8383,115 @@ watch(steps, (next, prev) => {
 
 - **puppeteer `setViewport` 改 `hasTouch` 会整页重载**：旋屏探针第一次跑出「引导被关了、`seen` 还是 false」，`framenavigated` 一抓才发现是整页 reload（模块重建 → `open=false`、1.2s 后重新递邀请）。测旋屏只改宽高，别动触摸仿真。
 - **面板水合前 `openTestsPane()` 返回 `null`**：`document.querySelector('.editor-pane__host')` 在，不代表布局树已恢复。探针里要么轮询到 `testsLeaf()` 为真，要么先等 900ms 再动手；否则会得出「Esc 没还回左侧」这种假结论（S7 与旧 C 组都撞过）。
+
+## 84. 页签栏改成「同底通透顶栏」：修掉与极暗岛屿的结构性冲突（2026-11-29，用户「弃用三种方案，试一试这两种」）
+
+### 84.1 为什么 A / B / C 全部作废
+
+四版对照图之后用户的判断，也是这一节的前提：**问题不在色值，而在形态**。「Chrome 异色槽 + 反圆角拼接」与 `#141415` 的极暗岛屿底色存在结构性冲突 ——
+
+- 画布 `#080808` 与编辑区 `#141415` 之间只有 **12 个灰度阶**，塞不下「画布 → 槽底 → 激活签」三层景深；
+- 往上提（线上 `#202022` / C `#1f1f20`）：两者肉眼几乎没差，整窗看顶上仍是一条**横贯 1000px 的亮灰带**，激活签读成「在灰带上挖了个洞」；
+- 往下压（A `#0e0e0f`）：与内芯只差 6 阶，缩到真实窗口尺度后那圈 `1px` 细环几乎消失，顶栏糊成一片脏暗灰；
+- 透出画布（B `#080808`）：把岛屿右上角整块啃掉，左侧栏顶边齐整、右侧岛缺一块，重心失衡。
+
+三版存档仍在 `.tmp/scheme-{a,b,c}-*/`（含 patch），`README.md` 里有三版对照表与恢复命令 —— 留作历史，不再回打。
+
+### 84.2 落到 V1「底线风」
+
+**顶栏不铺槽，直接等于编辑区色**；当前文件不再靠「一块面」，而是一条贴在栏底的 `2px` 主题短线。整块编辑器岛屿的顶端因此是一个完整的圆角矩形。
+
+| 项 | 线上 | V1 |
+|---|---|---|
+| 顶栏 | `--bg-panel-head`（深 `#202022` / 浅 `#eff1f5`） | `--bg-editor-pane`（深 `#141415` / 浅 `#ffffff`） |
+| 栏底 | 无（靠色差断句） | `::after` 1px `color-mix(in srgb, var(--text) 7%, transparent)` |
+| 激活签 | `--bg-tab-active` = 编辑区色（洞） | `color-mix(--bg-editor-pane 97%, --text)`（+3%） |
+| 锚点 | 抬檐 `0 -2.5px 0` + 两只反圆角脚 | `inset 0 -2px 0 var(--accent-text)` |
+| 未选中文字 | `--text-dim` | `color-mix(--text 58%, --bg-editor-pane)` |
+
+颜色全部相对派生（`color-mix`），深浅两套 + 8 套彩色主题共用同一份规则 —— 深色里「掺 `--text`」= 提亮，浅色里 = 压深，方向天然相反，不需要为浅色写第二套。
+
+### 84.3 五个必须一起改的联动点
+
+改底色只改一层是不够的，下面五处旧值全是按「槽比内芯亮 12 阶」定的：
+
+1. **`TAB_RAISE` 2.5 → 0**（脚本侧）。包络线顶边按 `active.offsetTop - TAB_RAISE + 1` 算，取消抬檐后不减到 0，线会浮在页签上方 1.5px。实测落 `y=6`（`offsetTop` 5 + 1），正好压在页签上缘内侧。
+2. **悬停高光 `inset: -2.5px 0 0 0` → `inset: 0`**。原值是为了追平选中签的抬檐；没有檐可追，伸出去的 2.5px 只会钻进条带顶部那 5px 空隙。形状圆角跟着 8 → 6，与激活签同形。
+3. **悬停面 `--bg-tab-hover`（#28282a）→ `color-mix(--bg-editor-pane 94%, --text)`（≈ #1f1f20）**。旧值在 `#202022` 的槽上成立，搬到同底的 `#141415` 上要亮 25 阶，层级直接翻转（悬停比选中还亮）。
+4. **长按进度 / 就绪 `--bg-hover`（#33333a）→ `+12%`；触屏抓起选中签的 `box-shadow` 里的 2.5px 檐 → `inset 0 -2px 0 var(--accent-text)`**。前者在旧槽上是「按住变亮」，在同底上是一按就闪成白板；后者的檐已经不存在，不换就会在抓起那一瞬把蓝线顶掉。
+5. **拖拽中的页签补一块 `+6%` 的淡面**。同底之后它只剩文字在动，鼠标拖（没有触屏那圈投影）根本看不出被拎起的是哪一张。⚠️ 必须写到 `.is-dragging … :not(--active):hover { background: transparent }`（0,5,0）之上，补一个 `:hover` 分支才压得住 —— 拖动时指针必然停在页签上。
+
+另外：**未选中文字降档要补一条 hover 恢复**。`.editor-tabs__item:not(.editor-tabs__item--active)` 是 (0,2,0)，写在文件末尾会压过基类 `:hover { color: var(--text) }`（同为 0,2,0、源序在前），不补就悬停不变亮。降档也不能写成 `:not(:hover)` —— `lint-css` 的 `hover-without-gate` 会拦（`<html>.is-hoverable` 闸门是硬约束）。
+
+### 84.4 验证
+
+- **10 套主题全 PASS**（dark / midnight / oled / dusk / forest / contrast / light / paper / leaf / mist）：顶栏计算色 === 编辑区色、`::after` 为 1px 且非透明、激活签 `box-shadow` 含 inset 主题色、未选中色 ≠ 激活色。
+- 短线取色：dark `#4fa8df` / dusk `#b79cf7` / forest `#55c193` / paper `#8a5200` / light `#005fb8` —— 都走各主题自己的 `--accent-text`。
+- ⚠️ `--accent` 不能用：深色下 `#0e639c` 在 `#141415` 上 1× 全窗口径几乎看不见（第一版就是这个毛病），必须 `--accent-text`。
+- 交互态逐个截过：悬停（`inset 0` / 面 `#1f1f20` / 文字恢复 `--text`）、分组包络线（`y=6`）、分屏（两片各自完整、6px 画布缝分得开）、拖拽（`z-index` 抬层 + 淡面）、关尽页签（`.editor-tabs` 整个卸载、`offsetHeight = 0`，不留空带）。
+- `npm run lint:css` 0 阻断（18 条存量提示不变）、`lint:text` 62 条存量、`vite build` 通过。
+
+### 84.5 没覆盖的
+
+`md` 模式（`.editor-pane__bar` 底色本来就是 `--bg-editor-pane`，同底后只会更干净）、窄屏抽屉、触屏真机这三处结构没动，本轮只做了桌面深/浅两套的实拍；真机上长按 `--pressing` 的 +12% 面要再看一眼（探针的合成触摸事件测不到这条）。
+
+### 84.6 二改（同日）：去掉「块 + 线」两种语言叠加，图标同步降档
+
+用户 4× 特写口径：V1 同时有「微亮圆角块 + 通栏直角短线」，两种语言叠在一起；光条两端直角、
+贴着第一张页签最左（也就是岛屿圆角）显得局促；V2 那圈全周 1px 描边让胶囊像「带边框的输入框」；
+两版的未选中页签图标都是满彩，Python 蓝抢戏。
+
+三处改动（都在 `EditorTabs.vue` 样式表末段，编号 ②–⑨）：
+
+1. **激活签不再铺面**：`background: transparent`（原 +3% 那块撤掉）。「当前文件」只由
+   `--text` 文字 + 满彩图标 + 光条三样表达，一样都不重复。
+2. **光条改「缩进 + 圆头」**：借已退役的右脚 `::after` 来画（它本来就是盒内右下 8×8，
+   同底后已看不见）—— `left/right: 12px; height: 2px; border-radius: 4px`。
+   ⚠️ 两个坑：绝对定位下 `width/height` 压过 `left/right`，必须显式 `width: auto`（否则
+   只剩 8px 长）；`border-radius` 要写档位里的 4px 而不是 999px —— 2px 高的盒子会把上下
+   两个 4px 等比夹成 1px，渲染结果与 999px 逐像素相同（全圆头），又不用绕开 `radius-pill`。
+3. **未选中图标压到 `opacity: 0.45` + `saturate(0.7)`，悬停恢复**：降 opacity 而不是换色，
+   图标色走 `--icon-python` 那套三处共用的 Seti 变量。saturate 是为了避免「暗而发闷」。
+   ⚠️ 与文字降档（⑥）一样必须补 `:where(html.is-hoverable) …:hover` 恢复分支（lint 闸门）。
+
+顺带：激活签上常驻的 × 压到 0.55（⑨，基类 0.75 与标题抢重量；页签悬停那条 (0,3,0) 仍会
+把它亮回 0.75）。V2 的对应改法存档在 `.tmp/tab-schemes-v/v2-final.css`：撤描边、
+`inset 0 1px 0` 顶高光（浅色单独覆盖成白 —— 掺 `--text` 在浅色会变成压深的边）、胶囊 6px 圆角。
+
+验证：10 主题全 PASS（顶栏 === 编辑区、激活面 transparent、光条 2px/L12/R12/非透明、
+未选中图标 0.45）；悬停（inset 0 / 文字图标恢复）、分组包络线（top 仍 y=6）、拖拽（淡面 + 抬层）、
+关尽页签（bar 卸载 barH=0）逐项过；`lint:css` 0 阻断、18 条存量提示。
+对照图 `.tmp/tab-schemes-v/04、05`。
+
+### 84.7 三改（同日深夜）：本地回退到线上样式，只保留「未选中 logo 降档」
+
+用户决定：V1 / V2 都存档备用（`.tmp/tab-schemes-v/v1-final.css`、`v2-final.css`，README
+里有完整的恢复步骤与 `TAB_RAISE → 0` 的联动提醒），**仓库回到线上样式**
+（`git checkout -- src/components/EditorTabs.vue`，亮槽 + 洞口原样）。
+
+唯一保留的改动是**与形态无关**的一条：未选中页签的 logo 压暗 ——
+`.editor-tabs__item:not(--active) .editor-tabs__icon { opacity: 0.45; filter: saturate(0.7) }`，
+悬停经 `:where(html.is-hoverable) …:hover` 恢复 1（lint 闸门要求）。降 opacity 而不是换色，
+因为图标色走 `--icon-python` 那套页签 / 文件树 / 设置三处共用的 Seti 变量。
+文字本来就有 `--text-dim` 在压，图标此前是满彩的，Python 蓝几乎和激活签平分注意力。
+
+验证：dark / light / dusk 三主题取色 —— 顶栏恢复 `rgb(32,32,34)`、激活签恢复洞口
+（`rgb(20,20,21)` + 2.5px 同色抬檐），激活图标 1 / 未选中 0.45 + saturate(.7)；
+`lint:css` 0 阻断、18 条存量提示不变。实拍 `.tmp/tab-schemes-v/06-回退线上-图标降档-*.png`。
+
+### 84.8 同日：页签里的语言 logo 统一成一支蓝（--icon-tab）
+
+用户问「标签页中几种 logo 颜色相同吗」—— 不同：C++ `#659ad2` / Python `#4b8bbe` /
+Markdown `#519aba`（浅色为官方原色 `#00599c` / `#3776ab` / `#1d5b91`）。12px 的小图
+装不下三种官方蓝，只剩三种相近又不相等的蓝互相打架。
+
+- `base.css` 新增 `--icon-tab`：深 `#519aba`（seti @blue）/ 浅 `#1d5b91`（沿用
+  Markdown 那条「浅底要压深」的结论，`#519aba` 压白底太淡）。
+- `EditorTabs.vue` 末段用 `.editor-tabs__icon, .editor-tabs__icon.is-{cpp,python,markdown}`
+  一条覆盖 —— is-* 三条 (0,2,0) 靠源序取胜，同时压过基类的
+  `color: var(--icon-code, currentColor)`（通用/头文件/视图页签那几枚也一并统一）。
+- **只在页签里生效**：文件树 / 设置仍按语言各自着色（`tree-item__icon is-cpp` 实测
+  仍是 `#659ad2` / `#00599c`）。
+- 取色验证：dark 页签内 cpp === python === `rgb(81,154,186)`，light === `rgb(29,91,145)`；
+  与 logo 降档（§84.7）叠加正常（未选中 0.45 + saturate .7，激活 1）；
+  `lint:css` 0 阻断。实拍 `.tmp/tab-schemes-v/07-页签logo统一色-*.png`。

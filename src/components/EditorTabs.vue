@@ -2699,4 +2699,46 @@ function onTabEnter(el) {
      display: none 也算不出过渡时长，Vue 会当帧结束 leave 并摘掉节点。 */
   display: none;
 }
+
+/* ========================================================================
+   未选中页签的 logo 降档（2026-11-29，用户口径）
+   ------------------------------------------------------------------------
+   文字有 --text-dim 那一档在压着，但语言图标是满彩的：`main.py` 那只 Python 蓝
+   在一排页签里几乎和激活签平分注意力，当前文件的辨识度反而被它拖住。
+   压暗用 opacity + saturate 而不是换色：图标色走 --icon-python / --icon-cpp 那套
+   Seti 变量，在页签、文件树、设置三处共用，不能为了页签单独改值。
+   ⚠️ 悬停必须恢复成 1 —— 降档之后要带 :where(html.is-hoverable) 的恢复分支
+   （lint-css 的 hover-without-gate 是硬约束），和文字降档是同一把闸门。
+   ======================================================================== */
+
+/* 页签里的语言 logo 统一成一支蓝（--icon-tab，base.css 按深浅各定一支）：
+   12px 的小图装不下三种官方蓝 —— C++ #659ad2 / Python #4b8bbe / Markdown #519aba
+   挤在一排页签里读不出「三种语言」，只剩三种相近又不相等的蓝互相打架。
+   语言的身份交给文件名与文件树（那两处仍按语言各自着色），页签内一律走这一支。
+   写在一起覆盖：is-* 那三条 (0,2,0) 要靠这里的源序取胜，通用图标那条 (0,1,0)
+   则要压过上面的 `color: var(--icon-code, currentColor)`。 */
+.editor-tabs__icon,
+.editor-tabs__icon.is-cpp,
+.editor-tabs__icon.is-python,
+.editor-tabs__icon.is-markdown {
+  color: var(--icon-tab);
+}
+
+.editor-tabs__icon {
+  transition:
+    opacity 150ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    filter 150ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+.editor-tabs__item:not(.editor-tabs__item--active) .editor-tabs__icon {
+  opacity: 0.45;
+  /* 顺带收一点饱和度：亮槽底上「暗而不闷」才像退后的一层，
+     只压 opacity 会剩下一块发闷的高饱和色（Python 蓝尤其明显）。 */
+  filter: saturate(0.7);
+}
+
+:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active) .editor-tabs__icon {
+  opacity: 1;
+  filter: none;
+}
 </style>
