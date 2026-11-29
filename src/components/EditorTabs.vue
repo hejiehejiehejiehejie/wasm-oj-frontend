@@ -1699,6 +1699,7 @@ function onTabEnter(el) {
             'editor-tabs__chip--armed': armedId === `group:${item.group.id}`,
             'editor-tabs__chip--dragging': draggingId === `group:${item.group.id}`,
             'editor-tabs__chip--settling': settlingGid === item.group.id,
+            'editor-tabs__chip--tail': item.stripLast,
           }"
           :style="{ '--group-c': `var(--group-${item.group.color})` }"
           :data-group-id="item.group.id"
@@ -2336,21 +2337,22 @@ function onTabEnter(el) {
   pointer-events: none;
 }
 
-/* 竖线的隐没规则（2026-11-30）：激活签 / 组芯片左邻、条带末位不画；悬停（自身或
-   右邻）不画 —— 旁边多一条线会破坏悬停高光的柔和轮廓；按压 / 就绪 / 拖动这些整盒态
-   也不画。:has() 向右看一个兄弟；悬停分支必须套 is-hoverable 门（lint：
-   hover-without-gate）。⚠️ 这里 (0,2,0) 压得过下面按压段那条 display:none（0,1,0），
+/* 竖线的隐没规则（2026-11-30）：激活签 / 条带末位不画；悬停（自身或右邻）不画 ——
+   旁边多一条线会破坏悬停高光的柔和轮廓；按压 / 就绪 / 拖动这些整盒态也不画。
+   ⚠️ 组芯片左邻**不再隐没**（2026-11-30 晚，用户口径「展开之后标签页组左侧也要有竖线」）：
+   1px 竖线直接画在前一张页签的右缘，展开 / 折叠两种状态都保留，组左侧始终有一条物理节奏线。
+   :has() 向右看一个兄弟；悬停分支必须套 is-hoverable 门（lint：hover-without-gate）。
+   ⚠️ 这里 (0,2,0) 压得过下面按压段那条 display:none（0,1,0），
    所以整盒态要在这一条里自己列全。
    ⚠️ **激活签必须逐条排除**（2026-11-30 修）：激活签的 ::after 是它的**右脚**
    （反圆角凹弧），这些 display:none 一旦命中就把脚藏掉 —— 圆角脚当场变直角（用户
    实拍抓到的正是「鼠标放到激活签上 → 右脚消失」）；is-strip-last 那条还连带违反
-   2026-10-20 口径「选中态条带末位页签的右脚不要关」。所以：条带末位、右邻是芯片、
+   2026-10-20 口径「选中态条带末位页签的右脚不要关」。所以：条带末位、右邻是激活签、
    自身悬停、右邻悬停四条分支全部带 :not(--active)。
    按压 / 就绪 / 拖动三条**不带**排除：那是整盒反馈态（底色整块换走），脚留着就是
    两块挂在页签下面的补丁（见下面按压段的原版口径），激活签同样该藏。 */
 .editor-tabs__item:not(.editor-tabs__item--active).is-strip-last::after,
 .editor-tabs__item:has(+ .editor-tabs__item--active)::after,
-.editor-tabs__item:not(.editor-tabs__item--active):has(+ .editor-tabs__chip)::after,
 :where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active)::after,
 :where(html.is-hoverable) .editor-tabs__item:not(.editor-tabs__item--active):has(+ :hover)::after,
 .editor-tabs__item--pressing::after,
@@ -2673,6 +2675,22 @@ function onTabEnter(el) {
   max-width: 140px;
   /* 圆角由基础规则统一给（2026-10-20 晚些时候无名芯片也改成圆角方块，这里那份
      `border-radius: 6px` 的覆盖随之删掉）—— 两态同角，折叠 / 展开不会换形状。 */
+}
+
+/* 折叠芯片右侧的竖线（2026-11-30 晚）：折叠后组只剩一枚实心色块，右邻页签只画自己的
+   右缘线，色块右边就空了。在芯片右缘外 4px（6px 空隙内）补一条与页签同规格的
+   1px × 14px 竖线；芯片是可见单元末位时不画（右端没有页签可分隔）。
+   伪元素画在盒子外，芯片本身没有 overflow: hidden（见上方注释），不会被裁掉。 */
+.editor-tabs__chip--collapsed:not(.editor-tabs__chip--tail)::after {
+  content: '';
+  position: absolute;
+  right: -4px;
+  top: 50%;
+  width: 1px;
+  height: 14px;
+  transform: translateY(-50%);
+  background: var(--tab-divider);
+  pointer-events: none;
 }
 
 .editor-tabs__chip-name {

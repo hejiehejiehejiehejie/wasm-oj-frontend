@@ -21,7 +21,7 @@ import { locale, t } from '../i18n/index.js'
 import { px, uiScale } from '../composables/useUiScale.js'
 import { DEFAULT_CHECKER_ID } from '../services/checkers.js'
 import { editorSettings } from '../services/editorSettings.js'
-import { caseStampTone, caseTimingText } from '../services/caseSummary.js'
+import { caseStampCode, caseStampTone, caseTimingText } from '../services/caseSummary.js'
 import { notify } from '../services/notifications.js'
 import { diffOutput, markSegments } from '../services/outputDiff.js'
 
@@ -359,7 +359,7 @@ const actualSegments = computed(() => {
 
 /**
  * 期望输出的片段。只要**期望侧有标记**就存在 —— 包括 `replace` 那一份只在悬停时着色的
- * quiet 标记（见 outputDiff.js）：没有它，鼠标停到 ACTUAL 的红字上就没东西可以点亮。
+ * quiet 标记（见 outputDiff.js）：WA 时能先把「期望这里应该是什么」看清楚的锚点。
  */
 const expectedSegments = computed(() => {
   const marks = diffMarks.value?.want
@@ -430,6 +430,242 @@ function openExpectedEditor() {
 const expectedInView = computed(() => Boolean(expectedSegments.value) && !editingExpected.value)
 
 watch(expectedInView, syncHeight, { flush: 'post' })
+
+// ---------- 顶条工具 / 行号槽 / 行级 WA 高亮（2026-11-30 升级版方案三）----------
+
+/** 顶条判定胶囊的码（AC / WA / TLE / RE…）；只在纵向档顶条出现 */
+const verdictCode = computed(() => caseStampCode(props.testCase))
+const verdictTone = computed(() => actualTone.value)
+
+/** 「迷你编辑器」语言适用的三档：侧栏纵向岛、纵向停靠岛、底部横跨工作台 */
+const mini = computed(() => Boolean(props.vertical || props.bento || props.workbench))
+
+function lineCountOf(text) {
+  return String(text ?? '').split('\n').length
+}
+
+const inputLineCount = computed(() => lineCountOf(inputDisplay.value))
+const expectedLineCount = computed(() => lineCountOf(expectedDisplay.value))
+const inputGutterLines = computed(() =>
+  Array.from({ length: inputLineCount.value }, (_, i) => i + 1),
+)
+const expectedGutterLines = computed(() =>
+  Array.from({ length: expectedLineCount.value }, (_, i) => i + 1),
+)
+
+const inputGutterEl = ref(null)
+const expectedGutterEl = ref(null)
+const expectedViewEl = ref(null)
+
+/** 行号槽与正文各滚各的：把正文的 scrollTop 同步过去，空态永远停在第一行 */
+function syncGutter(event, which) {
+  const el = which === 'input' ? inputGutterEl.value : expectedGutterEl.value
+  if (el) el.scrollTop = event.target.scrollTop
+}
+
+/**
+ * ACTUAL 的行视图：逐逻辑行渲染，行号与正文共用一行。
+ * WA 时把 `diffMarks.got` 落到相交的行上 —— 整行铺浅红底 + 行首 2px 指示条，
+ * 正文保持代码区白字，不再把整段实际输出染成橙红（用户 2026-11-30 的口径）。
+ */
+const actualLines = computed(() => {
+  const view = outputView.value
+  if (!view.text) return []
+  const cap = shownLength(view.text, view.long)
+  const marks = (diffMarks.value?.got ?? []).filter((m) => m.from < cap)
+  // 行内仍按差异段切（2026-11-30 恢复）：悬停某一处时两侧同 `pair` 的段一起亮。
+  // 整行 WA 底色在模板外层，这两件事互不干涉。
+  const segments = actualSegments.value ?? [{ text: view.text }]
+  const rows = []
+  let row = { no: 1, text: '', segments: [] }
+  for (const seg of segments) {
+    String(seg.text)
+      .split('\n')
+      .forEach((part, i) => {
+        if (i > 0) {
+          rows.push(row)
+          row = { no: rows.length + 1, text: '', segments: [] }
+        }
+        if (!part) return
+        row.text += part
+        row.segments.push({ text: part, kind: seg.kind, pair: seg.pair, quiet: seg.quiet })
+      })
+  }
+  rows.push(row)
+  let offset = 0
+  return rows.map((line) => {
+    const start = offset
+    const end = start + line.text.length
+    offset = end + 1
+    const mismatch = marks.some((m) => m.from < (line.text.length ? end : end + 1) && m.to > start)
+    return { ...line, mismatch }
+  })
+})
+
+/** 顶条粘贴：插到当前光标 / 选区处（与右键菜单「无选区即替换全部」不同，这是按钮语义） */
+async function pasteIntoField(which) {
+  if (props.locked) return
+  if (which === 'expected' && expectedInView.value) {
+    openExpectedEditor()
+    await nextTick()
+  }
+  const el = which === 'input' ? inputEl.value : expectedEl.value
+  if (!el) return
+  const text = await readClipboardText()
+  if (!text) {
+    notify(t('tests.card.pasteFailed'))
+    return
+  }
+  const start = el.selectionStart ?? el.value.length
+  const end = el.selectionEnd ?? el.value.length
+  applyPaste(el, text, { start, end })
+}
+
+/** 顶条清空：整段置空，并把截断态一起复位 */
+function clearField(which) {
+  if (props.locked) return
+  if (which === 'input') {
+    input.value = ''
+    inputHidden.value = 0
+  } else {
+    expectedOutput.value = ''
+    expectedHidden.value = 0
+    editingExpected.value = false
+  }
+  nextTick(syncHeight)
+}
+
+// ---------- 输入 / 输出之间的可拖拽横缝 ----------
+const splitTop = ref(45)
+/** 用户是否亲手拖过横缝：拖过就尊重手动比例，窄栏堆叠时不再自动上让 */
+const splitTouched = ref(false)
+const cardBodyEl = ref(null)
+let splitRect = null
+
+/** 双击横缝 = 回到默认高度（并列 45/55；窄栏堆叠时清掉手动标记，回到容器查询的 30/70） */
+function resetSplit() {
+  splitTop.value = 45
+  splitTouched.value = false
+}
+
+/* 双击判定自己来（2026-11-30）：startSplit 里 pointerdown 调了 preventDefault，
+   浏览器可能不再补发兼容的 dblclick；这里用两次「没拖动过的按下」的时间差兜底。 */
+let lastSplitDown = 0
+let splitMoved = false
+
+function startSplit(event) {
+  if (props.locked) return
+  if (event.button !== undefined && event.button !== 0) return
+  const now = event.timeStamp
+  if (now - lastSplitDown < 500 && !splitMoved) {
+    lastSplitDown = 0
+    event.preventDefault()
+    resetSplit()
+    return
+  }
+  lastSplitDown = now
+  splitMoved = false
+  const body = cardBodyEl.value
+  if (!body) return
+  event.preventDefault()
+  splitRect = body.getBoundingClientRect()
+  const move = (e) => {
+    splitMoved = true
+    splitTouched.value = true
+    const ratio = (e.clientY - splitRect.top) / splitRect.height
+    splitTop.value = Math.min(75, Math.max(25, Math.round(ratio * 100)))
+  }
+  const end = () => {
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('pointercancel', end)
+    splitRect = null
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
+}
+
+// ---------- 工作台三列之间的可拖拽竖缝 ----------
+// 横跨岛默认三等分（CSS 回落 1fr ×3）：两枚竖缝只负责**调整相邻两列**，
+// 宽度以 fr 存、三个值恒和为 3，面板变宽变窄时按比例伸缩，不会把某一列挤没。
+// 默认不写内联变量，让容器查询 / 样式表里的 1fr 兜底；拖过才接管。
+const wbCols = ref([1, 1, 1])
+const wbTouched = ref(false)
+const wbStyle = computed(() =>
+  props.workbench && wbTouched.value
+    ? {
+        '--wb-col-a': `${wbCols.value[0].toFixed(3)}fr`,
+        '--wb-col-b': `${wbCols.value[1].toFixed(3)}fr`,
+        '--wb-col-c': `${wbCols.value[2].toFixed(3)}fr`,
+      }
+    : null,
+)
+
+/** 双击竖缝 = 回到三等分 */
+function resetWbSplit() {
+  wbCols.value = [1, 1, 1]
+  wbTouched.value = false
+}
+
+let wbDrag = null
+let lastWbDown = 0
+let wbMoved = false
+const WB_MIN = 96
+
+/* 双击同样手动判定：pointerdown 里 preventDefault 后，兼容的 dblclick 不一定会补发
+   （与上面横缝同一处坑）。但不能在按下那一下就复位 —— 双击后的 500ms 内如果马上拖，
+   会被误判成第二下双击而拖不动。改为「按下时只记时间，抬起时没拖动才算双击」：
+   第二下只要发生位移，就当拖拽处理（drag 优先于 reset）。 */
+function startWbSplit(event, index) {
+  if (event.button !== undefined && event.button !== 0) return
+  const body = cardBodyEl.value
+  if (!body) return
+  const els = ['.field--input', '.field--expected', '.field--actual'].map((sel) =>
+    body.querySelector(sel),
+  )
+  if (els.some((el) => !el)) return
+  event.preventDefault()
+  const now = event.timeStamp
+  const maybeDouble = now - lastWbDown < 500 && !wbMoved
+  lastWbDown = now
+  wbMoved = false
+  const widths = els.map((el) => el.getBoundingClientRect().width)
+  wbDrag = { index, startX: event.clientX, widths }
+  const move = (e) => {
+    const dx = e.clientX - wbDrag.startX
+    if (!wbMoved && Math.abs(dx) < 2) return
+    wbMoved = true
+    wbTouched.value = true
+    const next = [...wbDrag.widths]
+    let a = wbDrag.widths[wbDrag.index] + dx
+    let b = wbDrag.widths[wbDrag.index + 1] - dx
+    // 两侧都留出最小可读宽度；先撞到下限的一方把差额推回另一边
+    if (a < WB_MIN) {
+      b -= WB_MIN - a
+      a = WB_MIN
+    }
+    if (b < WB_MIN) {
+      a -= WB_MIN - b
+      b = WB_MIN
+    }
+    next[wbDrag.index] = a
+    next[wbDrag.index + 1] = b
+    const sum = next[0] + next[1] + next[2]
+    wbCols.value = next.map((w) => (w / sum) * 3)
+  }
+  const end = () => {
+    wbDrag = null
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', end)
+    window.removeEventListener('pointercancel', end)
+    // 第二下按下且全程没拖动 = 双击 → 回到三等分
+    if (!wbMoved && maybeDouble) resetWbSplit()
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', end)
+  window.addEventListener('pointercancel', end)
+}
 
 function editExpected(event) {
   // 单击（没选中任何文字）才进编辑：拖选是在挑要复制的片段，别把选择打断
@@ -660,15 +896,78 @@ function onBoxMenuSelect(id) {
  * 「结论已过期」的 stale 标记也因此自动带上，不需要在这里另写一遍。
  * 跑动中不给点（locked）：这一轮的判定还在路上，此刻改写期望输出没有意义。
  */
+/** 「誊进期望」这一步的撤销快照（2026-11-30）：直接改 v-model 不会进 textarea 的原生
+ *  撤销栈，Cmd/Ctrl+Z 撤不回来。这里存一份替换前的真值与截断量，等用户在期望框里按
+ *  Cmd/Ctrl+Z 时原样还回去；一旦用户自己敲字，快照立即作废，交还给原生撤销。 */
+const expectedUndo = ref(null)
+
 function useActualAsExpected() {
   const text = props.testCase.actualOutput ?? ''
   if (!text) return
+  // 连点两次 / 内容本来就一样：别用「复制后的内容」覆盖掉真正的撤销快照
+  if ((props.testCase.expectedOutput ?? '') === text) {
+    nextTick(() => expectedEl.value?.focus({ preventScroll: true }))
+    return
+  }
+  const snapshot = {
+    value: props.testCase.expectedOutput ?? '',
+    hidden: expectedHidden.value,
+  }
   expectedOutput.value = text
   // 整段替换（可能一下从短变长），省略量得按新内容重算 —— 手敲那条路是 commitEdit 补的
   // 这一脚，这里绕过了它，不补的话框里会按旧边界显示、凭空少一截。
   expectedHidden.value = hiddenOf(text)
-  nextTick(syncHeight)
+  expectedUndo.value = snapshot
+  nextTick(() => {
+    syncHeight()
+    // 焦点跟着落到期望框：紧接着按 Cmd/Ctrl+Z 就能撤回，不用再点一下
+    const el = expectedEl.value
+    if (!el) return
+    el.focus({ preventScroll: true })
+    const caret = el.value.length
+    try {
+      el.setSelectionRange(caret, caret)
+    } catch {
+      /* 只读态 / 类型不支持时忽略 */
+    }
+  })
 }
+
+/** 期望框里的 Cmd/Ctrl+Z：优先消化「誊进期望」这一笔，其余交还浏览器原生撤销 */
+function onExpectedKeydown(event) {
+  if (!expectedUndo.value) return
+  const mod = event.metaKey || event.ctrlKey
+  if (!mod || event.shiftKey || event.altKey || String(event.key).toLowerCase() !== 'z') return
+  event.preventDefault()
+  const snapshot = expectedUndo.value
+  expectedUndo.value = null
+  expectedOutput.value = snapshot.value
+  expectedHidden.value = snapshot.hidden
+  nextTick(() => {
+    syncHeight()
+    // 撤销后若期望侧又回到只读差异视图（比如撤回到 9），焦点落在那一格上，
+    // 不要掉回 body —— 否则紧接着的第二次 Cmd/Ctrl+Z 会没有落点。
+    const el = expectedEl.value || expectedViewEl.value
+    if (!el) return
+    el.focus({ preventScroll: true })
+    if (el.selectionStart !== undefined) {
+      const caret = el.value.length
+      try {
+        el.setSelectionRange(caret, caret)
+      } catch {
+        /* 忽略 */
+      }
+    }
+  })
+}
+
+// 切到别的样例时，上一份快照已经不对应当前内容
+watch(
+  () => props.testCase?.id,
+  () => {
+    expectedUndo.value = null
+  },
+)
 
 // 省略行是「被省略内容的把手」：选区里带上它，就等于把省略段也圈进来了，直接给完整内容。
 // 三个框共用这一条 —— textarea 走 selectionStart/End，<pre> 走 window.getSelection()。
@@ -714,20 +1013,70 @@ defineExpose({ syncHeight })
 
 <template>
   <div
+    ref="cardBodyEl"
     class="card__body"
-    :class="{ 'is-workbench': workbench, 'is-vertical': vertical || bento }"
+    :class="{
+      'is-workbench': workbench,
+      'is-vertical': vertical || bento,
+      'is-mini': mini,
+      'is-split-custom': splitTouched,
+    }"
     :data-status="testCase.status"
     :data-roomy="roomy ? '' : null"
+    :style="[{ '--io-top': splitTop }, wbStyle]"
   >
     <!-- 三个字段的小标题统一走消息表（2026-11-20 用户要求）：工作台与卡片流都写
          「输入 / 期望输出 / 实际输出」，不再出现 input / Expected / Actual 的英文标识。
          框内的占位提示同日全部移除 —— 加载完成后应当是空白框，标题已经说明了这里是什么。 -->
     <div class="io">
       <div class="field field--input">
-        <label class="field__label" :for="inputId">
-          <span class="field__name">{{ t('tests.card.field.input') }}</span>
-        </label>
+        <div class="field__label">
+          <label class="field__name" :for="inputId">{{ t('tests.card.field.input') }}</label>
+          <!-- 顶条右侧工具（2026-11-30 升级版方案三）：纵向档才铺 —— 侧栏空间紧，
+               工作台三列各有自己的底栏入口，不在这里重复。默认极淡，悬停卡片才清晰。 -->
+          <span v-if="mini" class="field__head-right">
+            <span v-if="inputDisplay" class="field__count">{{ t('tests.card.lines', { n: inputLineCount }) }}</span>
+            <span class="field__actions">
+              <button
+                type="button"
+                class="icon-btn"
+                :title="t('tests.card.paste')"
+                :disabled="locked"
+                @click="pasteIntoField('input')"
+              >
+                <AppIcon name="clipboard" :size="12" />
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                :title="t('tests.card.copy')"
+                :disabled="!testCase.input"
+                @click="copyText(testCase.input)"
+              >
+                <AppIcon name="copy" :size="12" />
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                :title="t('tests.card.clear')"
+                :disabled="locked || !testCase.input"
+                @click="clearField('input')"
+              >
+                <AppIcon name="trash" :size="12" />
+              </button>
+            </span>
+          </span>
+        </div>
         <div class="buffer">
+          <div
+            v-if="mini"
+            ref="inputGutterEl"
+            class="gutter"
+            :class="{ 'is-empty': !inputDisplay }"
+            aria-hidden="true"
+          >
+            <span v-for="n in inputGutterLines" :key="n">{{ n }}</span>
+          </div>
           <textarea
             :id="inputId"
             ref="inputEl"
@@ -739,6 +1088,7 @@ defineExpose({ syncHeight })
             :disabled="locked"
             @copy="onLongCopy($event, testCase.input)"
             @contextmenu="onBoxContextMenu($event, 'input')"
+            @scroll="syncGutter($event, 'input')"
           ></textarea>
         </div>
         <div v-if="inputHidden > 0" class="ionote">
@@ -755,17 +1105,87 @@ defineExpose({ syncHeight })
           </button>
         </div>
       </div>
-      <div class="field field--expected">
-        <label class="field__label" :for="expectedId">
-          <span class="field__name">{{ t('tests.card.field.expected') }}</span>
-        </label>
+      <!-- 输入 ↔ 期望之间的可拖拽竖缝（2026-11-30）：只在横跨工作台渲染，
+           8px 热区就是原本的列间距，拖动时改相邻两列的比例、双击回到三等分。 -->
+      <div
+        v-if="workbench"
+        class="wb-splitter"
+        role="separator"
+        aria-orientation="vertical"
+        @pointerdown="startWbSplit($event, 0)"
+        @dblclick="resetWbSplit"
+      ></div>
+      <!-- 输入 ↔ 输出对比：可拖拽横缝（2026-11-30 升级版方案三）。拖它调整上下占比，
+           长输入就把输入拉高、长输出就把输出拉高；只有纵向档需要。 -->
+      <div
+        v-if="vertical || bento"
+        class="io-splitter"
+        role="separator"
+        aria-orientation="horizontal"
+        @pointerdown="startSplit"
+        @dblclick="resetSplit"
+      ></div>
+
+      <!-- 输出对比卡（2026-11-30）：期望与实际共用一个外框 / 圆角，中间只留 1px 竖线；
+           窄栏由容器查询切上下堆叠。非纵向档退成 display:contents，不影响工作台三列网格。 -->
+      <div class="compare">
+        <div class="field field--expected">
+          <div class="field__label">
+            <label class="field__name" :for="expectedId">{{
+              t('tests.card.field.expected')
+            }}</label>
+            <span v-if="mini" class="field__head-right">
+              <span v-if="expectedDisplay" class="field__count">{{
+                t('tests.card.lines', { n: expectedLineCount })
+              }}</span>
+              <span class="field__actions">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :title="t('tests.card.paste')"
+                  :disabled="locked"
+                  @click="pasteIntoField('expected')"
+                >
+                  <AppIcon name="clipboard" :size="12" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :title="t('tests.card.copy')"
+                  :disabled="!testCase.expectedOutput"
+                  @click="copyText(testCase.expectedOutput)"
+                >
+                  <AppIcon name="copy" :size="12" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :title="t('tests.card.clear')"
+                  :disabled="locked || !testCase.expectedOutput"
+                  @click="clearField('expected')"
+                >
+                  <AppIcon name="trash" :size="12" />
+                </button>
+              </span>
+            </span>
+          </div>
         <!-- 期望侧「有内容没被打出来」时，这一格换成只读视图：textarea 由浏览器画字，
              没法只给其中几个字符染色。点一下换回输入框（见脚本里的 editExpected）。
              ⚠️ 这一整段必须写在**同一行**里：`<pre>` 内的空白是内容，缩进会变成输出里的空格。 -->
         <div class="buffer">
+          <div
+            v-if="mini"
+            ref="expectedGutterEl"
+            class="gutter"
+            :class="{ 'is-empty': !expectedDisplay }"
+            aria-hidden="true"
+          >
+            <span v-for="n in expectedGutterLines" :key="n">{{ n }}</span>
+          </div>
           <pre
             v-if="expectedSegments && !editingExpected"
             :id="expectedId"
+            ref="expectedViewEl"
             class="ta ta--view"
             :class="{ 'ta--truncated': expectedHidden > 0 }"
             :style="workbench || vertical || bento ? null : { maxHeight: `${px(maxIOHeight)}px` }"
@@ -776,6 +1196,7 @@ defineExpose({ syncHeight })
             @contextmenu="onBoxContextMenu($event, 'expected')"
             @mouseover="onMarkOver"
             @mouseleave="hoverPair = -1"
+            @scroll="syncGutter($event, 'expected')"
             ><span v-for="(seg, i) in expectedSegments" :key="i" :class="markClass(seg)" :data-pair="seg.pair">{{ seg.text }}</span></pre
           >
           <textarea
@@ -791,6 +1212,9 @@ defineExpose({ syncHeight })
             @copy="onLongCopy($event, testCase.expectedOutput)"
             @contextmenu="onBoxContextMenu($event, 'expected')"
             @blur="editingExpected = false"
+            @keydown="onExpectedKeydown"
+            @input="expectedUndo = null"
+            @scroll="syncGutter($event, 'expected')"
           ></textarea>
         </div>
         <div v-if="expectedHidden > 0" class="ionote">
@@ -807,35 +1231,47 @@ defineExpose({ syncHeight })
           </button>
         </div>
       </div>
-    </div>
 
-    <div
-      v-if="showActual"
-      class="field field--actual"
-      :data-tone="workbench ? actualTone || null : null"
-    >
+      <!-- 期望 ↔ 实际之间的可拖拽竖缝：与输入那一枚同款，只调整这两列 -->
+      <div
+        v-if="workbench"
+        class="wb-splitter"
+        role="separator"
+        aria-orientation="vertical"
+        @pointerdown="startWbSplit($event, 1)"
+        @dblclick="resetWbSplit"
+      ></div>
+
+      <div
+        v-if="showActual"
+        class="field field--actual"
+      >
       <span class="field__label field__label--row">
-        <span
-          v-if="(workbench || vertical || bento) && timingText"
-          class="field__status"
-          :data-status="testCase.status"
-          >{{ timingText }}</span
-        >
+        <!-- 判定胶囊 + 中性耗时在纵向岛、纵向停靠、底部横跨三档统一 -->
+        <span v-if="mini && (verdictCode || timingText)" class="field__head-left">
+          <span
+            v-if="verdictCode"
+            class="field__verdict"
+            :data-tone="verdictTone || null"
+            :title="t('tests.card.timingTitle')"
+            >{{ verdictCode }}</span
+          >
+          <span v-if="timingText" class="field__time">{{ timingText }}</span>
+        </span>
         <span class="field__name">{{ t('tests.card.field.actual') }}</span>
         <span class="field__head-right">
           <!-- 两个动作包一层：这一行是三段网格，动作固定落在右端 -->
           <span class="field__actions">
             <!-- 把这次跑出来的实际输出誊进期望输出框（WA 之后最常用的一步）。
-                 图标是朝上的箭头（2026-10-06 由 swap 换过来）：目标框就在上面。
-                 尺寸给 14：arrow-up 的墨迹只占 14×14 个网格单位，邻居 copy 占 16.5×18，
-                 同样的 12 号下箭头会明显小一圈（7px 对 8.25×9px）。 -->
+                 2026-11-30：期望与实际并排后箭头改成 ←（目标就在左列），比朝上的箭头更符合方向。
+                 尺寸给 14：arrow-left 的墨迹与邻居 copy 视觉等重。 -->
             <button
               class="icon-btn"
               :title="t('tests.card.useActual')"
               :disabled="locked || !testCase.actualOutput"
               @click="useActualAsExpected"
             >
-              <AppIcon name="arrow-up" :size="14" />
+              <AppIcon name="arrow-left" :size="14" class="io-arrow" />
             </button>
             <button
               class="icon-btn"
@@ -855,34 +1291,31 @@ defineExpose({ syncHeight })
              -O2 把 `a / 0` 折成常量，程序照样退出 0，那个 0 本身没有意义，只是看起来像 AC。
              它不进 outputText（否则「复制输出」会把提示一起递出去），只占框内顶部一行。 -->
         <p v-if="testCase.note" class="out-box__note">{{ testCase.note }}</p>
-        <!-- WA 时把「不一样的字符」直接染色（2026-11-09 加；当晚由底色高亮改成字色）。
-             ⚠️ 这一整段必须写在**同一行**里：`<pre>` 内的空白是内容（Vue 的 condense
-             在 pre 里不生效），换行 / 缩进会原样变成输出里的空行与空格。
-             三种 kind 见 services/outputDiff.js：replace 红 / extra 黄 / missing 黄（落在期望侧）。
-             复制不受影响：走的是选区与全文，与这里怎么切片无关。
-             `is-diffed` 只在**这一框真画出标记**时才撤掉 --fail-soft（2026-11-09 深夜收紧）：
-             旧写法 `Boolean(diffMarks)` 让「纯 missing」「差异全在 4000 字符截断区外」这两种
-             ACTUAL 一个字都不染的情况也改成常规字色 —— 判了 WA，实际框却和 AC 长得一样。 -->
+        <!-- 行级对比（2026-11-30 升级版方案三）：正文保持代码区白字，只给与期望不符的
+             逻辑行铺浅红底 + 行首 2px 指示条；行号与右侧编辑器同源，长数组错位一眼可见。
+             ⚠️ 这一整段必须写在**同一行**里：`<pre>` 内的空白是内容，缩进会变成输出里的空格。 -->
         <div class="buffer">
           <pre
             class="out"
             :class="{
-              'is-empty': !outputView.text && !actualSegments,
-              'is-hint': !outputView.text && !actualSegments && testCase.status !== 'running',
-              'is-diffed': Boolean(actualSegments),
+              'is-empty': !outputView.text,
+              'is-hint': !outputView.text && testCase.status !== 'running',
+              'code-lines': Boolean(outputView.text),
             }"
             tabindex="0"
             @copy="onLongCopy($event, outputText)"
             @mouseover="onMarkOver"
             @mouseleave="hoverPair = -1"
-            ><template v-if="actualSegments"><span v-for="(seg, i) in actualSegments" :key="i" :class="markClass(seg)" :data-pair="seg.pair">{{ seg.text }}</span></template><template v-else>{{ outputView.text || actualPlaceholder }}</template></pre
+            ><template v-if="outputView.text"><span v-for="line in actualLines" :key="line.no" class="code-line" :class="{ 'is-mismatch': line.mismatch }"><span class="code-line__no">{{ line.no }}</span><span class="code-line__text"><span v-for="(seg, i) in line.segments" :key="i" :class="markClass(seg)" :data-pair="seg.pair ?? undefined">{{ seg.text }}</span></span></span></template><template v-else>{{ actualPlaceholder }}</template></pre
           >
         </div>
+        <div v-if="outputView.long" class="ionote">
+          <span class="ionote__text">
+            {{ t('tests.card.omitted', { n: outputView.hidden }) }}
+          </span>
+        </div>
       </div>
-      <div v-if="outputView.long" class="ionote">
-        <span class="ionote__text">
-          {{ t('tests.card.omitted', { n: outputView.hidden }) }}
-        </span>
+      </div>
       </div>
     </div>
 
@@ -916,6 +1349,12 @@ defineExpose({ syncHeight })
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+}
+
+/* 输出对比卡默认退成透明壳（2026-11-30）：工作台的三列网格仍直接看见期望 / 实际两个字段；
+   只有纵向档（下面 .is-vertical）才真正把它变成一张共框卡片。 */
+.compare {
+  display: contents;
 }
 
 /* 断点一律写成 rem：全局缩放时卡片内容会一起变大，阈值必须同步上移。
@@ -1233,17 +1672,18 @@ defineExpose({ syncHeight })
   color: var(--text);
 }
 
-/* 空输出提示：用 UI 字体，与真实等宽数据划清界线 */
+/* 空输出提示：用 UI 字体，与真实等宽数据划清界线；2026-11-30 再压一档 ——
+   12px + 25% 前景，避免和「程序真的打印了这几个字」混淆。 */
 .out.is-empty {
   font-family: var(--ui-font);
   font-size: 12px;
-  color: var(--text-faint);
-  opacity: 0.72;
+  color: var(--io-empty);
+  opacity: 1;
 }
 
 .out.is-empty.is-hint {
-  color: var(--hint-goose);
-  opacity: 0.9;
+  color: var(--io-empty);
+  opacity: 1;
 }
 
 /* ---------- 差异染色（2026-11-09 加；当晚由「铺底色」改成「只换字色」）----------
@@ -1334,13 +1774,47 @@ defineExpose({ syncHeight })
    靠 8px 间隙分界，不再画任何横平竖直的通栏线。 */
 .card__body.is-workbench {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  /* 三列 + 两枚 8px 竖缝（2026-11-30）：默认各 1fr 严格三等分；
+     拖过竖缝后由根节点的 --wb-col-* 接管（三个 fr 恒和为 3），列距交给缝本身。 */
+  grid-template-columns:
+    minmax(0, var(--wb-col-a, 1fr))
+    var(--wb-split, 8px)
+    minmax(0, var(--wb-col-b, 1fr))
+    var(--wb-split, 8px)
+    minmax(0, var(--wb-col-c, 1fr));
+  column-gap: 0;
+  row-gap: 8px;
   height: 100%;
   min-height: 0;
   /* 左 2px：紧贴裸轨、把剩余呼吸让给槽与槽之间；上 / 下 8px 与轨底动作区同档 */
   padding: 8px 8px 8px 2px;
   box-sizing: border-box;
+}
+
+/* 三列之间的可拖拽竖缝：8px 热区原本就是列间距；中央 2×28 的抓手只在
+   悬停时亮起，不画通栏线（与纵向岛的横缝同一套语汇）。 */
+.card__body.is-workbench .wb-splitter {
+  position: relative;
+  min-width: 0;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.card__body.is-workbench .wb-splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2px;
+  height: 28px;
+  border-radius: 4px;
+  background: transparent;
+  transform: translate(-50%, -50%);
+  transition: background-color 0.14s ease;
+}
+
+:where(html.is-hoverable) .card__body.is-workbench .wb-splitter:hover::after {
+  background: var(--text-faint);
 }
 
 /* `.io` 原来只是两列输入框的容器；工作台里它退成透明，让三块字段直接成为网格项 */
@@ -1361,24 +1835,8 @@ defineExpose({ syncHeight })
   transition: border-color 0.14s ease;
 }
 
-/* 聚焦反馈只提描边，不画外发光 */
-.card__body.is-workbench .field:focus-within {
-  border-color: var(--border);
-}
-
-/* 失败态只染「实际输出」这一槽（AC / 未运行保持中性灰）：WA 红、TLE / MLE 琥珀、
-   CE / RE / ERR 橙红 —— 30% 的浓度只做定位提示，不做警示灯。 */
-.card__body.is-workbench .field--actual[data-tone='err'] {
-  border-color: color-mix(in srgb, var(--fail) 30%, transparent);
-}
-
-.card__body.is-workbench .field--actual[data-tone='warn'] {
-  border-color: color-mix(in srgb, var(--warn) 30%, transparent);
-}
-
-.card__body.is-workbench .field--actual[data-tone='re'] {
-  border-color: color-mix(in srgb, var(--err) 30%, transparent);
-}
+/* 三档统一迷你编辑器后（2026-11-30）：工作台不再单独染失败描边，判定交给顶条胶囊；
+   聚焦也只提亮标题，不再换整圈描边（与纵向岛一致）。 */
 
 /* 列头（2026-11-21）：28px、11px、全部靠左；不再画下边线，靠字号与颜色区分标题 / 正文。 */
 .card__body.is-workbench .field__label,
@@ -1411,10 +1869,6 @@ defineExpose({ syncHeight })
   order: 1;
 }
 
-.card__body.is-workbench .field__label--row > .field__status {
-  order: 2;
-}
-
 .card__body.is-workbench .field__label--row > .field__head-right {
   order: 3;
   margin-left: auto;
@@ -1429,40 +1883,7 @@ defineExpose({ syncHeight })
   min-width: 0;
 }
 
-/* ACTUAL 列头的运行耗时：判定码已于 2026-11-21 从列头去掉，只留时间 */
-.card__body.is-workbench .field__status {
-  min-width: 0;
-  overflow: hidden;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-/* 「实际输出 · 0.0 ms」中间那枚中性分隔点：不跟着判定色走 */
-.card__body.is-workbench .field__status::before {
-  content: '·';
-  margin-right: 4px;
-  color: var(--text-faint);
-  font-weight: 400;
-}
-
-.card__body.is-workbench .field__status[data-status='passed'] {
-  color: var(--ok);
-}
-
-.card__body.is-workbench .field__status[data-status='failed'] {
-  color: var(--fail);
-}
-
-.card__body.is-workbench .field__status[data-status='error'] {
-  color: var(--err);
-}
-
-.card__body.is-workbench .field__status[data-status='running'] {
-  color: var(--info);
-}
+/* 旧的「实际输出 · 0.0 ms」状态位已由迷你顶条的「胶囊 + 中性耗时」取代（2026-11-30） */
 
 .card__body.is-workbench .field__actions {
   margin-right: 0;
@@ -1512,131 +1933,256 @@ defineExpose({ syncHeight })
   overflow: auto;
 }
 
-/* 「运行后在此显示输出」是引导语，不是系统结论 —— 不用鹅黄，退到最淡一档 */
+/* 「运行后在此显示输出」是引导语，不是系统结论 —— 不用鹅黄，退到空态最淡一档 */
 .card__body.is-workbench[data-status='idle'] .out.is-empty.is-hint {
-  color: var(--text-faint);
+  color: var(--io-empty);
 }
 
 .card__body.is-workbench .ionote {
   margin: 0 10px 8px;
 }
 
-/* ---------------------------------------------------------- 纵向停靠档（方案二） */
-/* 左右停靠的评测岛（约 450~550px 宽）：上「输入」全宽、下「期望 | 实际」并排。
-   2026-11-20 Bento：不再用通栏 1px 十字线（那条线会顶穿大圆角外壳，把悬浮岛切成表格），
-   三块字段改成独立的圆角槽位 —— gap 6px 分开、各自一圈极淡描边 + 微底色。
-   岛外壳可见圆角 10px、槽位 6px、底栏按钮 6px、页签关闭键 4px，从外到内递减。
-   极窄（<340px）兜底：三行平分满高，见下面容器查询之前的默认值。 */
+/* ---------------------------------------------------------- 纵向停靠档（升级版方案三） */
+/* 侧栏 / 停靠岛（2026-11-30 升级版方案三）：
+   · 上方「输入」独立迷你编辑器卡片；
+   · 中间一条可拖拽横缝（长输入拉高输入、长输出拉高输出）；
+   · 下方「输出对比」一张卡：期望 | 实际共用外框，内部只一条 1px 竖线；
+     窄于 360px 自动上下堆叠，长数组折行不再挤成两窄列。 */
 .card__body.is-vertical {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: repeat(3, minmax(70px, 1fr));
-  gap: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
   height: 100%;
   min-height: 0;
   padding: 0;
 }
 
-/* `.io` 退成透明，两个输入字段直接成为网格项（与工作台同一手） */
 .card__body.is-vertical .io {
-  display: contents;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  gap: 0;
 }
 
-/* 独立圆角槽位：描边比 --border-soft 再淡一档，底色只压 ~6% 的代码面，
-   静息时像一块「嵌进岛里的凹槽」，不靠通栏线划界。 */
-.card__body.is-vertical .field {
+/* 上下占比由根节点上的 --io-top（25–75，默认 45）控制 */
+.card__body.is-vertical .io > .field--input {
+  flex: var(--io-top, 45) 1 0;
+  min-height: 64px;
+}
+
+.card__body.is-vertical .io > .compare {
+  flex: calc(100 - var(--io-top, 45)) 1 0;
+  min-height: 96px;
+}
+
+/* 拖拽横缝：9px 热区里藏一枚 32×3 的抓手，悬停提亮；不画通栏线 */
+.card__body.is-vertical .io-splitter {
+  position: relative;
+  flex: 0 0 9px;
+  cursor: row-resize;
+  touch-action: none;
+}
+
+.card__body.is-vertical .io-splitter::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 32px;
+  height: 3px;
+  border-radius: 4px;
+  background: var(--io-card-line);
+  transform: translate(-50%, -50%);
+  transition: background-color 0.14s ease;
+}
+
+:where(html.is-hoverable) .card__body.is-vertical .io-splitter:hover::after {
+  background: var(--text-faint);
+}
+
+/* 迷你编辑器（2026-11-30 升级版方案三）：卡片正文与代码区同色（--bg-editor-pane），
+   6px 同心圆角，边界只压 4.5% 白微缝；顶部 26px 顶条只比正文亮 2.4%（--io-head-bg），
+   不再用整块标签槽色 —— 三顶「厚灰帽子」去掉后，视线落在字与行号上。 */
+.card__body.is-mini .field {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 1px solid color-mix(in srgb, var(--border-soft) 65%, transparent);
+  border: 1px solid var(--io-card-line);
+  /* 圆角取 6px 而不是原型建议的 8px：仓库圆角只有 10 / 6 / 4 三档（HANDOFF §1.A），
+     这是嵌在 10px 岛里的子卡片，6px 正好是「外框减内距」的同心档。 */
   border-radius: 6px;
-  background: color-mix(in srgb, var(--code-block-bg) 60%, transparent);
+  background: var(--bg-editor-pane);
   overflow: hidden;
-  transition: border-color 0.14s ease, background-color 0.14s ease;
 }
 
-/* 聚焦反馈落在槽位描边上：不改几何、不发光，只把边界提一档 */
-.card__body.is-vertical .field:focus-within {
-  border-color: var(--border);
+/* 输出对比卡（2026-11-30）：期望 / 实际共用一个外框与圆角，内部只一条 1px 竖线 ——
+   不再摆两张独立卡片、不再有中间的双重竖边与圆角碎片。 */
+.card__body.is-vertical .compare {
+  display: grid;
+  grid-auto-rows: minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--io-card-line);
+  border-radius: 6px;
+  background: var(--bg-editor-pane);
+  overflow: hidden;
 }
 
-/* Buffer 原本铺 --bg-panel（与岛面同色），会把槽位底色完全盖掉 —— 在纵向档里让位 */
-.card__body.is-vertical .buffer {
+.card__body.is-vertical .compare > .field {
+  border: 0;
+  border-radius: 0;
   background: transparent;
 }
 
-/* 列头 26px：与基础 Buffer 栏头同高，右端挂单样例结论（AC · 0.1ms）与两颗字段级工具。
-   2026-11-20 用户要求：纵向满铺里列头不再画下边线 —— 字段之间已有槽位间隙，列头只做标题。 */
-.card__body.is-vertical .field__label,
-.card__body.is-vertical .field__label--row {
+.card__body.is-vertical .compare > .field + .field {
+  border-left: 1px solid var(--io-card-line);
+}
+
+/* 尚未运行时只有期望一侧：独占整张对比卡 */
+.card__body.is-vertical .compare > .field--expected:only-child {
+  grid-column: 1 / -1;
+}
+
+/* Buffer 原本铺 --bg-panel（与岛面同色），会盖掉卡片正文的编辑区色 —— 在纵向档里让位 */
+.card__body.is-mini .buffer {
+  background: transparent;
+}
+
+/* 顶条 26px：只比正文亮 2.4%（--io-head-bg），底部 4.5% 微缝收口；
+   标题左对齐、11px、低对比，聚焦时由全局规则提亮到 --text。 */
+.card__body.is-mini .field__label,
+.card__body.is-mini .field__label--row {
   flex: 0 0 26px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
   height: 26px;
   min-height: 26px;
   margin: 0;
   padding: 0 10px;
-  border-bottom: 0;
+  border-bottom: 1px solid var(--io-card-line);
+  background: var(--io-head-bg);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  color: var(--text-dim);
+  color: var(--text-faint);
 }
 
-.card__body.is-vertical .field__head-right {
+/* 顶条右侧：行数角标 + 工具。工具默认 45% 淡出，悬停卡片 / 聚焦时清晰 */
+.card__body.is-mini .field__head-right {
   display: inline-flex;
   flex: 0 1 auto;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   min-width: 0;
+  margin-left: auto;
 }
 
-/* 单样例耗时：挂在「实际输出」列头左侧，语义最贴切、零额外占高（状态行已让位给满高分栏） */
-.card__body.is-vertical .field__status {
+.card__body.is-mini .field__count {
+  flex: 0 0 auto;
+  font-size: 10px;
+  color: var(--text-faint);
+  opacity: 0.7;
+  white-space: nowrap;
+}
+
+.card__body.is-mini .field__actions {
+  margin-right: -4px;
+  opacity: 0.45;
+  transition: opacity 0.14s ease;
+}
+
+.card__body.is-mini .field:focus-within .field__actions {
+  opacity: 1;
+}
+
+:where(html.is-hoverable) .card__body.is-mini .field:hover .field__actions {
+  opacity: 1;
+}
+
+/* ACTUAL 顶条：标题 → 状态胶囊 → 中性耗时 → 工具贴右 */
+.card__body.is-mini .field__label--row > .field__name {
+  order: 1;
+}
+
+.card__body.is-mini .field__label--row > .field__head-left {
+  order: 2;
+}
+
+.card__body.is-mini .field__label--row > .field__head-right {
+  order: 3;
+  margin-left: auto;
+}
+
+.card__body.is-mini .field__head-left {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+/* 微状态胶囊：柔和语义底 + 同色字，只占 10px 高；耗时退回中性灰，不抢状态色 */
+.card__body.is-mini .field__verdict {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--verdict-tone, var(--text-dim));
+  background: color-mix(in srgb, var(--verdict-tone, var(--text-dim)) 15%, transparent);
+}
+
+.card__body.is-mini .field__verdict[data-tone='ok'] {
+  --verdict-tone: var(--ok);
+}
+
+.card__body.is-mini .field__verdict[data-tone='warn'] {
+  --verdict-tone: var(--warn);
+}
+
+.card__body.is-mini .field__verdict[data-tone='err'],
+.card__body.is-mini .field__verdict[data-tone='re'] {
+  --verdict-tone: var(--fail);
+}
+
+.card__body.is-mini .field__verdict[data-tone='info'],
+.card__body.is-mini .field__verdict[data-tone='running'] {
+  --verdict-tone: var(--info);
+}
+
+.card__body.is-mini .field__time {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 11px;
+  font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   color: var(--text-faint);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.card__body.is-vertical .field__status[data-status='passed'] {
-  color: var(--ok);
-}
-
-.card__body.is-vertical .field__status[data-status='failed'] {
-  color: var(--fail);
-}
-
-.card__body.is-vertical .field__status[data-status='error'] {
-  color: var(--err);
-}
-
-.card__body.is-vertical .field__status[data-status='running'] {
-  color: var(--info);
-}
-
-.card__body.is-vertical .field__actions {
-  margin-right: -4px;
-}
-
 /* 满铺态：缓冲区直接铺满分栏，没有壳子装饰 */
-.card__body.is-vertical .buffer {
+.card__body.is-mini .buffer {
   flex: 1 1 0;
   display: flex;
   min-height: 0;
 }
 
-.card__body.is-vertical .buffer > .ta,
-.card__body.is-vertical .buffer > .out {
+.card__body.is-mini .buffer > .ta,
+.card__body.is-mini .buffer > .out {
   flex: 1 1 0;
   width: 100%;
   min-height: 0;
 }
 
-.card__body.is-vertical .ta {
+.card__body.is-mini .ta {
   height: auto;
   /* 左右统一 10px：与同屏的期望 / 实际输出（.out）同一条内边距轮廓。 */
   padding: 6px 10px 10px;
@@ -1645,7 +2191,7 @@ defineExpose({ syncHeight })
   scrollbar-color: color-mix(in srgb, var(--text-faint) 30%, transparent) transparent;
 }
 
-.card__body.is-vertical .out-box {
+.card__body.is-mini .out-box {
   display: flex;
   flex: 1 1 0; /* 关键：满高分栏里它必须吃掉字段剩余高度，否则 buffer 高度为 0、输出被裁空 */
   flex-direction: column;
@@ -1653,7 +2199,7 @@ defineExpose({ syncHeight })
   overflow: hidden;
 }
 
-.card__body.is-vertical .out {
+.card__body.is-mini .out {
   flex: 1 1 0;
   height: auto;
   min-height: 0;
@@ -1662,37 +2208,126 @@ defineExpose({ syncHeight })
   overflow: auto;
 }
 
-.card__body.is-vertical .ionote {
+/* 行号槽（2026-11-30 升级版方案三）：24px、20% 白、等宽，与右侧编辑器的行号列镜像；
+   空态也保留一个淡淡的 1，不再是黑洞。 */
+/* 「誊进期望」的箭头随布局转向（见窄栏容器查询），给一个短过渡 */
+.card__body.is-mini .io-arrow {
+  transition: transform 160ms ease;
+}
+
+.card__body.is-mini .gutter {
+  flex: 0 0 24px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 6px 10px 4px;
+  overflow: hidden;
+  font-family: var(--mono-font);
+  font-size: 14.5px;
+  line-height: var(--case-line-h);
+  text-align: right;
+  color: var(--io-gutter);
+  user-select: none;
+  pointer-events: none;
+}
+
+.card__body.is-mini .gutter span {
+  flex: 0 0 var(--case-line-h);
+  height: var(--case-line-h);
+}
+
+/* 空态只留一个更轻的「1」（2026-11-30）：14.5px 与顶栏同重，空白时反而抢眼 */
+.card__body.is-mini .gutter.is-empty {
+  font-size: 12px;
+}
+
+/* ACTUAL 行视图：行号 + 文本逐行；WA 只给不一致的逻辑行铺浅红底 + 2px 指示条 */
+.card__body.is-mini .out.code-lines {
+  padding: 6px 0 10px;
+}
+
+.card__body.is-mini .code-line {
+  display: flex;
+  align-items: flex-start;
+  min-height: var(--case-line-h);
+}
+
+.card__body.is-mini .code-line__no {
+  flex: 0 0 24px;
+  padding: 0 6px 0 4px;
+  font-family: var(--mono-font);
+  font-size: 14.5px;
+  line-height: var(--case-line-h);
+  color: var(--io-gutter);
+  text-align: right;
+  user-select: none;
+}
+
+.card__body.is-mini .code-line__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 10px 0 6px;
+  font-family: var(--mono-font);
+  font-size: 14.5px;
+  line-height: var(--case-line-h);
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.card__body.is-mini .code-line.is-mismatch {
+  background: var(--diff-line-bg);
+  box-shadow: inset 2px 0 0 var(--diff-line-bar);
+}
+
+/* 行级红底已经指认了位置，行内差异段不再重复染字色（2026-11-30）：
+   保留 `.mk` 只为「悬停某一处 → 两侧同 pair 一起画下划线」这套联动。 */
+.card__body.is-mini .code-line__text .mk {
+  color: inherit;
+}
+
+/* 判定失败也不再整段染字色（2026-11-30）：由上面的行级底色指认错在哪一行 */
+.card__body.is-mini .field--actual .out {
+  color: var(--text);
+}
+
+/* 空态提示不受「正文恒 --text」影响（2026-11-30）：25% 前景 + 12px，
+   和真实等宽输出明显分层，不再像程序真的打印了这几个字。 */
+.card__body.is-mini .field--actual .out.is-empty,
+.card__body.is-mini .field--actual .out.is-empty.is-hint {
+  color: var(--io-empty);
+  opacity: 1;
+}
+
+.card__body.is-mini .ionote {
   margin: 0 10px 8px;
   padding: 0;
 }
 
-/* 纵向岛常规宽度（≥340px）：上 45% / 下 55%，下半区「期望 | 实际」并排。
-   ⚠️ 340px 是竖长条下还能并排读两列的下限；再窄就回退到上面的三行叠放。
-   容器是 TestCaseTabs 的 .tabs-view（inline-size = 面板宽），与正文逐像素相同。 */
-@container (min-width: 21.25rem) {
-  .card__body.is-vertical {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-template-rows: minmax(90px, 0.9fr) minmax(110px, 1.1fr);
-    gap: 6px;
+/* 窄栏（<360px）自动堆叠（2026-11-30）：期望在上、实际在下，共用一个外框；
+   长数组不再被 50/50 劈成两窄列、一折行就难比对。
+   ⚠️ 堆叠后同一块高度要装下两行，把手必须默认上移（30/70），否则每一行只剩半高；
+   用户亲手拖过横缝则不覆盖（is-split-custom），手动比例优先。 */
+@container (max-width: 22.5rem) {
+  .card__body.is-vertical .compare {
+    grid-template-columns: minmax(0, 1fr);
   }
 
-  .card__body.is-vertical .field--input {
-    grid-column: 1 / -1;
+  .card__body.is-vertical .compare > .field + .field {
+    border-left: 0;
+    border-top: 1px solid var(--io-card-line);
   }
 
-  /* 尚未运行时没有实际输出，期望输独占下半区（同样饱满，不留空列） */
-  .card__body.is-vertical .field--expected {
-    grid-column: 1 / -1;
+  .card__body.is-vertical:not(.is-split-custom) .io > .field--input {
+    flex: 30 1 0;
   }
 
-  /* 有实际输出时，下半区左右 50/50 劈开，靠槽位间隙分栏（不再画竖线） */
-  .card__body.is-vertical:has(.field--actual) .field--expected {
-    grid-column: 1 / 2;
+  .card__body.is-vertical:not(.is-split-custom) .io > .compare {
+    flex: 70 1 0;
   }
 
-  .card__body.is-vertical .field--actual {
-    grid-column: 2 / 3;
+  /* 堆叠后期望在上、实际在下：「誊进期望」的 ← 转 90° 朝上；并排（含工作台三列）不转 */
+  .card__body.is-vertical .io-arrow {
+    transform: rotate(90deg);
   }
 }
 </style>

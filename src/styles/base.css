@@ -132,16 +132,17 @@
   );
 
   /* 页签分组的色板（2026-10-19 加，模仿 Chrome 的标签页组）：数据驱动 —— 组只存色名，
-     渲染处拼成 var(--group-<色名>)。八支都是浅色 pastel，**两套主题同值**（Chrome 亦然），
+     渲染处拼成 var(--group-<色名>)。**深色主题 2026-11-30 单独压暗一档**：原先是八支
+     浅色 pastel、两套同值，深色条带上胶囊与 2px 包络线过亮；浅色段（见下方）仍保留原色。
      芯片上的字恒用深色（--tab-group-text），别按主题翻。 */
-  --group-blue: #8ab4f8;
-  --group-red: #f28b82;
-  --group-yellow: #fdd663;
-  --group-green: #81c995;
-  --group-pink: #f88fc7;
-  --group-purple: #c58af9;
-  --group-cyan: #78d9ec;
-  --group-orange: #fcad70;
+  --group-blue: #5f86bd;
+  --group-red: #c26a63;
+  --group-yellow: #c6a546;
+  --group-green: #639f74;
+  --group-pink: #bf719b;
+  --group-purple: #9e70c6;
+  --group-cyan: #5a9fae;
+  --group-orange: #c5855a;
   --tab-group-text: #202124;
   /* 组头芯片的底色（2026-10-20 加）：按用户给的参考图取的中性浅灰（实测 #dadce0）。
      有名字的芯片不再染组色 —— 彩色留给组描边 / 底线 / 未命名小圆。两套主题同值：
@@ -196,6 +197,16 @@
 
   --border: #3c3c43;
   --border-soft: #2c2c33;
+  /* 评测栏「迷你编辑器」（2026-11-30 升级版方案三）：正文与编辑区同色；顶条只比正文
+     亮 2.4%（不再用整块标签槽色，避免「厚灰帽子」）；边界一条 4.5% 白微缝；
+     行号槽 20% 白；WA 只染错行（浅红底 + 行首 2px 指示条），不再整段染字色。 */
+  --io-head-bg: color-mix(in srgb, #fff 2.4%, var(--bg-editor-pane));
+  --io-card-line: rgba(255, 255, 255, 0.045);
+  --io-gutter: rgba(255, 255, 255, 0.2);
+  /* 空输出提示的前景（2026-11-30）：25% 白，和真实等宽输出明显分层 */
+  --io-empty: rgba(255, 255, 255, 0.25);
+  --diff-line-bg: rgba(239, 68, 68, 0.13);
+  --diff-line-bar: rgba(239, 68, 68, 0.75);
   /* 卡片描边再淡一档：只给「常显且没有第二条线作伴」的那处用 —— 折叠态图标栏
      （ActivityBar）是整个界面上唯一在场的卡片边界，用它那条 1px 走 --border-soft
      会比展开时亮一档、跳出来。与 --border-soft 的差距保持「看得见是张卡、
@@ -701,7 +712,8 @@
   --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
   --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
   --tab-close-hover: color-mix(in srgb, var(--text) 80%, transparent);
-  /* 页签分组的色板（同深色那支，见那里的说明）：两套主题同值，别翻 */
+  /* 页签分组的色板（同深色那支）：深色段 2026-11-30 压暗一档，浅色段沿用原来的 pastel，
+     两边不再同值；组色只影响色块 / 包络线，字色仍恒深。 */
   --group-blue: #8ab4f8;
   --group-red: #f28b82;
   --group-yellow: #fdd663;
@@ -759,6 +771,13 @@
 
   --border: #cecece;
   --border-soft: #e4e4e4;
+  /* 评测栏迷你编辑器（同深色那支）：白底上「提亮」不存在，顶条与微缝用掺黑 */
+  --io-head-bg: color-mix(in srgb, #000 2.5%, var(--bg-editor-pane));
+  --io-card-line: rgba(0, 0, 0, 0.07);
+  --io-gutter: rgba(0, 0, 0, 0.24);
+  --io-empty: rgba(0, 0, 0, 0.25);
+  --diff-line-bg: rgba(239, 68, 68, 0.1);
+  --diff-line-bar: rgba(220, 38, 38, 0.7);
   /* 与深色主题同义（见上）：折叠态图标栏的卡片描边，比 --border-soft 淡一档 */
   --border-faint: #eeeeee;
   /* 见深色那支的说明：白底上 5% 的黑几乎看不见，取 6% 保住「能看见但不抢戏」 */
@@ -1541,6 +1560,13 @@
   --border: #8a8a8a;
   --border-soft: #5a5a5a;
   --border-faint: #3a3a3a;
+  /* 评测栏迷你编辑器：纯黑底上给实色顶条 / 微缝 / 行号 */
+  --io-head-bg: #171717;
+  --io-card-line: #3a3a3a;
+  --io-gutter: #7a7a7a;
+  --io-empty: #7a7a7a;
+  --diff-line-bg: rgba(239, 68, 68, 0.22);
+  --diff-line-bar: #ef4444;
 
   /* 悬浮岛：这一套四层底色全是 #000，阴影与半透明黑沿都失效，全靠描边交代边界 ——
      岛沿要给到 --border-soft（本主题里那支是明显可见的灰）。**十套里唯一保留四边全环

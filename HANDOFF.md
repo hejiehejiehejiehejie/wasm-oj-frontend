@@ -8749,3 +8749,241 @@ linear-gradient / 文字 72% / icon 0.75 / 自身竖线隐藏。`lint:css` 0 阻
 把槽底调亮回去）。已知副作用：页签宽度按内容撑开，500 略宽，切换时邻签有亚像素级位移。
 
 **验证**：`lint:css` / `lint:text` 0 新增阻断；深 / 浅两套主题的合成亮度见上。
+
+### 86.10 评测栏输入 / 期望输出改「迷你编辑器」（方案三，2026-11-30 用户定稿）
+
+用户诊断：侧栏 `TestCaseBodyPane` 的纵向档把「传统表单下凹输入框」嵌进了扁平岛屿 ——
+① 岛内再套两个四周描边的圆角槽（框里套框）；② 槽底 `--code-block-bg` 比岛面更暗，
+抠出两块黑洞；③ 列头 `justify-content: center`，标题悬在框顶正中，打断左对齐节奏。
+中途依次试过方案一（透明底 + 发丝线）、方案二（微亮软卡片 + 聚焦细环），用户最终选定方案三。
+
+落地（只改 `.card__body.is-vertical` 一档，侧栏 bento 与纵向停靠岛同享；工作台
+`is-workbench` 未动）：
+
+- **正文同源**：`.field` 底色直接取 `--bg-editor-pane`（深色 `#141415`），与右侧代码区
+  同色；`.buffer` 显式透明。圆角取 6px（原型建议 8px，但仓库圆角只有 10 / 6 / 4 三档，
+  6px 是嵌在 10px 岛里的子卡片同心档），`overflow: hidden` 裁齐标题栏。
+- **微缝代描边**：卡片四边只留 `1px solid var(--io-card-line)`（深 4.5% 白 / 浅 7% 黑 /
+  contrast `#3a3a3a`），替掉旧版亮灰描边。
+- **迷你标题栏**：列头升级为 26px 的微灰条 —— `background: var(--io-head-bg)`（深色复用
+  `--tab-slot-bg` ≈ #1b1b1c，浅色 4% `--text` 掺入编辑区白，contrast 实色 `#1a1a1a`），
+  底部同档微缝收口；标题左对齐、11px、`--text-faint`，聚焦时沿用全局规则提亮到 `--text`。
+- **ACTUAL 列头**：改 flex + order，阅读序「实际输出 → 耗时 → 工具贴右」，耗时前加
+  中性 `·`，与工作台列头一致，不再把标题钉在列宽正中。
+- **无悬停提亮 / 无聚焦光环**：方案三靠标题栏与微缝承担全部结构，不再引入交互态装饰。
+- **新 token**：`--io-head-bg` / `--io-card-line`。
+
+**验证**：Puppeteer 实测（侧栏 660px）——字段 `border: 1px solid rgba(255,255,255,.045)`、
+`radius: 6px`、`background: rgb(20,20,21)`；标题栏 `background: rgb(27,27,28)`；
+列头 `justify-content: flex-start`、`color: rgb(109,109,114)`，聚焦提亮到 `rgb(212,212,212)`；
+buffer / textarea 透明；截图 `.tmp/io-bento-86.10.png`（方案三版）。`lint:css` 0 新增阻断。
+
+### 86.11 评测栏升级：对比卡 + 顶条工具 + 行号/行级 WA + 页签圆点（2026-11-30）
+
+在 §86.10 的骨架上一并做四处升级（用户逐条列明）：
+
+**① 期望 + 实际合成一张「输出对比」卡**：`<div class="compare">` 包住两块字段，
+共用外框 / 圆角 / 编辑区底色，内部只 `border-left: 1px solid var(--io-card-line)`；
+只有期望时 `:only-child` 跨满两列。非纵向档 `.compare { display: contents }`，
+工作台三列网格与卡片流不受影响。`@container (max-width: 22.5rem)` 切上下堆叠。
+输入 / 输出之间加 9px 可拖拽横缝（`--io-top` 25–75，默认 45，pointer 事件计算占比），
+`flex-grow` 由变量驱动，长输入 / 长输出各自拉高。
+
+**② 顶条减重 + 高频工具**：顶条仍 26px，底色改为 `--io-head-bg = 2.4% 白 + 编辑区色`
+（不再复用整块 `--tab-slot-bg`，去掉「厚灰帽子」）；输入 / 期望右侧加「N 行」角标 +
+粘贴 / 复制 / 清空（`.field__actions` 默认 0.45，悬停 / 聚焦到 1）；ACTUAL 左侧改
+「WA 胶囊 + 中性灰耗时」，右侧 `←`（誊进左列期望）+ 复制。粘贴按光标 / 选区插入，
+清空同步复位截断态。新增 `clipboard` / `arrow-left` 图标与 i18n
+`tests.card.clear/lines/pasteFailed`。
+
+**③ 行号槽 + 行级 WA**：输入 / 期望的 `.buffer` 左侧加 24px gutter（`--io-gutter` 20% 白），
+`scroll` 同步；ACTUAL 改为逐逻辑行渲染（`.code-line` + 24px 行号 + `pre-wrap` 文本），
+由 `diffMarks.got` 求交得到 `is-mismatch`，整行铺 `--diff-line-bg`（13% 红）+
+`inset 2px` `--diff-line-bar`（75% 红）。ACTUAL 正文固定 `--text`，不再整段用
+`--fail-soft` 染字色。空态行号仍显示 1。
+行内仍按 `markSegments` 切成差异段（保留 `data-pair` / `is-lit`）——
+**悬停某一处时两侧同 pair 一起画下划线**的联动不能丢；ACTUAL 的字色设为 `inherit`，
+避免和行级红底重复染红，EXPECTED 的 quiet 段悬停时仍转红。
+
+**「誊进期望」可撤销**（2026-11-30 用户报 Cmd+Z 无效）：▸ `useActualAsExpected` 改为
+先存 `{ value, hidden }` 快照再改值；执行后把焦点落进期望框，期望框 `keydown` 捕获
+Cmd/Ctrl+Z，优先还回快照（切样例 / 用户自己输入时快照作废，交还原生撤销）。
+撤销后若期望侧回到只读差异视图，焦点落在那个 `<pre>` 上，不掉回 body。
+连点两次不会覆盖快照（内容相同直接返回）。
+
+**④ 页签去掉斜体水印**：`tab__stamp` 整块删除；判定改为标题 / 序号左侧 6px 语义圆点
+（`--tab-tone`，无判定时透明占位，跑完不跳宽）；未选中页签的 `data-tone` 淡底删除，
+只保留选中胶囊与悬停微底。工作台左轨的 `case-row__stamp` 保留（含过期「?」）。
+
+**验证**：Puppeteer 真跑一次 WA —— `.compare` 两列 264.5px、实际列 `border-left: 1px`；
+行号槽 `rgba(255,255,255,.2)`；错行 `background: rgba(239,68,68,.13)` +
+`inset 2px rgba(239,68,68,.75)`，正文 `rgb(212,212,212)`；WA 胶囊 `#f48771` + 15% 同色底，
+耗时 `#6d6d72`；`←` / copy 到位；页签红点在、水印不在。截图 `.tmp/io-compare-86.11.png`。
+`lint:css` 0 阻断（18 处存量提示），`lint:text` 62 处存量提示。
+
+### 86.12 评测栏宽度切换时的高度再平衡（2026-11-30）
+
+用户反馈：拖评测区宽度跨过 360px 时，输出区会在「并排 / 堆叠」之间切换，但上下高度占比
+原地不动 —— 堆叠后输出卡要用同一块高度装两行，每行只剩半高。
+
+- `@container (max-width: 22.5rem)` 里追加默认占比：输入 30 / 输出 70（并列时仍是 45/55）。
+- 横缝一旦被用户亲手拖过（`is-split-custom`），容器查询里的 30/70 不再生效，
+  手动比例在两种宽度下都保留；拖拽本身会把 `--io-top` 设成指针处的比例，切换瞬间不跳。
+
+**验证**（330px 强制容器宽）：并列 → `columns: 264.5px 264.5px`、input flex-grow 45 /
+compare 55、input 333px / compare 407px；堆叠 → 单列 308px、input flex-grow 30 /
+compare 70、input 223px / compare 517px（期望 / 实际各 258px）。
+截图 `.tmp/io-narrow-86.12.png`。`lint:css` 仍 18 处存量提示。
+
+### 86.13 横跨工作台复用迷你编辑器样式（2026-11-30）
+
+用户选择：底部横跨仍保持三列，但三格复用纵向岛的迷你编辑器语言。
+实现把共享样式从 `.is-vertical` 提到 `.is-mini`（根节点 `vertical || bento || workbench`）：
+
+- **卡片**：`--bg-editor-pane` 底、4.5% 微缝、6px 圆角（替掉工作台原来的 code-block 底）；
+  顶条 26px、2.4% 白底、底部微缝、11px 低对比标题。
+- **顶条工具**：输入 / 期望的「N 行 + 粘贴 / 复制 / 清空」、ACTUAL 的「WA 胶囊 + 中性耗时」
+  三档统一；工作台旧的 `field__status` 文案位与 `data-tone` 失败描边删除。
+- **数据面**：行号槽、逐行渲染、`is-mismatch` 浅红底 + 2px 指示条、正文固定 `--text`
+  在横跨档一并生效（此前 ACTUAL 的 `.code-line` 只在 `.is-vertical` 有样式，
+  工作台会丢掉换行 —— 这次一并修掉）。
+- 布局不动：工作台仍是 `grid-template-columns: repeat(3, 1fr)`、`.compare` 保持
+  `display: contents`；纵向档的 `compare` 合并卡与容器查询仍是 `.is-vertical` 专属。
+
+**验证**（横跨 3 列，每列 206px）：field `rgb(20,20,21)` / 1px `rgba(255,255,255,.043)` /
+6px；顶条 26px、底 1px；gutter 20% 白；ACTUAL 2 行、1 行 mismatch
+`rgba(239,68,68,.13)` + `2px` 内阴影；正文 `rgb(212,212,212)`；WA 胶囊在位。
+截图 `.tmp/io-workbench-86.13.png`。`lint:css` 18 处存量提示，`lint:text` 62 处，均未新增。
+
+### 86.14 样例页签恢复水印（2026-11-30 晚）
+
+用户回退 86.11 里「圆点代替水印」的选择，恢复原样：
+
+- 模板重新渲染 `.tab__stamp`（`tabStampCode`，2 字母 16px / 3 字母 13px 由 `is-long` 控制）。
+- 删除 `.tab__long::before / .tab__num::before` 的 6px 圆点；恢复 `[data-tone]` 6% 同色底、
+  斜体水印（22% / 未通过 28% / 选中 32%）、stale 的灰章与「?」、tight/num 档的右缩。
+- 工作台左轨 `case-row__stamp` 未动。
+
+**验证**：WA 后页签水印 `WA`、`font-style: italic`、16px、`color(srgb .956 .529 .443 / .32)`；
+圆点伪元素 `content: none`；页签仍带 6% 语义底。窄标签（「样例 1」）下水印仍贴右下角，
+与数字有小幅叠压 —— 这是原设计，若要避让需另加右内边距，等用户发话。
+
+### 86.15 样例页签：未选中去底、悬停显微底（2026-11-30 晚）
+
+- 删除 `.case-tabs .tab[data-tone]` 的 6% 静态同色底，未选中页签回到 `transparent`。
+- 激活态不动：仍是 `--case-chip-bg`（叠加 5% 判定色）的微亮胶囊。
+- 悬停沿用原规则：无判定 `--icon-hover-bg`（约 7% 白），有判定时叠 10% 判定色。
+- 水印、`data-tone` 变量、`.case-row` 左轨均不受影响。
+
+**验证**：三枚页签中，激活 `bg: color(srgb .2267 .2053 .2159)`；未选中两枚
+`rgba(0,0,0,0)`；悬停未选中 `color(srgb 1 1 1 / .0706)`，`×` 同时浮现。
+截图 `.tmp/io-tabs-86.15.png`。`lint:css` 18 处存量提示，无新增。
+
+### 86.16 选中页签胶囊再降一档亮度（2026-11-30 晚）
+
+- `.tab.is-active` 与 `.tab.is-active[data-tone]` 的背景改为对 `--case-chip-bg`
+  （含 5% 判定色）做 **78% + transparent** 混合：颜色不变、只是更暗/更退后一档。
+- 只改样例页签，不动全局 `--case-chip-bg`（文件树、工作台左轨仍用原 token）。
+
+**验证**：激活页签 `bg: color(srgb .2267 .2053 .2159 / .78)`，未选中仍 `rgba(0,0,0,0)`。
+截图 `.tmp/io-tabs-86.16.png`。`lint:css` 18 处存量提示，无新增。
+
+### 86.17 深色分组色压暗 + 折叠芯片保留左邻竖线（2026-11-30 晚）
+
+- **深色分组色板整体压暗一档**（`:root` 八支 `--group-*`）：蓝 `#5f86bd`、红 `#c26a63`、
+  黄 `#c6a546`、绿 `#639f74`、粉 `#bf719b`、紫 `#9e70c6`、青 `#5a9fae`、橙 `#c5855a`。
+  浅色 scheme（`[data-scheme='light']`）仍是原 pastel —— paper / leaf / mist 这些浅色
+  主题会随 `data-scheme` 取到浅色段，不会误吃深色值。芯片底 / SVG 包络线 / 分组卡片
+  色点都走 `--group-c`，一处改、三处一起生效；芯片上的深字 `--tab-group-text` 不动。
+- **折叠芯片左邻的分隔线**：竖线隐没规则里的 `:has(+ .editor-tabs__chip)` 改成
+  `:has(+ .editor-tabs__chip:not(.editor-tabs__chip--collapsed))` —— 芯片折叠后本身是
+  一块实心色块，保留前一张页签的 1px 右缘竖线，避免和相邻页签粘成一片；展开态仍隐没。
+
+**验证**：深色下折叠芯片 `bg: rgb(95,134,189)`（原 `rgb(138,180,248)`）。合成「芯片
+左邻」页签后读 `::after`：折叠 `display: block`、展开 `display: none`。
+截图 `.tmp/io-group-86.17.png`。`lint:css` 18 处、`lint:text` 62 处存量提示，无新增。
+
+### 86.18 展开组左侧也保留竖线（2026-11-30 晚）
+
+用户追加：「展开之后，标签页组左侧也要有竖线」——§86.17 只给折叠态留了左邻竖线。
+直接删掉隐没规则里的 `:has(+ .editor-tabs__chip:not(.editor-tabs__chip--collapsed))` 整条：
+前一张页签的 1px 右缘竖线在**展开 / 折叠**两态都画；组包络线（2px 组色）本身不动。
+
+**验证**：合成「芯片左邻」页签后读 `::after`：折叠 `display: block`、展开 `display: block`。
+`lint:css` 18 处存量提示，无新增。
+
+### 86.19 折叠芯片右侧补竖线（2026-11-30 晚）
+
+用户追加：「折叠之后，标签页组右侧没有竖线」—— 折叠后只剩芯片，右邻页签只画自己的
+右缘线，芯片右边是空的。做法：
+
+- 模板给芯片加 `editor-tabs__chip--tail`（复用 `stripItems` 里已经算好的
+  `stripLast`，隐藏组员不参与「可见末位」判定）。
+- 样式：`.editor-tabs__chip--collapsed:not(.editor-tabs__chip--tail)::after` 在芯片右缘外
+  4px（6px 空隙内）画 1px × 14px、`--tab-divider` 的竖线；芯片是可见末位时不画，
+  避免条带末尾多一条悬空线。伪元素画在盒外，芯片没有 `overflow: hidden`，不会被裁。
+
+**验证**：折叠芯片带 tail 时 `::after content: none`；去掉 tail 后
+`content: ""`、`1px × 14px`、`rgba(255,255,255,.06)`、`right: -4px`。
+`lint:css` 18 处存量提示，无新增。
+
+### 86.20 双击横缝回到默认高度（2026-11-30 晚）
+
+`startSplit` 里的 `pointerdown` 会 `preventDefault()`，浏览器不再补发兼容 `dblclick`，
+所以 `@dblclick` 兜不住。改为在 `startSplit` 里自己判双击：两次「没有拖动过」的
+`pointerdown` 间隔 < 500ms → `resetSplit()`（`splitTop = 45`、`splitTouched = false`）。
+窄栏堆叠时清掉手动标记，会重新落回容器查询的 30/70；并列仍是 45/55。
+`@dblclick` 保留，能触发的环境里再调一次也是幂等。
+
+**验证**：拖动后 `--io-top: 57`、`is-split-custom`；双击后 `--io-top: 45`、标记消失。
+`lint:css` 18 处存量提示，无新增。
+
+### 86.21 评测区四处收口微调（2026-11-30 晚）
+
+1. **空输出提示压暗**：新增 `--io-empty`（深 25% 白 / 浅 25% 黑 / contrast `#7a7a7a`），
+   `.out.is-empty` 与 `.is-hint` 统一用它、`opacity: 1`、12px；mini 的
+   `.field--actual .out { color: var(--text) }` 会压过它，另加
+   `.card__body.is-mini .field--actual .out.is-empty` 提权；工作台 idle 的
+   `--text-faint` 也换成 `--io-empty`。
+2. **← 随布局转向**：`AppIcon` 挂 `.io-arrow`，窄栏容器查询里
+   `.card__body.is-vertical .io-arrow { transform: rotate(90deg) }`（期望在上 → ↑）；
+   工作台三列不转，仍是 ←。
+3. **空态行号收轻**：gutter 空内容时加 `.is-empty`，字号 14.5 → 12px；颜色本就
+   `--io-gutter`（深 20% 白）。
+4. **空态隐藏「1 行」**：输入 / 期望的 `field__count` 改为 `v-if="inputDisplay"` /
+   `v-if="expectedDisplay"`，有内容才显示。
+
+**验证**：空输出 `rgba(255,255,255,.25)` / 12px / opacity 1；箭头宽 `none`、
+窄 `matrix(0,1,-1,0,0,0)`；空输入 gutter 12px、期望 14.5px；空输入无「1 行」、
+期望显示「1 行」。截图 `.tmp/io-details-86.21.png`。`lint:css` 18 处存量提示。
+
+### 86.22 横跨工作台三列：默认三等分 + 可拖拽竖缝（2026-11-30 晚）
+
+用户：「横跨的评测岛，三个输入框默认宽度不同，并且无法拖拽来调整宽度」。实测当前代码
+在 2400 / 1600 / 1280 / 1024 / 900 五档视口下三列本来就是等宽（`gridTemplateColumns`
+三值完全相等，容器 1239 / 759 / 589 / 469 / 411px），但仍按诉求把默认宽度**显式锁死**
+为三等分，并补上拖拽能力：
+
+- 网格从 `repeat(3, minmax(0,1fr))` 改成五轨：
+  `minmax(0, var(--wb-col-a, 1fr)) 8px minmax(0, var(--wb-col-b, 1fr)) 8px minmax(0, var(--wb-col-c, 1fr))`，
+  `column-gap: 0`、`row-gap: 8px`。两枚 8px 缝隙就是原列距，不拖时视觉与此前逐像素一致。
+- 模板新增两枚 `.wb-splitter`（`v-if="workbench"`）：输入 ↔ 期望在 `.io` 内，期望 ↔ 实际
+  在 `.compare` 内（`.compare` 工作台里是 `display: contents`，所以两枚都成为网格项）。
+- 拖拽以 `getBoundingClientRect()` 量三列像素宽，只改相邻两列（`WB_MIN = 96px`，撞到下限
+  把差额推回另一列），再按 `宽 / 总和 × 3` 存成三个 `fr` 写进根节点
+  `--wb-col-a/b/c`。用 fr 而不是 px：面板被横向拖宽 / 窗口缩放时按比例伸缩（实测
+  1600 → 1200 视口，244/164/324 → 175/118/233，比例保持）；默认不写内联变量，
+  没拖过时仍走样式表里的 `1fr` 兜底。
+- 双击复位为三等分。双击判定不能像横向缝那样在 `pointerdown` 就复位 —— 双击后 500ms
+  内马上拖会被误吞（实测第二枚缝第一次拖动无效）。改为「按下只记时间，`pointerup`
+  时既没位移、又是 500ms 内第二下」才 `resetWbSplit()`，位移优先当拖拽。
+- 竖缝抓手：中央 2×28、圆角 4px，默认透明，`:hover` 提亮到 `--text-faint`（与纵向岛
+  横缝同一套语汇），不画通栏线；`cursor: col-resize`、`touch-action: none`。
+
+**验证**（Puppeteer，1600×900，底部横跨 + 分项标签 + 一条样例）：
+默认 `244.266px 8px 244.266px 8px 244.266px`（三列 244.3 / 244.3 / 244.3）；
+拖第一枚 +100px → `344.156 / 144.375 / 244.266`；两发 click（间隔 90ms）→ 恢复三等分；
+拖第二枚 −80px → `244.3 / 164.1 / 324.4`；缩到 1200 视口 → `175.1 / 117.7 / 232.5`。
+两张缝宽恒为 8px，`cursor: col-resize`。截图 `.tmp/io-wb-split-86.22.png`。
+`lint:css` 18 处、`lint:text` 62 处存量提示，无新增（抓手圆角从 2px 改 4px 以贴合
+仓库 10/6/4 圆角档，避免新增提示）。

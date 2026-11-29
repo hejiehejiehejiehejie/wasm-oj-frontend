@@ -237,6 +237,10 @@ export default {
         /** 输入 / 期望框右键菜单（2026-11-19 加）：没选中任何内容时两个动作都作用于全部内容 */
         copy: '复制',
         paste: '粘贴',
+        /** 顶条工具（2026-11-30 升级版方案三） */
+        clear: '清空',
+        lines: '{n} 行',
+        pasteFailed: '无法读取剪贴板',
 
         copyFull: '复制完整内容（也可全选后 Ctrl+C）',
         copyFullShort: '复制全部',
@@ -547,6 +551,10 @@ export default {
         /** Same as zh-CN: right-click menu on the input / expected boxes */
         copy: 'Copy',
         paste: 'Paste',
+        /** Header tools (2026-11-30 upgrade of scheme 3) */
+        clear: 'Clear',
+        lines: '{n} lines',
+        pasteFailed: 'Cannot read clipboard',
 
         copyFull: 'Copy full content (or Select All + Ctrl+C)',
         copyFullShort: 'Copy all',

@@ -1243,7 +1243,9 @@ onBeforeUnmount(() => {
    也染过一档判定色（color-mix 兑 --ok / --fail / --err），但那圈线正是这次被点名去掉的东西；
    别再补回来，也别改成 `outline` / `box-shadow` 的环，那是同一根线换了个画法。 */
 .tab.is-active {
-  background: var(--case-chip-bg);
+  /* 2026-11-30：选中胶囊再降一档亮度 —— 与未选中的透明底拉开层次，但不至于又变成一块亮砖。
+     只作用在样例页签上，不动全局 --case-chip-bg（文件树 / 左轨也吃那个 token）。 */
+  background: color-mix(in srgb, var(--case-chip-bg) 78%, transparent);
   color: var(--text);
 }
 
@@ -1588,48 +1590,8 @@ onBeforeUnmount(() => {
   --tab-tone: var(--text-dim);
 }
 
-/* 有结论的页签顺带铺一层极淡同色底，让水印不是干巴巴浮在灰底上 */
-.case-tabs .tab[data-tone] {
-  background: color-mix(in srgb, var(--tab-tone) 6%, transparent);
-}
-
-/* 选中态：语义色只是最薄的一层偏色，重音交给前景文字与右端水印（2026-11-20 再调淡） */
-.case-tabs .tab.is-active[data-tone] {
-  background: color-mix(in srgb, var(--tab-tone) 5%, var(--case-chip-bg));
-}
-
-/* 横跨岛左侧的 case-row 复用同一套 --tab-tone 语义（2026-11-20 用户要求） */
-.case-row[data-tone='info'] {
-  --tab-tone: var(--info);
-}
-
-.case-row[data-tone='ok'] {
-  --tab-tone: var(--ok);
-}
-
-.case-row[data-tone='err'] {
-  --tab-tone: var(--fail);
-}
-
-.case-row[data-tone='warn'] {
-  --tab-tone: var(--warn);
-}
-
-.case-row[data-tone='re'] {
-  --tab-tone: var(--err);
-}
-
-/* 横向工作台左轨同理：过期判定码留在状态槽里，只是褪成灰色（2026-11-21） */
-.case-row[data-tone='stale'] {
-  --tab-tone: var(--text-dim);
-}
-
-/* 前景文字压在水印之上 */
-.case-tabs .tab__long,
-.case-tabs .tab__num {
-  position: relative;
-  z-index: 1;
-}
+/* 未选中的样例页签回到透明底（2026-11-30 用户要求）：语义色只留在水印与悬停里，
+   选中态仍用 --case-chip-bg 的微亮胶囊，整条样例栏因此清透很多。 */
 
 /* 叠印水印：字号接近页签高度，往右下错位并裁掉底部几像素 —— 读作底纹，而不是第二行正文。
    2 字母用 16px，3 字母（TLE / MLE / RUN）收到 13px 并再贴右，避免撞上左侧标题。 */
@@ -1679,6 +1641,48 @@ onBeforeUnmount(() => {
 .case-tabs .tab[data-tone='re'] .tab__stamp,
 .case-tabs .tab[data-tone='info'] .tab__stamp {
   color: color-mix(in srgb, var(--tab-tone) 28%, transparent);
+}
+
+/* 选中态：语义色只是最薄的一层偏色，重音交给前景文字与右端水印（2026-11-20 再调淡） */
+.case-tabs .tab.is-active[data-tone] {
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--tab-tone) 5%, var(--case-chip-bg)) 78%,
+    transparent
+  );
+}
+
+/* 横跨岛左侧的 case-row 复用同一套 --tab-tone 语义（2026-11-20 用户要求） */
+.case-row[data-tone='info'] {
+  --tab-tone: var(--info);
+}
+
+.case-row[data-tone='ok'] {
+  --tab-tone: var(--ok);
+}
+
+.case-row[data-tone='err'] {
+  --tab-tone: var(--fail);
+}
+
+.case-row[data-tone='warn'] {
+  --tab-tone: var(--warn);
+}
+
+.case-row[data-tone='re'] {
+  --tab-tone: var(--err);
+}
+
+/* 横向工作台左轨同理：过期判定码留在状态槽里，只是褪成灰色（2026-11-21） */
+.case-row[data-tone='stale'] {
+  --tab-tone: var(--text-dim);
+}
+
+/* 前景文字压在水印之上 */
+.case-tabs .tab__long,
+.case-tabs .tab__num {
+  position: relative;
+  z-index: 1;
 }
 
 /* 过期水印（2026-11-21）：灰章保留上一轮判定码，后缀一个「?」读作「结果待重测」。
