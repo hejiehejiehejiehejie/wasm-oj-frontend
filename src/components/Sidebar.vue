@@ -595,7 +595,10 @@ defineExpose({
    padding 同时改成左右对称（原样是 `4px 8px 4px 4px`，左 4 右 8）——
    内边距偏 2px，`justify-content: center` 居中的是**内容盒**，居出来也是偏的。
    margin-left: 0 是必须的：交叉轴上的 auto 外边距优先于 stretch，
-   留着那一条它会缩成内容宽并被推到右边，发丝线就只剩按钮那一小段。 */
+   留着那一条它会缩成内容宽并被推到右边，发丝线就只剩按钮那一小段。
+   2026-12-01 起这一条在窄屏**整条收起**（两个面板都不再需要它）：资源管理器的新建
+   改挂到文件树右下角的悬浮胶囊（FileExplorer 的 .explorer__fab），评测页的 verdict /
+   耗时已下沉到底栏，留一条空行只会白吃高度 —— 见下方那条 display: none。 */
 :where(html.is-narrow) .sidebar__context {
   order: 0;
   flex: 0 0 auto;
@@ -627,6 +630,14 @@ defineExpose({
 
 :where(html.is-narrow) .sidebar__head.is-scrolled .sidebar__context {
   border-bottom-color: var(--border-soft);
+}
+
+/* 窄屏文件视图：顶部那条动作行**整条收起**（2026-12-01）—— 资源管理器的新建两颗
+   已改挂到文件树右下角的悬浮双联胶囊（FileExplorer 的 .explorer__fab），这一条再留着
+   只会白吃 35px，树也从抽屉顶部利落起始。评测页那条在上面已经摘掉，这里按「非评测」限定。
+   用 display: none 而不是摘节点：Teleport 目标还在，切回宽屏时不必等一帧重挂。 */
+:where(html.is-narrow) .sidebar:not(.is-tests-active) .sidebar__context {
+  display: none;
 }
 
 :where(html.is-narrow) .sidebar__body {

@@ -1730,6 +1730,31 @@ defineExpose({
       </p>
     </div>
 
+    <!-- 窄屏抽屉的悬浮双联胶囊（2026-12-01）：顶部那条动作行在窄屏收起后，
+         新建文件 / 文件夹停靠在文件树右下角，不随列表滚动（见样式表 .explorer__fab）。
+         宽屏仍用上面 Teleport 进页头的那两颗 —— 这一份只在 html.is-narrow 下显示，
+         类名与回调都和页头那份同源，不另起一套逻辑。 -->
+    <span class="explorer__fab">
+      <button
+        type="button"
+        class="explorer__fab-btn"
+        :title="t('explorer.menu.newFile')"
+        :aria-label="t('explorer.menu.newFile')"
+        @click="startCreate('file', headerCreateTarget())"
+      >
+        <AppIcon name="file-plus" :size="16" class="explorer__btn__icon--file" />
+      </button>
+      <button
+        type="button"
+        class="explorer__fab-btn"
+        :title="t('explorer.menu.newFolder')"
+        :aria-label="t('explorer.menu.newFolder')"
+        @click="startCreate('directory', headerCreateTarget())"
+      >
+        <AppIcon name="folder-plus" :size="16" class="explorer__btn__icon--folder" />
+      </button>
+    </span>
+
     <ContextMenu
       v-if="menu"
       :x="menu.x"
@@ -1962,6 +1987,9 @@ defineExpose({
 
 <style scoped>
 .explorer {
+  /* 窄屏的悬浮双联胶囊（.explorer__fab）以这里为包含块 —— 必须是**非滚动外层**：
+     树的滚动条在 .explorer__tree 上，胶囊挂在这一层才不会随着列表滚走。 */
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -2169,6 +2197,12 @@ defineExpose({
   gap: 2px;
 }
 
+/* 窄屏抽屉：顶部那条动作行整条收起（2026-12-01），新建两颗改由文件树右下角的
+   悬浮双联胶囊承担（见 .explorer__fab）。宽屏保持原样 —— 判据只有 html.is-narrow。 */
+:where(html.is-narrow) .explorer__actions {
+  display: none;
+}
+
 /* 26px 是共享页头里图标按钮的统一尺寸（左侧胶囊 / 齿轮同为 26×26），
    也正好卡在页头内容区上限：.sidebar__head 是 min-height 35px + 上下各 4px 内边距 = 27px，
    再高就会把页头顶到 36px、与编辑区页签栏那 35px 错开 */
@@ -2253,6 +2287,109 @@ defineExpose({
 .explorer__tree::-webkit-scrollbar {
   width: 0;
   height: 0;
+}
+
+/* ---------------------------------------------------------------- 悬浮双联胶囊（仅窄屏）
+
+   2026-12-01 用户方案：窄屏抽屉里，页头那条居中的「新建文件 / 新建文件夹」收掉，
+   两颗按钮改为停靠在文件树**右下角**的迷你胶囊 —— 释放顶部空间，也落进单手拇指区。
+
+   - 锚点在 .explorer（非滚动外层），所以列表怎么滚它都不动（见 .explorer 的说明）；
+   - 高 36 + 左右各 38 的热区，贴住抽屉底部导航条上方 12px；
+   - z-index 5：高过树行与缩进参考线，但远低于右键菜单（124/125）与确认弹窗（130+）；
+   - 只在 html.is-narrow 下出现（宽屏继续走页头那两颗，见上面的 .explorer__actions）；
+   - 树底部同时留出 58px 安全区（见下面那条），滚到最底 / 根目录内联新建行
+     都不会被胶囊压住。
+
+   【材质】2026-12-01 用户要求**复用悬浮评测岛的样式**（EditorPaneGrid 的 .tests-float）：
+   同一套 --menu-* 玻璃面 + 多层落影 + 微毛玻璃，圆角也跟那份（6px × --menu-scale），
+   材质直接复用 --menu-* 令牌，不再自建一套。两处浮在内容上的小岛从此是同一种材质。 */
+.explorer__fab {
+  display: none;
+}
+
+:where(html.is-narrow) .explorer__fab {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  overflow: hidden;
+  border-radius: calc(6px * var(--menu-scale));
+  background: color-mix(in srgb, var(--menu-bg) 78%, transparent);
+  box-shadow: var(--menu-shadow);
+  backdrop-filter: var(--menu-backdrop);
+}
+
+/* 高对比主题保持实面（与 .tests-float 同一条）：那边 --menu-bg 本就是实色、
+   --menu-backdrop 为 none，再掺透明只会把纯黑底冲淡。 */
+:root[data-theme='contrast'] .explorer__fab {
+  background: var(--menu-bg);
+}
+
+/* 单侧热区：38×36，图标 16px（与树行图标同一档）；两侧各自带外圆角，
+   配合容器的 overflow: hidden，焦点环用 inset 才不会被裁掉。
+   图标色走 --menu-text（玻璃面上的主文字档），悬停底走 --icon-hover-bg
+   （评测岛里那些图标钮同款的中性提亮层）。 */
+.explorer__fab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 0;
+  color: var(--menu-text);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade);
+}
+
+.explorer__fab-btn:first-child {
+  border-radius: calc(6px * var(--menu-scale)) 0 0 calc(6px * var(--menu-scale));
+}
+
+.explorer__fab-btn:last-child {
+  border-radius: 0 calc(6px * var(--menu-scale)) calc(6px * var(--menu-scale)) 0;
+}
+
+/* 中缝：1×18 的极淡竖线，只做「这是两颗」的分隔，不抢视线（取菜单分隔色再压淡） */
+.explorer__fab-btn + .explorer__fab-btn::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 18px;
+  background: var(--menu-separator);
+  opacity: 0.5;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+:where(html.is-hoverable) .explorer__fab-btn:hover {
+  background: var(--icon-hover-bg);
+}
+
+/* 按下：在悬停层上再叠一点 --menu-text，比 hover 深一档（--icon-hover-bg 自己不够深） */
+.explorer__fab-btn:active {
+  background: color-mix(in srgb, var(--icon-hover-bg), var(--menu-text) 10%);
+}
+
+/* 外层 overflow: hidden 会裁掉原生 outline，焦点指示改画在内侧 */
+.explorer__fab-btn:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+/* 窄屏给树留出胶囊的安全区：滚到最底、或在根目录底部起内联新建行时，
+   最后一行仍完整露在胶囊上方（58 = 胶囊 36 + 底部 12 + 间隙 10）。 */
+:where(html.is-narrow) .explorer__tree {
+  padding-bottom: 58px;
 }
 
 /* 焦点收进树容器（= 焦点落在「根」上，见 onTreePointerDown）时**不画焦点圈**。
