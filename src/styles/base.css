@@ -13,6 +13,13 @@
      按它取色，否则深色页面上会被画成白的 —— iPad 装到桌面后底部那条白边就出在这 */
   color-scheme: dark;
 
+  /* 全局动效曲线（2026-12-01 收束）：全站唯一的两条语义曲线，组件里别再写裸贝塞尔。
+     - --ease-motion：空间位移、尺寸伸缩、拖拽让位、停靠过渡；
+     - --ease-fade：透明度显隐、底色 / 阴影 / 文字状态淡变。
+     唯一例外是长按进度条：它用 linear，才能与 LONG_PRESS_MS 的线性进度严格对齐。 */
+  --ease-motion: cubic-bezier(0.2, 0, 0, 1);
+  --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
+
   /* 底色层次（2026-11-18 05:54 **深色便当盒 / Dark Bento** → 06:30 四阶重校准 →
      07:03 三阶等高岛模型 → **07:45 去蓝降饱和（本轮）**）：
      **缝 8 / 岛 14·16（等高）/ 条 32**。大地沉到近黑（#080808），所有岛站在同一海拔：
@@ -1928,7 +1935,7 @@ textarea {
   /* 藏起来时不能挡住底下的行 —— 否则点「滑块原来待着的那条」会点不动 */
   pointer-events: none;
   cursor: default;
-  transition: opacity 0.2s ease, background-color 0.15s ease;
+  transition: opacity 0.2s var(--ease-fade), background-color 0.15s var(--ease-fade);
 }
 
 .oscroll-thumb.is-visible {
@@ -2101,7 +2108,7 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 ::view-transition-old,
 ::view-transition-new {
   animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-timing-function: var(--ease-motion);
   mix-blend-mode: normal;
 }
 
@@ -2110,7 +2117,7 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 ::view-transition-group(settings-menu),
 ::view-transition-group(components-menu) {
   animation-duration: 260ms;
-  animation-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  animation-timing-function: var(--ease-motion);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -2161,7 +2168,10 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
   color: var(--text);
   font: 500 12.5px/1 var(--font-sans, system-ui);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    background-color 0.15s var(--ease-fade),
+    border-color 0.15s var(--ease-fade),
+    box-shadow 0.15s var(--ease-fade);
 }
 
 :where(html.is-hoverable) .app-dialog__btn:hover:not(:disabled) {
@@ -2265,8 +2275,8 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 .ide-splitter__track {
   background: var(--sp-track-hover);
   transition:
-    opacity 0.14s ease 0ms,
-    background-color 0.14s ease 0ms;
+    opacity 0.14s var(--ease-fade) 0ms,
+    background-color 0.14s var(--ease-fade) 0ms;
 }
 
 .ide-splitter--x .ide-splitter__track {
@@ -2283,10 +2293,10 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 .ide-splitter__grip {
   background: var(--sp-neutral);
   transition:
-    opacity 0.14s ease 0ms,
-    width 0.18s cubic-bezier(0.2, 0, 0, 1) 0ms,
-    height 0.18s cubic-bezier(0.2, 0, 0, 1) 0ms,
-    background-color 0.14s ease 0ms;
+    opacity 0.14s var(--ease-fade) 0ms,
+    width 0.18s var(--ease-motion) 0ms,
+    height 0.18s var(--ease-motion) 0ms,
+    background-color 0.14s var(--ease-fade) 0ms;
 }
 
 .ide-splitter--x .ide-splitter__grip {

@@ -122,7 +122,10 @@ function isTestsLeaf(paneId) {
    所以网格内只吸附左 / 右 / 底三条边（网格本身已在标签栏下方，顶部内缩取 8px）。
    拖动与点击用 5px 阈值隔离：没越过阈值时按钮照常收到 click，越过才接管成拖拽。 */
 const floatEl = ref(null)
-const floatStyle = ref({ left: '0px', top: '0px' })
+/** 浮岛定位走 transform（GPU 合成层）：left/top 恒为 0，位置只由 translate3d 表达。
+    所有几何读取（拖拽起点、边界钳制、停靠检测）一律用 getBoundingClientRect()，
+    它天然包含 transform，不依赖 offsetLeft / offsetTop。 */
+const floatStyle = ref({ transform: 'translate3d(0px, 0px, 0)' })
 const floatDragging = ref(false)
 const floatReady = ref(false)
 /** 拖到侧栏上方：松手就收回侧栏（与页头的「拖回侧栏」同一个出口） */
@@ -161,8 +164,9 @@ function placeFloat() {
         : stage.width - island.width - FLOAT_INSET.right
   }
   floatStyle.value = {
-    left: `${Math.round(Math.max(0, left))}px`,
-    top: `${Math.round(Math.max(0, top))}px`,
+    transform: `translate3d(${Math.round(Math.max(0, left))}px, ${Math.round(
+      Math.max(0, top),
+    )}px, 0)`,
   }
   if (!floatReady.value) {
     // 首次落位先不带动画，避免从 (0,0) 滑进来；下一帧再开过渡
@@ -219,7 +223,9 @@ function onFloatPointerMove(event) {
   const maxTop = Math.max(FLOAT_INSET.top, stage.height - floatDrag.height - FLOAT_INSET.bottom)
   const left = clampFloat(floatDrag.left + dx, FLOAT_INSET.left, maxLeft)
   const top = clampFloat(floatDrag.top + dy, FLOAT_INSET.top, maxTop)
-  floatStyle.value = { left: `${Math.round(left)}px`, top: `${Math.round(top)}px` }
+  floatStyle.value = {
+    transform: `translate3d(${Math.round(left)}px, ${Math.round(top)}px, 0)`,
+  }
   // 浮岛自身被夹在网格内，但指针可以越过网格压到侧栏上：此时亮侧栏、淡出浮岛，
   // 提示「松手就收回侧栏」—— 与页头拖回侧栏共用同一个 body 高亮类。
   const overSidebar = isSidebarDropPoint(event.clientX, event.clientY)
@@ -1098,6 +1104,11 @@ defineExpose({
    不画描边 —— 轮廓交给首层虚化发丝影，12 套主题随 --menu-* 自动换。 */
 .tests-float {
   position: absolute;
+  /* 位置全部由 transform 表达（2026-12-01）：left/top 固定 0，位移走 translate3d，
+     避免逐帧改 left/top 触发布局回流。尺寸仍由内容决定，getBoundingClientRect() 照常可用。 */
+  left: 0;
+  top: 0;
+  will-change: transform;
   z-index: 20;
   display: flex;
   box-sizing: border-box;
@@ -1162,7 +1173,7 @@ defineExpose({
   background: var(--text-dim);
   opacity: 0.15;
   transform: translateX(-50%);
-  transition: opacity 0.16s ease;
+  transition: opacity 0.16s var(--ease-fade);
   pointer-events: none;
 }
 
@@ -1198,12 +1209,13 @@ defineExpose({
   opacity: 0.4;
 }
 
-/* 首次落位完成后再开过渡，避免从 (0,0) 滑进来；拖动中由 .is-dragging 关掉 */
+/* 首次落位完成后再开过渡，避免从 (0,0) 滑进来；拖动中由 .is-dragging 关掉。
+   位移走 transform（合成层，不触发布局）；停靠提示的 opacity 与投影各走淡变曲线。 */
 .tests-float.is-ready {
   transition:
-    left 0.22s cubic-bezier(0.2, 0.9, 0.2, 1),
-    top 0.22s cubic-bezier(0.2, 0.9, 0.2, 1),
-    box-shadow 0.16s ease;
+    transform 200ms var(--ease-motion),
+    box-shadow 160ms var(--ease-fade),
+    opacity 140ms var(--ease-fade);
 }
 
 /* 拖到侧栏上方：浮岛淡出，侧栏由 body.is-tests-drop-sidebar 亮起，松手即收回侧栏 */
@@ -1278,9 +1290,11 @@ defineExpose({
      dx / dy / dh / dw 只写整数倍（-1 / 2），真正撑出去多少由这支变量决定 ——
      这样缝宽换档时高亮的可见底色依旧正好压在窗格可视面上，不会差半个边框。 */
   --drop-bleed: calc(var(--pane-gap) / 2);
+  /* 隔离高亮层自身的重排 / 绘制，避免它换位时波及整棵树 */
+  contain: layout style paint;
   background: var(--bg-drop-root);
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transition: opacity 120ms var(--ease-fade);
   /* 岛形（2026-11-18 06:15 用户：「除了页签栏的高亮都要圆角」）：与窗格同一套
      「半个子缝的透明边框 + padding-box 背景」，单窗格 / 分屏**都**吃 —— 原先这套只挂在
      .is-split 上，单窗格时拖出来的落点高亮是方角，与分屏后的圆角高亮两套语言（用户报
@@ -1295,6 +1309,8 @@ defineExpose({
 
 .editor-grid__drop.is-on {
   opacity: 1;
+  /* 只在亮起（拖放进行中）时提示合成层；落点消失即撤掉，不常驻占内存 */
+  will-change: left, top, width, height, opacity;
 }
 
 /* 落在页签栏那条横带上：**上圆下方**（2026-11-18 06:15 用户口径：页签栏高亮不要整体
@@ -1314,12 +1330,14 @@ defineExpose({
    零尺寸长出来。130ms ease-out —— 跟手，但不至于指针划得很快时拖一条尾巴。
    指针在同一区里逐帧移动时这四个值没变，不会反复重启过渡。 */
 .editor-grid__drop.is-placed {
+  /* 继续过渡 left/top/width/height（不用 scale，否则过渡中圆角与边框会被拉扁），
+     既保持岛形又不让位移动画带出鬼影。 */
   transition:
-    opacity 0.12s ease,
-    left 0.13s cubic-bezier(0.2, 0.8, 0.3, 1),
-    top 0.13s cubic-bezier(0.2, 0.8, 0.3, 1),
-    width 0.13s cubic-bezier(0.2, 0.8, 0.3, 1),
-    height 0.13s cubic-bezier(0.2, 0.8, 0.3, 1);
+    opacity 120ms var(--ease-fade),
+    left 140ms var(--ease-motion),
+    top 140ms var(--ease-motion),
+    width 140ms var(--ease-motion),
+    height 140ms var(--ease-motion);
 }
 
 /* 评测岛拖动落点（2026-11-19）：与页签拖放的高亮是两套东西 —— 这里铺一整条带

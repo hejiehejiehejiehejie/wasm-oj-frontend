@@ -346,29 +346,102 @@ function onMouseDown(event, id) {
 }
 
 /* ------------------------------------------------------------ 页签进场 / 退场
-   容器是 TransitionGroup（见模板）：进场只需 CSS 淡入。退场则**不占位**——下面这个
-   钩子在退场前把页签盒子（left/top/width/height）钉成当前实测值，再由
-   .tab-leave-active 把它转成 position:absolute，于是它当帧脱离文档流：后面的页签
-   立刻走到最终位置（位移交给 .tab-move 补间），退场元素留在原地纯淡出。
-   宽高必须显式写：absolute 之后它不再被 flex 拉伸，不写会塌成收缩宽度。
-   offsetLeft / offsetTop 相对的是 .editor-tabs__strip（它已设为 position: relative）。
-   预览页签被顶替是例外，走瞬时切换，见下面的 instantSwap。 */
-function onTabBeforeLeave(el) {
-  // 顶替是瞬时换人：退场节点由 .tab-instant-leave-active 直接 display: none，
-  // 不必（也不该）再量一次几何 —— 那是一次同步回流，量出来的结果没人用。
-  if (instantSwap.value) return
-  el.style.left = `${el.offsetLeft}px`
-  el.style.top = `${el.offsetTop}px`
-  el.style.width = `${el.offsetWidth}px`
-  el.style.height = `${el.offsetHeight}px`
+   2026-12-01 重构：三组页签动画（关/开、预览顶替、分组折叠）统一走文档流内的 WAAPI。
+   · 关 / 开：页签**不再脱离文档流**，盒宽在 180ms 内从实测值坍缩到 0 / 从 0 撑开到
+     自然值。右侧页签、条带亮槽与 rest 拖尾由 flex 逐帧重排自然跟随 —— 没有 FLIP 的
+     第 0 帧位移，也没有绝对定位残影。
+   · 预览顶替：旧签当帧退场，新签宽度从被顶替那一格的实测宽过渡到自然宽。
+   · 分组折叠 / 展开：见 toggleGroup。
+   减弱动效：WAAPI 不受 base.css 的 transition-duration 约束，必须在这里自己判断。 */
+
+const TAB_ANIM_MS = 180
+/** 与 base.css 的 --ease-motion 同值：JS 动画拿不到 CSS 变量，改一处要同步另一处 */
+const TAB_ANIM_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+
+/** 系统开启「减弱动效」时，三组 JS 动画一律瞬时完成 */
+function prefersReducedMotion() {
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+}
+
+/** 正在跑的页签宽度动画数：包络线跟随循环的续命条件（取代原来探测 .tab-move） */
+let tabAnimCount = 0
+
+/**
+ * 给一条 WAAPI 动画接上收尾：onfinish / oncancel 都只跑一次，清理临时状态后再 done()。
+ * 快速连点关闭时上一段动画会被 cancel —— 不接 oncancel 就会留下永不卸载的僵尸 DOM。
+ */
+function settleTabAnim(anim, done, cleanup) {
+  let settled = false
+  const settle = () => {
+    if (settled) return
+    settled = true
+    anim.onfinish = null
+    anim.oncancel = null
+    tabAnimCount = Math.max(0, tabAnimCount - 1)
+    cleanup?.()
+    done()
+  }
+  anim.onfinish = settle
+  anim.oncancel = settle
+}
+
+/* 页签关闭：留在文档流内，宽度坍缩到 0。
+   不能给 .editor-tabs__item 本身加 overflow: hidden（会裁掉激活签向外伸出的 8px
+   反圆角脚）—— 内容由 .editor-tabs__content 包裹并裁切，反圆角脚由 .is-leaving
+   提前淡出（见样式表）。 */
+function onTabLeave(el, done) {
+  if (
+    instantSwap.value ||
+    animatingGroups.size > 0 ||
+    paneResizing.value ||
+    draggingId.value ||
+    prefersReducedMotion()
+  ) {
+    done()
+    return
+  }
+  const rect = el.getBoundingClientRect()
+  // 折叠组里的隐藏成员（display: none）量出来是 0：没有可看的动画，当帧退场
+  if (!rect.width) {
+    done()
+    return
+  }
+  const cs = getComputedStyle(el)
+  el.classList.add('is-leaving')
+  const anim = el.animate(
+    [
+      {
+        width: `${rect.width}px`,
+        minWidth: '0px',
+        maxWidth: `${rect.width}px`,
+        paddingLeft: cs.paddingLeft,
+        paddingRight: cs.paddingRight,
+        flexGrow: 0,
+        flexShrink: 0,
+      },
+      {
+        width: '0px',
+        minWidth: '0px',
+        maxWidth: '0px',
+        paddingLeft: '0px',
+        paddingRight: '0px',
+        flexGrow: 0,
+        flexShrink: 0,
+      },
+    ],
+    { duration: TAB_ANIM_MS, easing: TAB_ANIM_EASE, fill: 'forwards' },
+  )
+  tabAnimCount += 1
+  startGlineFollow(TAB_ANIM_MS)
+  settleTabAnim(anim, done, () => el.classList.remove('is-leaving'))
 }
 
 /* 预览页签被顶替：**进出场不做交叉淡化，但宽度做平滑过渡**。
    交叉淡化会让两个不同长度的文件名叠在同一槽位、条带底色透出来（亮度塌陷），看着就是闪，
    所以进出场是瞬时的；可页签宽度是按文件名自适应的，若让新页签直接以自然宽度出场，它自己
    当帧跳变、右边页签却平滑移动，两者不一致反而更别扭。于是让新页签先按被顶替那一格的宽度
-   「起跑」，下一帧再过渡到自己的自然宽度 —— 整条 bar 的 flex 布局逐帧重排，右侧页签跟着
-   同一次动作滑过去，全条栏是一个连贯的收放。见下面的 onTabEnter。
+   「起跑」，再在 TAB_ANIM_MS 内用 WAAPI 过渡到自己的自然宽度 —— 整条 bar 的 flex 布局逐帧
+   重排，右侧页签跟着同一次动作滑过去，全条栏是一个连贯的收放。见下面的 onTabEnter。
    store 的 openFile 把「删旧 + 在原位插新」压在同一个 tick 里完成，所以这里能靠数组 diff
    认出来：长度不变、只有一处 id 不同。固定标签的打开/关闭、中键关闭等仍走 name="tab"。 */
 const rootEl = ref(null)
@@ -930,7 +1003,6 @@ function onMenuSelect(id) {
    宽度 0（展开）—— 清内联时动画的 fill: both 还托着终态，所以那时不会跳。 */
 const animatingGroups = reactive(new Set())
 const groupAnims = new Map()
-const GROUP_ANIM_MS = 180
 
 function memberElsOf(gid) {
   return rootEl.value
@@ -942,10 +1014,11 @@ function resetGroupAnimInline(el) {
   el.style.width = ''
   el.style.paddingLeft = ''
   el.style.paddingRight = ''
-  el.style.overflow = ''
   el.style.opacity = ''
   el.style.display = ''
   el.style.pointerEvents = ''
+  // 宽度动画期间的内容裁切与（折叠时）反圆角脚避让，见样式表
+  el.classList.remove('is-collapsing', 'is-expanding')
 }
 
 /** 打断进行中的折叠 / 展开（连点芯片时）：取消动画、清内联、解锁重渲染 */
@@ -1032,8 +1105,7 @@ function revealExpandedGroup(gid) {
     Math.min(right + GROUP_REVEAL_GUTTER - strip.clientWidth, chip.offsetLeft, max),
   )
   if (target - strip.scrollLeft < GROUP_REVEAL_MIN_STEP) return
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  strip.scrollTo({ left: target, behavior: reduce ? 'auto' : 'smooth' })
+  strip.scrollTo({ left: target, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
 }
 
 /**
@@ -1141,8 +1213,9 @@ function toggleGroup(group, { fromGesture = false } = {}) {
       el.style.opacity = '0'
     }
   }
+  // 内容的裁切交给 .editor-tabs__content（不再给盒子上 overflow: hidden —— 那会把
+  // 激活签画在盒子外面的 8px 反圆角脚一起裁掉）
   for (const el of els) {
-    el.style.overflow = 'hidden'
     el.style.pointerEvents = 'none'
   }
 
@@ -1155,22 +1228,44 @@ function toggleGroup(group, { fromGesture = false } = {}) {
   nextTick(() => {
     const rec = { els, animations: [] }
     groupAnims.set(gid, rec)
+    // 减弱动效：跳过 WAAPI，直接走收尾（先清内联，再让重渲染落 display: none）
+    if (prefersReducedMotion()) {
+      finishGroupAnim(gid, rec, { reveal: !collapsing })
+      return
+    }
     for (const el of els) {
       const natural = widths.get(el) ?? 0
       if (!natural) continue
-      // 首尾两帧的 padding 与 .editor-tabs__item 的 `0 6px 0 9px` 对齐 ——
+      // 宽度动画期间由内容包裹层裁切；折叠末段宽度会小于两只脚相加的 16px，
+      // 提前 60ms 把反圆角脚淡出，免得左右页签的脚互相顶穿（见样式表）。
+      el.classList.add(collapsing ? 'is-collapsing' : 'is-expanding')
+      // 首尾两帧的 padding 与 .editor-tabs__item 的 `0 6px 5px 9px` 对齐 ——
       // 宽度收到 0 时内边距也得跟着收，否则盒子的下限还留在 15px。
+      // min/max/flex 一并钉死：页签自身的 min-width 会让折叠末尾卡住再突跳。
       const open = {
         width: `${natural}px`,
+        minWidth: '0px',
+        maxWidth: `${natural}px`,
         paddingLeft: '9px',
         paddingRight: '6px',
+        flexGrow: 0,
+        flexShrink: 0,
         opacity: '1',
       }
-      const shut = { width: '0px', paddingLeft: '0px', paddingRight: '0px', opacity: '0' }
+      const shut = {
+        width: '0px',
+        minWidth: '0px',
+        maxWidth: '0px',
+        paddingLeft: '0px',
+        paddingRight: '0px',
+        flexGrow: 0,
+        flexShrink: 0,
+        opacity: '0',
+      }
       rec.animations.push(
         el.animate(collapsing ? [open, shut] : [shut, open], {
-          duration: GROUP_ANIM_MS,
-          easing: 'cubic-bezier(0.22, 0.61, 0.36, 1)',
+          duration: TAB_ANIM_MS,
+          easing: TAB_ANIM_EASE,
           fill: 'both',
         }),
       )
@@ -1207,11 +1302,10 @@ const TAB_RAISE = 2.5
  * 全部删除）。而 `d` / `width` / `--group-c` 这三样每帧都可能变的东西**直写 SVG DOM**。
  *
  * 为什么非绕开响应式不可：`groupLines` 一旦是被模板依赖的 ref，逐帧写它就是逐帧重渲染
- * 整个 EditorTabs，而里面那层 `<TransitionGroup>` 的 onUpdated 会强行中断正在跑的
- * `.tab-move` 补间、重新量位置后再开一段 180ms —— 每帧重置一次计时，动画永远收敛不了
- * （2026-10-20 实测 1.2s 内 761 次 childList 变更、FLIP 卡在 currentTime 0 永不出第一帧）。
- * 直写 DOM 之后，逐帧跟随不必再躲着 FLIP 跑：`.tab-move` 只动 transform、
- * `.tab-leave-active` 只动 opacity，都不让布局树失效，量 rect 时不会触发回流。
+ * 整个 EditorTabs —— 每帧重置一次渲染与计时，动画永远收敛不了（2026-10-20 实测 1.2s 内
+ * 761 次 childList 变更、补间卡在 currentTime 0 永不出第一帧）。
+ * 2026-12-01 起页签宽度动画统一走 WAAPI（不进响应式、不写内联），逐帧跟随只需读几何 +
+ * 直写 SVG DOM，量 rect 与写路径都不再惊动 Vue 的渲染。
  */
 const glineSvgEl = ref(null)
 
@@ -1429,21 +1523,14 @@ function scheduleGroupLineMeasure() {
     glineScheduled = false
     const strip = rootEl.value?.querySelector('.editor-tabs__strip')
     if (!strip) return
-    // **FLIP 挪位进行中：改成逐帧跟**（2026-11-11 用户报「关闭组内页签时线也比页签慢一拍」）。
-    // `.tab-move` 只是 transform 补间，DOM 一次都不动，观察者只在它开始（加类）和结束（摘类）
-    // 时被叫醒 —— 中间那 180ms 的视觉位置只能靠 rAF 一帧帧量。以前这里是 `return` 直接跳过
-    // （理由是「写 ref 会搅动 FLIP」），代价就是线整段停在旧位置、等补间结束才跳过去。
-    // 现在测量只写 SVG DOM、不走响应式，那条理由不再成立。
+    // 页签宽度动画（WAAPI）不会触发 MutationObserver 的逐帧回调：观察者只在关闭开始
+    // （加 .is-leaving / -leave-active 类）时被叫醒一次。那 180ms 里的几何变化只能靠
+    // rAF 逐帧量，所以只要还有宽度动画在跑就挂上跟随循环（见 tabAnimCount）。
     //
     // ⚠️ **挂上循环之后不要 return**：这段回调本身就跑在 rAF 里，`startGlineFollow` 里的
     // requestAnimationFrame(glineTick) 会排到**下一帧**；再 return 掉当帧的 measure，
     // 这一次调度就白跑一趟，线要等下一帧才动。
-    // （实测补充：关页签这个场景里 `.tab-move` 是点击后 2ms 才挂上的，而首次调度比它更早，
-    //  于是两条写法都会当帧直连测量、看不出差别 —— 这条是防线，防的是「补间中途又有 DOM
-    //  变动」那种调度，那时 `.tab-move` 确实已经在 DOM 上。）
-    // 循环由 .tab-move 是否存在来续命（见 glineTick），50ms 只是首帧残余状态的兜底，
-    // 不再与样式表里的 180ms 硬编码耦合。
-    if (strip.querySelector('.tab-move')) startGlineFollow(50)
+    if (tabAnimCount > 0) startGlineFollow(TAB_ANIM_MS)
     measureGroupLines()
   })
 }
@@ -1468,18 +1555,15 @@ function startGlineFollow(durationMs = 0) {
 }
 function glineTick() {
   measureGroupLines()
-  // 续命条件里带上 `.tab-move` 本身：补间的时长由样式表决定，JS 不再猜 180ms。
-  // 摘类那一刻（transitionend）除了让这里变成 false，还会作为一次 attribute 变动
-  // 喂给观察者做收尾测量，两条路都通向终态。
+  // 续命条件：分组折叠 / 页签拖动 / 页签宽度动画（WAAPI）只要还有一段在跑就继续逐帧量。
   // `hasGroups` 放在最外层：一层组都没有时，谁在动都不必跟着量（此时 measureGroupLines
   // 已在上方的快速路径里零开销返回，但循环本身也不该再空转）。
   const hasGroups = tabGroups.tabGroups.groups.length > 0
-  const strip = rootEl.value?.querySelector('.editor-tabs__strip')
   const isAnimating =
     hasGroups &&
     (animatingGroups.size > 0 ||
+      tabAnimCount > 0 ||
       Boolean(draggingId.value) ||
-      Boolean(strip?.querySelector('.tab-move')) ||
       performance.now() < glineSettleUntil)
   glineRafId = isAnimating ? requestAnimationFrame(glineTick) : 0
 }
@@ -1620,49 +1704,114 @@ watch(
     )
     swapFromWidth = outdated?.offsetWidth ?? 0
     instantSwap.value = true
-    // 复位必须跨过**一次绘制**：整段过渡期间 `:name` 都得是 tab-instant（它没有 -move
-    // 规则，Vue 因而跳过 move-FLIP，宽度过渡才不会被抢走）。nextTick 落在同一批微任务
-    // 里 —— 浏览器还没画就已经改回来了，属于「靠巧合正确」（enter/leave 的类名在 patch
-    // 那一刻就定死了，所以现在没坏）。两帧 rAF 才是「第一帧画完、再复位」。
+    // 复位必须跨过**一次绘制**：整段过渡期间 `:name` 都得是 tab-instant，让 Vue 的
+    // enter/leave 走瞬时档（不进离流 / 不叠类过渡）。nextTick 落在同一批微任务里 ——
+    // 浏览器还没画就已经改回来了，属于「靠巧合正确」；两帧 rAF 才是「第一帧画完、再复位」。
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         instantSwap.value = false
+        // 起点宽度已被 onTabEnter 消费；清掉，防止拖拽落盘等其它 instantSwap
+        // 路径误用上一次预览顶替的残留值
+        swapFromWidth = 0
       })
     })
   },
 )
 
-/* 新页签先按被顶替那一格的宽度出场，下一帧再过渡到自己的自然宽度。起点宽度是在更新前
-   量好的（见上面 watch），不依赖进出场钩子的先后顺序。
+/** 预览顶替上一段宽度动画（连点多个预览文件时先 cancel 掉它） */
+let previewSwapAnim = null
+
+/* 页签打开：
+   · 普通打开 —— 从 0 宽撑到自然宽。宽度在文档流内变化，右侧页签、条带亮槽与 rest 拖尾
+     逐帧跟随，不再需要 FLIP（`.tab-move` 已删）。
+   · 预览顶替 —— 旧签当帧退场（见 onTabLeave 的 instantSwap 分支），新签只做
+     swapFromWidth → 自然宽 的宽度过渡。起点宽度在更新前量好（见上面 watch），这里直接
+     用 WAAPI，不再写内联 style.transition / style.width，也没有 setTimeout(220) 竞态。
    **这个钩子必须挂在 @enter 上，绝不能挂 @before-enter**：Vue 是先调 before-enter、
-   再把元素插进 DOM（renderer 里 hostInsert 在 transition.beforeEnter 之后），那一刻
-   元素还脱离文档流，offsetWidth 读出来是 0 —— 于是「自然宽度」被当成 0，页签从旧宽
-   一路缩到没有、220ms 后再弹回真实宽度，看着就是一次莫名的收缩。@enter 走的是
-   queuePostRenderEffect，元素已经在 DOM 里了，这时量到的才是真宽度。
-   刻意**不定义** -move 类（.tab-instant-move）：没有它 Vue 会跳过 move-FLIP，右侧页签
-   就不会再单独做一次位移，而是跟着宽度过渡的逐帧重排自然滑动，与宽度变化是同一次动作。 */
-function onTabEnter(el) {
-  if (!instantSwap.value || !swapFromWidth) return
-  const naturalWidth = el.offsetWidth
-  if (!naturalWidth || naturalWidth === swapFromWidth) return
-  // ⚠️ 这里**不能**给容器加 overflow: hidden（2026-11-12 用户反馈「切换时页签脚部的圆角
-  // 消失」）。顶替落地的新页签基本就是激活签，而它那两只 Chrome 风格的脚
-  // （`.editor-tabs__item--active::before/::after`）是**画在盒子外面**的，left/right: -8px、
-  // 8×8。容器一裁切，这 220ms 里两道凹弧整段不见，切换看着就像「圆角被吃掉又长回来」。
-  // 宽度收窄时的文字截断本来就不靠外层：`.editor-tabs__label` 自己带 overflow: hidden +
-  // ellipsis + max-width，且 overflow≠visible 让它的 flex 最小尺寸归零，会正常让位。
-  el.style.width = `${swapFromWidth}px`
-  // 先让「起始宽度」落定，下一帧再上 transition 并改成自然宽度，过渡才会发生
-  void el.offsetWidth
-  requestAnimationFrame(() => {
-    el.style.transition = 'width 180ms cubic-bezier(0.22, 0.61, 0.36, 1)'
-    void el.offsetWidth
-    el.style.width = `${naturalWidth}px`
-    window.setTimeout(() => {
-      el.style.transition = ''
-      el.style.width = ''
-    }, 220)
-  })
+   再把元素插进 DOM，那一刻 offsetWidth 读出来是 0 —— 「自然宽度」会被当成 0，页签从
+   旧宽一路缩到没有、之后再弹回真实宽度。@enter 走 queuePostRenderEffect，元素已经在
+   DOM 里了，这时量到的才是真宽度。 */
+function onTabEnter(el, done) {
+  // 减弱动效：普通打开 / 预览顶替都直接到位
+  if (prefersReducedMotion()) {
+    swapFromWidth = 0
+    done()
+    return
+  }
+
+  // 预览顶替：只过渡宽度，不做交叉淡化
+  if (instantSwap.value) {
+    const from = swapFromWidth
+    swapFromWidth = 0
+    const naturalWidth = el.offsetWidth
+    if (!from || !naturalWidth || naturalWidth === from) {
+      done()
+      return
+    }
+    if (previewSwapAnim) {
+      const prev = previewSwapAnim
+      previewSwapAnim = null
+      prev.cancel()
+    }
+    el.classList.add('is-entering')
+    const anim = el.animate(
+      [
+        { width: `${from}px`, minWidth: '0px', flexShrink: 0 },
+        { width: `${naturalWidth}px`, minWidth: '0px', flexShrink: 0 },
+      ],
+      { duration: TAB_ANIM_MS, easing: TAB_ANIM_EASE },
+    )
+    previewSwapAnim = anim
+    tabAnimCount += 1
+    startGlineFollow(TAB_ANIM_MS)
+    settleTabAnim(anim, done, () => {
+      if (previewSwapAnim === anim) previewSwapAnim = null
+      el.classList.remove('is-entering')
+    })
+    return
+  }
+
+  // 拖分割条 / 分组动画 / 页签拖动期间：布局由别的手势驱动，开页签瞬时到位
+  if (animatingGroups.size > 0 || paneResizing.value || draggingId.value) {
+    done()
+    return
+  }
+
+  const width = el.offsetWidth
+  if (!width) {
+    done()
+    return
+  }
+  const cs = getComputedStyle(el)
+  el.classList.add('is-entering')
+  const anim = el.animate(
+    [
+      {
+        width: '0px',
+        minWidth: '0px',
+        maxWidth: '0px',
+        paddingLeft: '0px',
+        paddingRight: '0px',
+        flexGrow: 0,
+        flexShrink: 0,
+        opacity: 0,
+      },
+      {
+        width: `${width}px`,
+        minWidth: '0px',
+        maxWidth: `${width}px`,
+        paddingLeft: cs.paddingLeft,
+        paddingRight: cs.paddingRight,
+        flexGrow: 0,
+        flexShrink: 0,
+        opacity: 1,
+      },
+    ],
+    { duration: TAB_ANIM_MS, easing: TAB_ANIM_EASE },
+  )
+  tabAnimCount += 1
+  startGlineFollow(TAB_ANIM_MS)
+  settleTabAnim(anim, done, () => el.classList.remove('is-entering'))
 }
 </script>
 
@@ -1681,15 +1830,10 @@ function onTabEnter(el) {
       <!-- TransitionGroup 直接反映 openTabIds / 视图 open 状态的变化，所以打开、关闭、
            切换、预览页签被顶替四种操作共用这一套进出场，workspaceStore 不用改。
            子项都带 key（文件 = 节点 id，视图 = `view:<id>`）。
-           **拖拽期间（draggingId）也切 tab-instant**：实时让位是 JS 直接写 transform，
-           而 TransitionGroup 每次 update 都会拿「缓存的旧位置」对比「当前 rect」——
-           被我们挪开的页签会被它当成列表重排、倒放一段 .tab-move 把跟手位移整个抢走
-           （实测 bbb 被拉回 8.9px、包络线跟着错位）。tab-instant 没有 -move 规则，
-           Vue 检测不到过渡就直接跳过 FLIP。提交落盘那一拍另有 instantSwap 顶着。
-           **拖窗格分割条期间（paneResizing）同理**，而且是另一半成因：FLIP 用的是
-           viewport 坐标，分不清「页签在条带里换位」与「整条条带被祖先挪走」——
-           拖分割条时窗格整体平移，页签会被一路倒拖回旧位置（用户 2026-11-16 报
-           「标签页栏中标签移动比较慢」，实测一帧最多差 39px）。见 services/paneResize.js。 -->
+           **拖拽 / 拖分割条 / 分组动画期间切 tab-instant**：这些时机布局由别的手势驱动，
+           开关页签必须瞬时到位（脚本钩子也会同步 done()），不能和手势抢位移。
+           2026-12-01 起 `.tab-move` FLIP 规则已删除，拖拽期间的实时让位不会再被
+           TransitionGroup 倒拖回旧位置；`:name` 的瞬时档留给脚本钩子做快速返回。 -->
     <TransitionGroup
       tag="div"
       class="editor-tabs__strip"
@@ -1698,7 +1842,7 @@ function onTabEnter(el) {
       :name="
         instantSwap || animatingGroups.size || draggingId || paneResizing ? 'tab-instant' : 'tab'
       "
-      @before-leave="onTabBeforeLeave"
+      @leave="onTabLeave"
       @enter="onTabEnter"
     >
       <!-- 一条混排序列（stripOrder）：每一格要么是文件页签、要么是合成视图页签，
@@ -1770,44 +1914,48 @@ function onTabEnter(el) {
           @pointerdown="onTabPointerDown($event, item.id)"
           @contextmenu="openTabMenu($event, item)"
         >
-          <span
-            v-if="isStaleTab(item.id)"
-            class="editor-tabs__stale"
-            :title="t('app.tabs.diskChanged')"
-            :aria-label="t('app.tabs.diskChanged')"
-          ></span>
-          <span
-            v-else-if="isDirtyTab(item.id)"
-            class="editor-tabs__dot"
-            :title="t('app.tabs.dirty')"
-          ></span>
-          <!-- 文件 logo 与资源管理器同一份映射（services/fileIcons.js），dirty 时让位给圆点 -->
-          <AppIcon
-            v-else
-            :name="tabIcon(item.id)"
-            :size="12"
-            class="editor-tabs__icon"
-            :class="`is-${tabIcon(item.id)}`"
-          />
-          <span class="editor-tabs__label">{{
-            getNodeById(item.id)?.name ?? t('app.tabs.untitled')
-          }}</span>
-          <!-- 已通过的题：名字后面一枚小勾。只显示、不做交互（页签上一颗可点的勾会与
-               中键关闭 / 拖动抢命中区），标记与取消都在右键菜单里（菜单项按同一份状态给） -->
-          <AppIcon
-            v-if="isSolvedTab(item.id)"
-            name="check"
-            :size="10"
-            class="editor-tabs__solved"
-            :title="t('cf.solved.label')"
-          />
-          <span
-            class="editor-tabs__close"
-            role="button"
-            :aria-label="t('app.tabs.closeTab')"
-            @click.stop="onCloseClick(item.id)"
-          >
-            <AppIcon name="close" :size="12" />
+          <!-- 内容包裹层：关闭 / 折叠时盒宽收到 0，由它裁掉图标与文字（不给页签盒子加
+               overflow: hidden —— 那会把激活签画在盒外的 8px 反圆角脚一起裁掉） -->
+          <span class="editor-tabs__content">
+            <span
+              v-if="isStaleTab(item.id)"
+              class="editor-tabs__stale"
+              :title="t('app.tabs.diskChanged')"
+              :aria-label="t('app.tabs.diskChanged')"
+            ></span>
+            <span
+              v-else-if="isDirtyTab(item.id)"
+              class="editor-tabs__dot"
+              :title="t('app.tabs.dirty')"
+            ></span>
+            <!-- 文件 logo 与资源管理器同一份映射（services/fileIcons.js），dirty 时让位给圆点 -->
+            <AppIcon
+              v-else
+              :name="tabIcon(item.id)"
+              :size="12"
+              class="editor-tabs__icon"
+              :class="`is-${tabIcon(item.id)}`"
+            />
+            <span class="editor-tabs__label">{{
+              getNodeById(item.id)?.name ?? t('app.tabs.untitled')
+            }}</span>
+            <!-- 已通过的题：名字后面一枚小勾。只显示、不做交互（页签上一颗可点的勾会与
+                 中键关闭 / 拖动抢命中区），标记与取消都在右键菜单里（菜单项按同一份状态给） -->
+            <AppIcon
+              v-if="isSolvedTab(item.id)"
+              name="check"
+              :size="10"
+              class="editor-tabs__solved"
+              :title="t('cf.solved.label')"
+            />
+            <span
+              class="editor-tabs__close"
+              role="button"
+              :aria-label="t('app.tabs.closeTab')"
+              @click.stop="onCloseClick(item.id)"
+            >
+              <AppIcon name="close" :size="12" />
+            </span>
           </span>
         </button>
 
@@ -1839,20 +1987,22 @@ function onTabEnter(el) {
           @pointerdown="onViewPointerDown($event, item)"
           @contextmenu="openTabMenu($event, item)"
         >
-          <AppIcon
-            :name="item.icon"
-            :size="12"
-            :stroke-width="item.strokeWidth"
-            class="editor-tabs__icon"
-          />
-          <span class="editor-tabs__label">{{ item.label }}</span>
-          <span
-            class="editor-tabs__close"
-            role="button"
-            :aria-label="item.closeLabel"
-            @click.stop="onViewCloseClick(item)"
-          >
-            <AppIcon name="close" :size="12" />
+          <span class="editor-tabs__content">
+            <AppIcon
+              :name="item.icon"
+              :size="12"
+              :stroke-width="item.strokeWidth"
+              class="editor-tabs__icon"
+            />
+            <span class="editor-tabs__label">{{ item.label }}</span>
+            <span
+              class="editor-tabs__close"
+              role="button"
+              :aria-label="item.closeLabel"
+              @click.stop="onViewCloseClick(item)"
+            >
+              <AppIcon name="close" :size="12" />
+            </span>
           </span>
         </button>
       </template>
@@ -1964,7 +2114,7 @@ function onTabEnter(el) {
      进入悬停 / 拖拽态时被下面那两条规则改写成 160ms 干脆跟手。CSS 过渡取**变化后**
      的 transition-* 值，所以进来用快的、回退用慢的，不需要 JS。 */
   --tabs-fade: 340ms;
-  --tabs-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --tabs-ease: var(--ease-fade);
 }
 
 /* 单页签静默档（2026-11-30）：特异性 (0,3,0) 压过上面的默认档；
@@ -1986,7 +2136,7 @@ function onTabEnter(el) {
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
   --tabs-fade: 160ms;
-  --tabs-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --tabs-ease: var(--ease-motion);
 }
 
 /* 触屏补丁（2026-12-01 用户口径「触屏模式下，让标签栏的悬停高亮固定下来」）：
@@ -2004,7 +2154,7 @@ function onTabEnter(el) {
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
   --tabs-fade: 160ms;
-  --tabs-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --tabs-ease: var(--ease-motion);
 }
 
 .editor-tabs__strip {
@@ -2032,8 +2182,8 @@ function onTabEnter(el) {
   /* 快进慢出（2026-12-01）：默认 340ms 缓慢沉降；悬停 / 拖拽态由根节点的 --tabs-fade
      改写为 160ms，指针进来的那一下干脆跟手。 */
   transition:
-    background-color var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1)),
-    box-shadow var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1));
+    background-color var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade)),
+    box-shadow var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
   /* 暗缝线（2026-11-30 用户口径）：只铺在**有页签的条带**底部，比编辑区更暗一档、
      读成「页签与编辑区之间的物理微缝」而非反光。页签画在它之上 —— 激活签是实色
      洞口正好把它盖住，缝只在未选中签底下与右尾垫上可见，随后在 rest 里随槽底
@@ -2048,7 +2198,7 @@ function onTabEnter(el) {
      芯片是 align-self: center，不受这里影响。 */
   align-items: flex-end;
   min-width: 0;
-  /* 退场页签要相对条带定位（onTabBeforeLeave 写 left/top），所以条带得是定位祖先。
+  /* 包络线 SVG 是条带里的 absolute 图层（几何按条带内容坐标量），所以条带得是定位祖先。
      它同时是横向滚动容器，absolute 子元素会跟着内容一起滚，符合预期。 */
   position: relative;
   overflow-x: auto;
@@ -2112,7 +2262,7 @@ function onTabEnter(el) {
   pointer-events: none;
   background-image: var(--tabs-rest-image, none);
   opacity: var(--tabs-vis, 1);
-  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1));
+  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
 }
 
 .editor-tabs__rest::after {
@@ -2125,7 +2275,29 @@ function onTabEnter(el) {
   pointer-events: none;
   background: var(--tabs-rest-seam, none);
   opacity: var(--tabs-vis, 1);
-  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1));
+  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
+}
+
+/* 内容包裹层（2026-12-01）：关闭 / 折叠时盒宽会收到 0，由这一层裁掉溢出的图标与文字。
+   页签盒子本身**不能** overflow: hidden —— 激活签的 8px 反圆角脚画在盒子外面（left/right:
+   -8px），盒子一裁，关闭途中那两只脚会被整段切掉。间距（gap 4px）也归这一层：
+   宽度缩到 0 时文字不会重排，只在包裹层里被裁平。 */
+.editor-tabs__content {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* 裁切只在宽度动画期间生效（关 / 开 / 分组折叠与展开）。
+   ⚠️ 不能常开：触屏激活签的 × 有一圈 32×32 的透明热区（见文件末尾 @media (pointer: coarse)），
+   常开 overflow: hidden 会把它裁成 16px 见方。 */
+.editor-tabs__item.is-leaving .editor-tabs__content,
+.editor-tabs__item.is-entering .editor-tabs__content,
+.editor-tabs__item.is-collapsing .editor-tabs__content,
+.editor-tabs__item.is-expanding .editor-tabs__content {
+  overflow: hidden;
 }
 
 .editor-tabs__item {
@@ -2147,24 +2319,19 @@ function onTabEnter(el) {
      ① 悬停时整块底色换一档（见下面的 :hover，2026-10-10 由「下沿一条 1px 细线」改来）；
      ② 选中时底色淡入到 --bg-tab-active（原先那条会「上浮 + 变蓝」的高亮线已去掉，
      选中只由底色表示，见 .editor-tabs__item--active）。
-     与场次动画（.tab-*）用同一支缓动，观感是一次动作。 */
+     ⚠️ **不在这里过渡 border-radius**（2026-12-01）：普通态 ↔ 激活态的圆角若自己插值，
+     中途会与静态的 8px 反圆角脚伪元素脱节，露出一瞬尖角缝。要跳就让它当帧跳。 */
   transition:
-    background-color 150ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    color 150ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    /* 悬停高光的外形（下两角从 0 长到 8px）跟着底色一起淡入淡出，别让圆角硬跳。 */
-    border-radius 150ms cubic-bezier(0.22, 0.61, 0.36, 1),
+    background-color 150ms var(--ease-fade),
+    color 150ms var(--ease-fade),
     /* 选中块的上缘靠 box-shadow 往上多铺 2.5px（见 --active 那条）：不写在这里，
        选中那一瞬会先冒出一条 2.5px 的硬边、底色再淡入。起点是下面的透明零偏移。 */
-    box-shadow 150ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    /* 触屏拖拽的「抓起」放大走独立的 `scale` 属性（transform 被 useTabDrag 逐帧写成
-       translate3d 占着），松手时 --dragging 一摘就靠这条过渡柔和缩回去 —— 不写在这里，
-       类一消失 transition 也跟着消失，页签会「啪」地缩回原尺寸。 */
-    scale 140ms cubic-bezier(0.22, 0.61, 0.36, 1);
-  /* 5px（原 6px，2026-10-01 收紧）：真机反馈页签里的空白偏大。这一条同时管
-     「图标 ↔ 标签」与「标签 ↔ 关闭按钮」两处 —— 图标/× 的墨迹在各自的 12px 方框里
-     本来就留了余量，视觉上的间距比 5px 还多一点点。
-     2026-10-20 随「缩小高亮区域」再收到 4px（宽度一并收，见 padding / 标签上限）。 */
-  gap: 4px;
+    box-shadow 150ms var(--ease-fade),
+    /* 长按反馈已不再用 scale；这条只剩触屏拖拽的「抓起」放大需要 —— 松手时 --dragging
+       一摘，若基类没有 scale 过渡，页签会「啪」地缩回原尺寸。 */
+    scale 140ms var(--ease-motion);
+  /* 图标 / 标签 / × 之间的 4px 间距已移到 .editor-tabs__content（内容包裹层）：
+     关闭与折叠时由那一层负责裁切，页签盒子本身保持 overflow: visible，反圆角脚不被裁。 */
   flex: 0 0 auto;
   /* 左 10px、右 7px（2026-10-01 收窄，真机反馈「页签右侧空白比较大」）。
      不对称是有原因的：右端那颗 × 的墨迹只占 15px 框里的 7px（图标是 24 viewBox 里
@@ -2274,7 +2441,7 @@ function onTabEnter(el) {
    - `--pressing`：长按进度要**整盒**（进度从整块底色走到 --bg-tab-hover，见下面那条）；
    - `--dragging`：拖动中页签已浮起，整盒底色才像「被拎起来的那一张」。
    `z-index: -1` 落在内容之下 —— 由页签自己的 `isolation: isolate` 兜住，不外泄到条带。 */
-:where(html.is-hoverable) .editor-tabs__item:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging)::before {
+:where(html.is-hoverable) .editor-tabs__item:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging):not(.is-leaving)::before {
   content: '';
   position: absolute;
   /* 顶 -2：整数追平上檐；左右 2 = 呼吸缝；底 0 = 铺到底，靠渐变消隐而不是靠收边 */
@@ -2295,13 +2462,13 @@ function onTabEnter(el) {
   z-index: -1;
   pointer-events: none;
   /* 离开时 200ms 柔散；进入的 110ms 写在下面 :hover 里（过渡取变化后的值） */
-  transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition: opacity 200ms var(--ease-fade);
 }
 
-:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging)::before {
+:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging):not(.is-leaving)::before {
   opacity: 1;
   transition-duration: 110ms;
-  transition-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition-timing-function: var(--ease-fade);
 }
 
 /* 选中：**只有底色**（2026-10-10 起不再有顶部高亮条）。点选页签看见的动画就是
@@ -2530,13 +2697,11 @@ function onTabEnter(el) {
   /* 弹起来的页签要盖住左右邻签：它是 position: relative，靠 z-index 提到同层兄弟之上 */
   z-index: 2;
   background: var(--bg-hover);
-  /* 就绪态停在「轻微浮起」上（十九改）：只动独立的 scale 属性，页签盒子的宽度不变、
-     邻签一个像素都不动。
-     下面那条 animation 仍然只动 transform，播完自己回到原样；放 animation 而不是
-     transition，是为了让它**只播这一次** —— 留在就绪态里等松手时不会再被任何属性变化
-     重新触发。scale 那条靠基类里的 140ms 过渡淡入，于是「弹一下 → 停在 1.02」是连贯的。 */
-  scale: 1.02;
-  animation: tab-press-pop 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  /* 就绪反馈去掉 scale（2026-12-01）：1x 屏上 1.02 的等比缩放会让文字亚像素发糊，
+     激活签的 8px 反圆角脚也会跟着缩放、与盒边错开半像素接缝。
+     改成一次性的「上浮 1px + 微提亮」脉冲：只动 transform / filter，盒子尺寸不变，
+     播完回到原样；用 animation 而不是 transition，保证只播这一次，之后停在就绪底色上。 */
+  animation: tab-press-pop 220ms var(--ease-motion);
 }
 
 /* 芯片的按压 / 就绪（十九改：芯片也是拖把柄，触屏同样得有这两段反馈）。
@@ -2550,8 +2715,10 @@ function onTabEnter(el) {
 
 .editor-tabs .editor-tabs__chip.editor-tabs__chip--armed {
   z-index: 2;
-  scale: 1.08;
+  /* 芯片同样不再用 scale（等比放大会把 12px 的文字糊掉）；提亮交给 filter，
+     上浮脉冲交给 chip-press-pop，末帧落在 1.18，与上面这条的静止值无缝接上。 */
   filter: brightness(1.18);
+  animation: chip-press-pop 220ms var(--ease-motion);
 }
 
 /* 长按的两段反馈期间（触屏）把那两只脚藏起来：此刻整块底色已经换成 --bg-hover，
@@ -2571,15 +2738,37 @@ function onTabEnter(el) {
   box-shadow: 0 -2.5px 0 0 var(--bg-hover);
 }
 
+/* 就绪脉冲：上浮 1px + 微提亮，**不回缩放**（见 --armed 的说明）。
+   transform 只碰 Y 轴 1px，不改变盒子宽度，邻签不会被推。 */
 @keyframes tab-press-pop {
   0% {
-    transform: scale(1);
+    transform: translateY(0);
+    filter: brightness(1);
   }
   40% {
-    transform: scale(1.04);
+    transform: translateY(-1px);
+    filter: brightness(1.06);
   }
   100% {
-    transform: scale(1);
+    transform: translateY(0);
+    filter: brightness(1);
+  }
+}
+
+/* 芯片就绪脉冲：末帧停在 filter: brightness(1.18)，与 --armed 的静止值一致，
+   动画摘掉时不会突然跳亮。 */
+@keyframes chip-press-pop {
+  0% {
+    transform: translateY(0);
+    filter: brightness(1.08);
+  }
+  40% {
+    transform: translateY(-1px);
+    filter: brightness(1.18);
+  }
+  100% {
+    transform: translateY(0);
+    filter: brightness(1.18);
   }
 }
 
@@ -2597,8 +2786,8 @@ function onTabEnter(el) {
      那会把「抓起放大」也一起变成瞬变。 */
   transition:
     transform 0s linear,
-    scale 140ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    box-shadow 140ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    scale 140ms var(--ease-motion),
+    box-shadow 140ms var(--ease-motion);
   will-change: transform;
 }
 
@@ -2639,12 +2828,12 @@ function onTabEnter(el) {
 }
 
 /* 让位滑动（2026-10-20 十一改）：拖拽期间其余页签 / 芯片滑向自己在新虚拟序列里的槽位，
-   过渡只挂 transform —— 时长与缓动是用户给的口径（200ms cubic-bezier(0.2, 0, 0, 1)），
-   与 useTabDrag 文件头的描述互为镜像，改一边记得改另一边。被拖那一张用 :not 排除
+   过渡只挂 transform —— 时长 200ms、缓动 --ease-motion（与 useTabDrag 文件头的
+   描述互为镜像，改一边记得改另一边）。被拖那一张用 :not 排除
    （它 transition: none，跟手优先），芯片没有拖拽态、不用排。 */
 .editor-tabs.is-dragging .editor-tabs__item:not(.editor-tabs__item--dragging),
 .editor-tabs.is-dragging .editor-tabs__chip {
-  transition: transform 200ms cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 200ms var(--ease-motion);
 }
 
 /* 被拖的芯片（十八改）：整组跟手的锚，逐帧直写 transform，与页签的 --dragging 同一套
@@ -2654,8 +2843,8 @@ function onTabEnter(el) {
 .editor-tabs.is-dragging .editor-tabs__chip--dragging {
   transition:
     transform 0s linear,
-    scale 140ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    box-shadow 140ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    scale 140ms var(--ease-motion),
+    box-shadow 140ms var(--ease-motion);
   z-index: 100;
 }
 
@@ -2710,8 +2899,8 @@ function onTabEnter(el) {
   position: relative;
   cursor: pointer;
   transition:
-    filter 120ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    scale 140ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    filter 120ms var(--ease-fade),
+    scale 140ms var(--ease-motion);
   /* 触屏（十九改）：芯片也是拖把柄，三件套与页签同源 —— 横向滑动留给条带去滚，
      长按不许选字 / 弹 callout（系统菜单由 useTabDrag 从按下那一刻拦掉）。 */
   touch-action: pan-x;
@@ -2954,47 +3143,45 @@ function onTabEnter(el) {
    `.editor-pane.is-md .editor-tabs__item--active::before/::after { display: none }` 已删除。 */
 
 /* ------------------------------------------------------------ 页签进出场
-   进场只淡入；退场脱离文档流后原地淡出（见 .tab-leave-active 与脚本钩子）。
-   .tab-move 管「列表重排」时其余页签的位移——关闭页签后的补位、抽题页签插到
-   设置前面，都靠它。缓动与侧栏折叠 / 胶囊指示器同源。 */
-.tab-enter-active {
-  transition: opacity 120ms ease-out;
-}
-
-.tab-leave-active {
-  /* 脱离文档流：后面的页签当帧补位（由 .tab-move 补间），本元素留在原地淡出。
-     left/top/width/height 由 onTabBeforeLeave 写成退场前的实测值，所以过渡期间
-     盒子形状与原位一致，不会跳。 */
-  position: absolute;
-  transition: opacity 120ms ease-out;
-}
-
-.tab-enter-from,
-.tab-leave-to {
-  opacity: 0;
-}
-
-.tab-move {
-  transition: transform 180ms cubic-bezier(0.22, 0.61, 0.36, 1);
-}
-
-/* 预览页签顶替：进出场瞬时，宽度单独过渡（见脚本 onTabBeforeEnter）。
-   不定义 -enter-from / -leave-to，新页签当帧就是全不透明的；退场那一帧仍脱离文档流
-   并置透明，免得它还占着位、把新页签挤到旁边错一下位。
-   刻意**不写** -move：不定义它 Vue 就跳过 move-FLIP，右侧页签不会再单独做一次位移补间，
-   而是跟着新页签宽度过渡的逐帧 flex 重排一起滑 —— 全条栏是同一次收放，不会出现
-   「新页签瞬变、邻签平滑」的割裂感。 */
+   2026-12-01 起三组动画全部改由脚本的 WAAPI 驱动（文档流内宽度坍缩 / 撑开）：
+   `.tab-enter-active` / `.tab-leave-active` / `.tab-enter-from` / `.tab-leave-to`
+   与 `.tab-move`（FLIP）已全部删除。Vue 仍会挂这些类名，但没有对应规则即无副作用；
+   脚本的 isLeaving() 依旧靠 `tab-leave-active` 识别退场节点。
+   这里只留状态样式 —— 都不能写成 overflow: hidden（会裁掉激活签的反圆角脚）。 */
 .tab-instant-enter-active,
 .tab-instant-leave-active {
   transition: none;
 }
 
 .tab-instant-leave-active {
-  position: absolute;
   opacity: 0;
-  /* 顶替是「这一格换了个人」，旧节点当帧就得让开：留它在原地会继续参与命中测试
-     （新页签出来的头几十毫秒里点不动），也让人分不清是「换人」还是「关一个开一个」。
-     display: none 也算不出过渡时长，Vue 会当帧结束 leave 并摘掉节点。 */
+  /* 预览顶替是「这一格换了个人」：旧节点当帧让开，别继续参与命中测试 */
+  display: none;
+}
+
+/* 关闭中的页签：立刻退出命中与悬停，宽度由 onTabLeave 的 WAAPI 收到 0 */
+.editor-tabs__item.is-leaving {
+  pointer-events: none;
+}
+
+/* 内容在前 75ms 快速淡出：宽度坍缩到 0 之前文字已经退场，不会重排抖动或与邻签穿模 */
+.editor-tabs__item.is-leaving .editor-tabs__content {
+  opacity: 0;
+  transition: opacity 75ms ease-out;
+}
+
+/* 8px 反圆角脚提前 60ms 淡出：宽度 < 16px 时左右两只脚会互相顶穿。
+   .is-collapsing 给分组折叠用，语义相同。 */
+.editor-tabs__item.is-leaving.editor-tabs__item--active::before,
+.editor-tabs__item.is-leaving.editor-tabs__item--active::after,
+.editor-tabs__item.is-collapsing::before,
+.editor-tabs__item.is-collapsing::after {
+  opacity: 0;
+  transition: opacity 60ms ease-out;
+}
+
+/* 关闭中的非激活页签不再画右侧分隔竖线（激活签的 ::after 是右脚，交给上一条淡出） */
+.editor-tabs__item.is-leaving:not(.editor-tabs__item--active)::after {
   display: none;
 }
 
@@ -3024,8 +3211,8 @@ function onTabEnter(el) {
 
 .editor-tabs__icon {
   transition:
-    opacity 150ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    filter 150ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    opacity 150ms var(--ease-fade),
+    filter 150ms var(--ease-fade);
 }
 
 .editor-tabs__item:not(.editor-tabs__item--active) .editor-tabs__icon {
