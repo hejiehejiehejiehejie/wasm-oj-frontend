@@ -603,13 +603,13 @@ const elapsedText = computed(() => {
         </AppTooltip>
         <AppTooltip v-if="showTabs && !runBlocked" class="run-one-wrap" :text="runOneTitle">
           <button class="btn-run-one" :disabled="runDisabled" @click="runActiveCase">
-            <AppIcon name="play-solid" :size="14" />
+            <AppIcon name="play-solid" :size="13" />
             <span class="btn-run-one__label">{{ t('tests.panel.runOneLabel') }}</span>
           </button>
         </AppTooltip>
         <AppTooltip v-if="!runBlocked" class="run-all-wrap" :text="runTitle">
           <button class="btn-run-all" :disabled="runDisabled" @click="emit('run-all')">
-            <AppIcon name="list-video" :size="14" />
+            <AppIcon name="list-video" :size="13" />
             <span class="btn-run-all__label">{{ t('tests.panel.runAllLabel') }}</span>
           </button>
         </AppTooltip>
@@ -1086,7 +1086,7 @@ button.empty__link {
 }
 
 /* 纵向停靠的底栏（2026-11-20 方案二；同日方案一重排）：左状态、右动作。
-   高度改由内容撑开（30px 控件 + 上 8 / 下 --pane-px）：底边距与左右等宽，
+   高度改由内容撑开（28px 运行胶囊 + 上 8 / 下 --pane-px）：底边距与左右等宽，
    右下角按钮不再比右侧更贴边，圆角的「下坠感」消失。 */
 .panel__foot.is-vertical {
   flex: 0 0 auto;
@@ -1108,7 +1108,7 @@ button.empty__link {
 }
 
 /* 提交钮保留侧栏原来的 36px 热区（幽灵图标没有底色，视觉大小不变）；
-   运行两颗 30px（2026-11-24 用户反馈 28px 太扁，各加 2px）—— 纵向评测岛同档。 */
+   运行两颗 28px（2026-12-01 由 30px 收回，改柔光微胶囊）—— 纵向评测岛同档。 */
 .panel:not(.is-pane) .panel__foot.is-vertical .submit-inline {
   width: 36px;
   height: 36px;
@@ -1170,7 +1170,8 @@ button.empty__link {
   align-items: center;
 }
 
-/* 提交钮：降噪为幽灵图标，30×30 与运行按钮等高 */
+/* 提交钮：降噪为幽灵图标，30×30 热区（比 28px 运行胶囊高 2px；
+   幽灵图标没有底色，视觉大小不变，行内靠 flex 居中吸收差值） */
 .panel__foot.is-vertical .submit-inline {
   box-sizing: border-box;
   display: inline-flex;
@@ -1191,49 +1192,80 @@ button.empty__link {
   color: var(--text);
 }
 
-/* 三个独立按钮按「幽灵 → 中性 → 实心主色」排成阶梯（2026-11-24 改实心）：
-   提交 = 无底图标；单跑 = 实心暗灰底 + 亮文字；全跑 = 唯一实心绿，放最右收口。
-   不再用 --ok-face 的半透明微光面（Linear / LeetCode 口径）：主次层级靠
-   「实心主色 vs 实心灰面 vs 无底」一步到位，不用再让透明度去承担权重。 */
+/* 三个独立按钮按「幽灵 → 纯柔底中性 → 纯柔底主色」排成阶梯（2026-12-01）：
+   提交 = 无底图标；单跑 = 中性柔底；全跑 = 绿色柔底，放最右收口。
+   整站按钮语言是**无描边纯色块**（顶部 `>_ 评测`、`样例 1`、AC 徽标），这里同样
+   不再包线：`--run-ring*` 在深 / 浅色下都是 transparent，轮廓完全由底色承担，
+   去线后的明度补偿见 base.css（主 18% / 次 7.5% 白）。只有 contrast 主题保留描边，
+   键盘 :focus-visible 另给实色环（不吃 --run-ring-hover，它已是 transparent）。 */
 .btn-run-one,
 .btn-run-all {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  /* 30px（2026-11-24 由 28px 抬高）：28px 配 12px 字看着偏扁 */
-  height: 30px;
-  padding: 0 11px;
-  border: 0;
+  /* 28px（2026-12-01 由 30px 收回）：与上方「样例 1」胶囊体量对齐，底栏更轻。 */
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease,
+    opacity 0.14s ease;
 }
 
-/* 次操作（运行）：实心暗灰，不参与绿色语义 —— 绿只留给全跑。
-   字色与三角统一用 --text-active（夹在 --text 与 --text-dim 之间的一档），
-   图标走 currentColor 自然同步。 */
+/* 次操作（运行）：中性柔光，不参与绿色语义 —— 绿只留给全跑。
+   字色用 --run-sec-fg（夹在 --text 与 --text-dim 之间的那一档），图标走 currentColor。 */
 .btn-run-one {
-  color: var(--text-active);
-  background: var(--bg-hover-soft);
+  color: var(--run-sec-fg);
+  background: var(--run-sec-bg);
+  border-color: var(--run-sec-ring);
 }
 
 :where(html.is-hoverable) .btn-run-one:hover:not(:disabled) {
-  background: var(--bg-hover);
+  color: var(--run-sec-fg-hover);
+  background: var(--run-sec-bg-hover);
+  border-color: var(--run-sec-ring-hover);
 }
 
-/* 主动作（全跑）：整排唯一的实心绿焦点钮 */
+.btn-run-one:active:not(:disabled) {
+  background: var(--run-sec-bg-active);
+}
+
+/* 主动作（全跑）：绿色柔光胶囊，整排唯一的绿语义焦点 */
 .btn-run-all {
-  color: var(--run-green-text);
-  background: var(--run-green);
+  color: var(--run-fg);
+  background: var(--run-bg);
+  border-color: var(--run-ring);
 }
 
 :where(html.is-hoverable) .btn-run-all:hover:not(:disabled) {
-  background: var(--run-green-hover);
+  background: var(--run-bg-hover);
+  border-color: var(--run-ring-hover);
+}
+
+.btn-run-all:active:not(:disabled) {
+  background: var(--run-bg-active);
+}
+
+/* 键盘焦点：主钮用实色绿描边环（不能用 --run-ring-hover —— 它在深 / 浅色下已置
+   transparent，是「去线」的一部分），次钮用自身文字色半透明（白环在浅色会消失）。
+   鼠标 / 触屏点按不出现（:focus-visible 本来就只在键盘导航时命中）。 */
+.btn-run-all:focus-visible {
+  outline: 2px solid var(--run-accent);
+  outline-offset: 1px;
+}
+
+.btn-run-one:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--run-sec-fg) 55%, transparent);
+  outline-offset: 1px;
 }
 
 .btn-run-one:disabled,
@@ -1247,7 +1279,8 @@ button.empty__link {
    宽侧栏不在这一档 —— 那里的判定在页头、底栏左侧是空的，文案能留到更窄（见下面
    2026-11-21 那两条）。
    仍走容器查询而不是视口查询 —— 侧栏抽屉、左右停靠的评测岛宽度都由拖拽 / 分屏决定，
-   与视口宽无关。按钮同时收成正方形，图标保持原来的 14px，悬停说明仍在 AppTooltip 上。 */
+   与视口宽无关。按钮同时收成正方形（28×28，与高度一致），图标保持 13px，
+   悬停说明仍在 AppTooltip 上。 */
 @container (max-width: 17rem) {
   .panel.is-pane .btn-run-one__label,
   .panel.is-pane .btn-run-all__label,
@@ -1260,7 +1293,7 @@ button.empty__link {
   .panel.is-pane .btn-run-all,
   :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one,
   :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all {
-    width: 30px;
+    width: 28px;
     padding: 0;
   }
 }
@@ -1276,7 +1309,7 @@ button.empty__link {
 
   :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one,
   :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all {
-    width: 30px;
+    width: 28px;
     padding: 0;
   }
 }
@@ -1289,7 +1322,7 @@ button.empty__link {
 
   :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one,
   :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all {
-    width: 30px;
+    width: 28px;
     padding: 0;
   }
 }
@@ -1383,18 +1416,31 @@ button.empty__link {
   padding: 0 12px;
   border-radius: 6px;
   font-size: 12.5px;
-  /* 实心主操作（2026-11-24）：纯 --run-green 填充 + --run-green-text 字色、无边框。
-     不再铺 --ok 的半透明微光面 —— 实心色块自己撑起主按钮的权重，
-     与同排的灰面 / 幽灵按钮拉开一档就够；悬停加深一档，不换色。 */
-  color: var(--run-green-text);
-  background: var(--run-green);
-  border: 0;
+  /* 柔光主操作（2026-12-01）：无框绿 18% 柔底 + #56d364 字（浅色 13% / #146c2e）。
+     2026-11-24 的实心 --run-green 被用户判为「亮绿块太突兀」，这里与两颗胶囊
+     同一组 token（--run-*）；描边 token 已 transparent，只有 contrast 主题保留线。
+     只保留 36px 的通栏体量 —— 这一排是页脚主条，不在「两枚 28px 微胶囊」的尺寸口径里。 */
+  color: var(--run-fg);
+  background: var(--run-bg);
+  border: 1px solid var(--run-ring);
   white-space: nowrap;
-  transition: background-color 0.16s ease;
+  transition:
+    background-color 0.16s ease,
+    border-color 0.16s ease;
 }
 
 :where(html.is-hoverable) .run-inline:hover:not(:disabled) {
-  background: var(--run-green-hover);
+  background: var(--run-bg-hover);
+  border-color: var(--run-ring-hover);
+}
+
+.run-inline:active:not(:disabled) {
+  background: var(--run-bg-active);
+}
+
+.run-inline:focus-visible {
+  outline: 2px solid var(--run-accent);
+  outline-offset: 1px;
 }
 
 .run-inline:disabled {

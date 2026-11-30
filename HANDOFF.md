@@ -8987,3 +8987,234 @@ compare 70、input 223px / compare 517px（期望 / 实际各 258px）。
 两张缝宽恒为 8px，`cursor: col-resize`。截图 `.tmp/io-wb-split-86.22.png`。
 `lint:css` 18 处、`lint:text` 62 处存量提示，无新增（抓手圆角从 2px 改 4px 以贴合
 仓库 10/6/4 圆角档，避免新增提示）。
+
+### 86.23 触屏下把标签栏的悬停显影固定常驻（2026-12-01，用户口径）
+
+用户：「在触屏模式下，让标签栏的悬停高亮固定下来」，确认是**右侧那条渐变微光**
+（`.editor-tabs__rest::before` 的 `--tabs-rest-image` 拖尾 + 槽底 / 暗缝的显影档），
+不是单个页签的 hover 天幕。
+
+**症状**：触屏没有「悬停显影」这一刻 —— `hoverCapability` 在手指按下时就摘掉
+`is-hoverable`，而显影档（`--tabs-vis: 1` / `--tab-slot-vis: full` / `--tab-seam-vis: full`）
+只挂在 `:where(html.is-hoverable) .editor-tabs:hover` 上，于是平板上标签栏长期停在
+`--tabs-idle-vis`（深色 0.35）或单页签全隐档，右侧渐变拖尾基本看不见。
+
+**修法**：在显影档后面补一条反向闸门 —— `:where(html:not(.is-hoverable)) .editor-tabs`
+与 `.editor-tabs.is-single-tab` 同值常驻悬停档。判据仍用 `is-hoverable`（此刻输入能力），
+不用 `@media (hover: none)`：触屏本插鼠标 / 手机桌面版网站时媒体查询判不了「这一次是手指」；
+鼠标或触控笔一动，`is-hoverable` 回来，这条立即失效，交还给真正的 `:hover` 拉档。
+单页签那条要写进选择器（`.editor-tabs.is-single-tab` = (0,2,0)），否则压不过单页签静默档。
+
+**验证**（Puppeteer，412×915 `isMobile+hasTouch` vs 1400×900 桌面，单页签 `main.cpp`）：
+
+| 状态 | html class | --tabs-vis | 槽底 | rest 渐变 opacity |
+| --- | --- | --- | --- | --- |
+| 触屏 | `is-narrow`（无 is-hoverable） | 1 | `color-mix(#141415 97%, #fff)` | 1 |
+| 桌面 idle（指针在代码区） | `is-hoverable` | 0 | transparent | 0 |
+| 桌面悬停标签栏 | `is-hoverable` | 1 | 同触屏 | 1 |
+
+触屏读数与桌面悬停档逐项相同。截图 `.tmp/tabs-touch-86.23.png`。
+`lint:css` 18 处、`lint:text` 62 处存量提示，无新增。
+
+### 86.24 触屏点按分隔条后把柄「按住不放」的残留（2026-12-01）
+
+**症状**：触屏模式下点一下侧边栏拖拽条（`.ide-splitter`），把柄变蓝、拉长到 44px、
+轨道亮起，抬手后不回位，像一直按着。
+
+**根因**：按下态同时挂了原生 `:active`。触屏 WebView 的 `:active` 由浏览器按
+mousedown → mouseup 配对来摘，而分隔条在 `pointerdown` 里 `preventDefault()` 会抑制
+兼容鼠标事件 —— 安卓 WebView / 部分 Safari 收不到那一发 mouseup，`:active` 就粘住。
+桌面 Chrome 里 `:active` 根本不命中（把柄亮的是 `.is-active`），所以只在触屏上暴露。
+
+**修法**：
+- [base.css] 分隔条按下态**只认 `.is-active` 与 `:focus-visible`**，删掉三组 `:active`。
+  `.is-active` 由使用方在 pointerdown 同步挂上、pointerup / pointercancel / blur 摘掉，
+  与输入设备无关；`.is-active` 早就在，所以鼠标按下反馈无变化，触屏也不会再粘。
+- [EditorPaneGrid.vue] 分屏缝补 `window blur` / `visibilitychange(hidden)` 兜底收尾
+  （与 App 主分隔条 §65 同款）：系统手势吞掉 pointerup / pointercancel 时也不会让
+  `resizingId` 常挂、把某一条缝一直点亮。
+
+**验证**（Puppeteer，iPad landscape 触屏模拟，CDP `Input.dispatchTouchEvent`）：
+- 按下 120ms：`class` 含 `is-active`，把柄 `opacity 0.99 / rgb(1,103,173) / 43.16px`，
+  轨道 `opacity 0.98`；此时 `:active` 为 `false`（证实亮的本来就是 `.is-active`）。
+- 按住 1s：把柄 `1 / rgb(0,102,173) / 44px`、轨道 `1`。
+- 抬手 600ms：`is-active` 摘除，把柄回到 `0.45 / rgba(255,255,255,0.28) / 28px`、
+  轨道 `0`（触屏抬起恒亮 0.45 的档位见 §65）。点按仍按原逻辑切换面板（401px → 1px）。
+`lint:css` 18 处、`lint:text` 62 处存量提示，无新增。
+
+### 86.25 亮槽拖尾 / 悬停天幕的马赫带调优（2026-12-01，用户给的 8 点方案）
+
+用户指出两处渐变在极暗底上有一阶导数突变（马赫带），按给的参数逐项落地。类名与结构
+沿用现状：亮槽走三档 token + `.editor-tabs__rest` 伪元素，天幕是 `.editor-tabs__item`
+的 `::before`（用户稿里的 `.editor-tab*` / `.editor-tabs__tail` 是示意名）。
+
+**亮槽**
+- 槽色 `--tab-slot-bg` 改 `color-mix(in oklab, … 97%, #fff)`；带色相的深色主题按各自
+  `--bg-editor-pane` 派生，不再因 sRGB 混白偏灰。
+- 右侧拖尾：`16px 尾垫 + 40px 四段折线` → **`12px 尾垫 + 48px 七段 S 曲线`**
+  （0 / 6 / 14 / 24 / 34 / 42 / 48px 对应 100% / 92% / 72% / 42% / 18% / 5% / 0）。
+  `.editor-tabs__strip` 的 `padding-right` 16 → 12，仍包得住末位激活签外伸 8px 的右脚。
+- 暗缝提前退场：`--tabs-rest-seam` 改为 0 / 8 / 20 / 34px（78% / 32% / 0），比亮槽早 25%。
+- idle 暗缝 `--tab-seam-idle`：35% → **24%**（`color-mix` 后实测 alpha 0.1007）。
+- 快进慢出：新增根节点 token `--tabs-fade` / `--tabs-ease`，默认 **340ms
+  cubic-bezier(0.4, 0, 0.2, 1)**（移回代码区缓慢沉降），悬停 / 拖拽 / 触屏档改为
+  **160ms cubic-bezier(0.22, 0.61, 0.36, 1)**；条带与 rest 两枚伪元素共用这一组时序。
+
+**悬停天幕**
+- `--tab-hover-face`：深色 0.045 → **0.058**，浅色 0.05 → **0.062**（补偿连续衰减后
+  积分面积从 ~76% 降到 ~53%，总视觉重量仍约 0.031）。
+- 曲线：`0–50% 平涂 → 80% 45% → 100% 0` → **6 段连续余弦**
+  （0 / 18 / 40 / 62 / 82 / 100% 对应 100% / 92% / 68% / 38% / 14% / 0）。
+- 几何：`inset: -2.5px 0 0 0` → **`-2px 2px 0 2px`**，圆角 `8px` → **`7px 7px 0 0`**
+  （整数上檐消半像素抖动，左右 2px 呼吸缝避开激活签反圆角与邻签）。
+- 进出时序：伪元素改为**常驻 + opacity 过渡**，离开 **200ms**、进入 **110ms**
+  （横扫多页签有跟随感）。三种状态（active / pressing / dragging）照旧排除。
+
+**验证**（Puppeteer，1400×900 深色默认，单页签临时摘掉 active 类看天幕）：
+- idle：`padding-right 12px`；条带 `transition-duration 0.34s`；暗缝
+  `rgba(0,0,0,0.1007) inset 0 -1px`；rest 渐变 7 档 48px、缝 4 档 34px；
+  天幕 `opacity 0`、`transition 0.2s`。
+- 悬停：条带 / rest `0.16s`；槽底满档；天幕 `opacity 1`、`transition 0.11s`、
+  `inset -2px 2px 0px`、`border-radius 7px 7px 0 0`。
+- 离开：条带 / rest 回到 `0.34s`，天幕回 `opacity 0 / 0.2s`。
+- `--tab-slot-bg` 计算值经 oklab 派生；`lint:css` 18 处、`lint:text` 62 处存量提示，无新增。
+- 带色相主题（midnight / dusk / forest / oled / contrast）**没有各自覆盖这些 token**，
+  全部继承深色块：槽色靠 oklab 自动跟 `--bg-editor-pane` 走；`--tab-seam`（中性黑）
+  与 `--tab-hover-face`（中性白）只改明度、不改色相，不需要逐主题补值。
+  截图 `.tmp/tabs-hover-86.25.png`。
+
+### 86.26 oklab 归零 / 高对比主题 / 12px 尾垫的边界兜底（2026-12-01）
+
+**实测前提修正**：用户担心 oled 的 pane 是纯黑，实际本仓库 `[data-theme='oled']`
+的 `--bg-editor-pane` 是 `#0c0c0c`，oklab 实得约 `#121212`，槽底与拖尾并未消失；
+真正踩中归零陷阱的是 **contrast**（pane `#000000` → `oklab L = 0.0299998`，8-bit
+量化后就是全黑）。两支都按「确定性兜底」处理：
+
+- `[data-theme='oled']`：钉 `--tab-slot-bg: #111112`（与实得值差 1 阶），防止以后
+  把 pane 调回纯黑时槽底整段消失。
+- `[data-theme='contrast']`：
+  - `--tab-slot-bg: #141414`（比纯黑 pane 高 8 阶，符合该主题「线必须看得见」的语义）；
+  - `--tab-hover-face: rgba(255, 255, 255, 0.18)`（继承的 5.8% 在纯黑上几乎隐形）；
+  - `--tab-seam: rgba(255, 255, 255, 0.25)`（黑色暗缝在纯黑上不可见，换细白线；
+    idle 档按 24% 派生为 6% 白，仍是可见的弱白线）。
+  - 其余主题不覆盖，继续吃 oklab 派生 + 中性白/黑叠加（midnight L=0.219、
+    dusk L=0.270、forest L=0.236，均无需补值）。
+
+**末签激活 + 12px 尾垫的裁切核对**（Puppeteer，contrast，单页签激活）：
+strip 右缘 683.2、内容右缘 671.2（= item 右缘）、右脚右缘 679.2（item 右缘 + 8），
+到 strip 右缘仍余 **4px**；`scrollWidth = clientWidth = 118`，没有额外横向行程。
+反圆角半径 8px < 12px 尾垫，整只脚落在满槽段内，不会提前掉进 48px 渐变区。
+
+`lint:css` 18 处、`lint:text` 62 处存量提示，无新增。
+
+### 86.27 分组芯片与激活签之间多出一根淡灰竖线（2026-12-01）
+
+**症状**：折叠分组芯片（蓝色方块）右侧、紧贴激活签左弧肩处留着一根 1px×14 的淡灰线。
+
+**根因**：这根线是 `.editor-tabs__chip--collapsed::after`（§86.19 加的右侧分隔线），
+只排除了「芯片是可见末位」（`--tail`）；普通页签那条「紧邻激活签时隐没」的规则是
+`:has(+ .editor-tabs__item--active)`，而折叠组的成员留在 DOM 里只是 `display: none`，
+芯片的相邻兄弟是**隐藏组员**、不是激活签 —— `:has(+ …)` 够不到真正的可见右邻，
+于是这条线漏网。
+
+**修法**：
+- 脚本侧新增 `chipsBeforeActive`（EditorTabs.vue）：从每枚芯片往后跳过 `hidden` 项，
+  看第一个**可见**项是不是 `paneFocusedTabId`，是就把芯片 key 收进集合；模板据挂
+  `--before-active`。这样不受隐藏组员干扰，也不依赖 CSS 的可见性判断。
+- 样式侧补 `.editor-tabs__chip--collapsed.editor-tabs__chip--before-active::after
+  { display: none }`（EditorTabs.vue 芯片分隔线一节），与普通页签隐没同一条口径。
+
+**验证**（Puppeteer，1400×900；新建 b.cpp / c.cpp 三页签，把 main.cpp 加入新组并折叠）：
+- 激活 b.cpp（紧邻芯片）：芯片 `class` 含 `--before-active`，`::after` 为 **none**。
+- 再激活 c.cpp（芯片与激活签之间隔着未激活的 b.cpp）：`--before-active` 摘除，
+  `::after` 恢复 **block**，说明只藏「紧邻激活」这一种，正常分隔线不受影响。
+- `lint:css` 18 处、`lint:text` 62 处存量提示，无新增。截图
+  `.tmp/tabs-chip-divider-86.27.png`。
+
+### 86.28 复核：折叠组内 / 组边的分隔线（2026-12-01，承接 §86.27）
+
+把 `--before-active` 的判据收紧到**折叠芯片**（展开态本来就不画这根线，不必挂标），
+并逐一实测三种状态下组内外的每条 `::after`：
+
+| 状态 | 芯片 | 组内隐藏成员 | 激活成员 / 组外邻签 |
+| --- | --- | --- | --- |
+| 展开，激活在组内 | 无 `--before-active`；无分隔线（content: none） | 否 | 激活签的 ::after 是右脚；组内相邻非激活签照常画线 |
+| 展开，激活在组外 | 无标；无分隔线 | 否 | 挨着激活签的那一枚仍按 `:has(+ .active)` 隐没 |
+| 折叠，激活被挤出组 | `--before-active` + `::after` **none** | `display:none`、宽 0、`::after` **none** | 继任激活签的 ::after 是右脚 |
+
+结论：
+- 折叠组**内部**不可能残留分隔线 —— 成员是 `display: none`，伪元素随之不渲染；
+- 新规则只作用于 `.editor-tabs__chip--collapsed...::after`，展开态芯片、组内成员、
+  组外普通页签的分隔线逻辑都不受影响；
+- 折叠时若激活签原本在组内，会自动移交给组外下一枚可见页签（实测 main.cpp 折叠后
+  b.cpp 接任激活），继任签的左脚 / 右脚与分隔线均正常。
+
+`lint` 存量 18 / 62，无新增。
+
+### 86.29 运行 / 运行全部：柔光语义微胶囊（2026-12-01）
+
+**用户口径**：实心亮绿块太突兀、按钮偏厚重；改成与 AC 徽标一致的柔光微胶囊。
+
+**Token（base.css）**——主钮绿语义、次钮中性白（绿只留给全跑）：
+- 深色（`:root`，等价于 data-scheme=dark）：`--run-accent #3fb950`、`--run-fg #56d364`，
+  底 14% / 悬停 20% / 按下 26%，描边 28% / 悬停 44%；次钮白 5% / 8% / 11%，
+  描边 10% / 16%，字 `--text-active` → 悬停 `--text`。
+- 浅色：`#1a7f37` / `#146c2e`，底 10% / 15% / 20%，描边 24% / 38%；
+  次钮黑 4% / 6% / 9%，描边 10% / 16%。
+- contrast：`#7ee787` 字与 accent，底 20% / 28% / 36%，描边 68% / 88%；
+  次钮白 10% / 16% / 22%，描边 32% / 52%，字纯白。
+- 其余深色主题（midnight / dusk / forest / oled）继承深色组；透明叠加只改明度，
+  不改色相，实测无异常。浅色命名主题继承 data-scheme=light。
+- 旧 `--run-green*` 保留：导览页 CTA（guide.css）仍用它，语义不同。
+
+**几何与状态**（TestPanel.vue）：
+- 两枚按钮 `28px` 高 / `padding 0 10px` / 圆角 `6px` / 字号 `12px` / 图标 `13px`
+  （模板 `:size` 14 → 13）；窄容器收起文案时正方形也由 30 → 28。
+- `:hover` 走 `html.is-hoverable` 门；补 `:active`（再深一档）、`:focus-visible`
+  （主钮 `--run-ring-hover` 描边环，次钮文字色 55% 环）、`:disabled`（0.45）。
+- 同语义的两处一并换色：`TestCaseTabs` 的 `.workbench__run`（28px 不变，padding 10、
+  描边 + 三态）；横向页脚的 `.run-inline`（保留 36px 通栏体量，只换柔光配色）。
+- 本仓库没有「运行中切成停止」的按钮，故 `--stop-*` 未落地；运行中仍是禁用态。
+
+**实测**（Puppeteer，1400×900，切到评测 / 分项标签并添加一条样例）：
+| 主题 | 主钮（字 / 底 / 描边） | 次钮（字 / 底 / 描边） |
+| --- | --- | --- |
+| 深色 | #56d364 / 14% / 28% | rgb(181,181,181) / 5% 白 / 10% 白 |
+| 深色悬停 | 同上 / 20% / 44% | — |
+| 浅色 | #146c2e / 10% / 24% | rgb(67,67,67) / 4% 黑 / 10% 黑 |
+| contrast | #7ee787 / 20% / 68% | #fff / 10% 白 / 32% 白 |
+
+三档几何均为 `28px / 10px / 6px / 12px / 图标 13`。截图
+`.tmp/run-buttons-{dark,light,contrast}-86.29.png`；`lint` 存量 18 / 62，无新增。
+
+### 86.30 运行按钮去描边 + 底色明度补偿（2026-12-01，承接 §86.29）
+
+**用户口径**：整站按钮语言是「无描边纯色块胶囊」（`>_ 评测`、`样例 1`、AC 徽标），
+只有底部两颗运行钮多了 1px 线框。去掉线，但要用底色把轮廓补回来。
+
+**Token（base.css）**：
+- 深色（`:root`）：`--run-bg` 14% → **18%**、悬停 20% → **26%**、按下 26% → **32%**；
+  次钮 `--run-sec-bg` 5% → **7.5%** 白、悬停 8% → **12%**、按下 11% → **16%**；
+  `--run-ring` / `--run-ring-hover` / `--run-sec-ring(-hover)` 全置 **transparent**。
+- 浅色：绿底 10% → **13%**、悬停 20%、按下 26%；次钮黑底 4% → **5.5%**、
+  悬停 9.5%、按下 13%；四支 ring 同样 transparent。
+- contrast：**保留原有描边**（绿 68% / 88%、白 32% / 52%）与 20% 底，不动 ——
+  符合高对比度规范；由于变量在主题块里覆盖，深 / 浅色的 transparent 不会串进来。
+- 组件侧仍写 `border: 1px solid var(--run-ring)`：线透明但占位不变，盒子尺寸零改动；
+  `background-clip` 默认 border-box，底色仍然铺满圆角外沿，不会内缩发虚。
+
+**⚠️ 焦点环必须改**：深 / 浅色下 `--run-ring-hover` 已是 transparent，键盘
+`:focus-visible` 不能再吃它 —— `.btn-run-all` / `.workbench__run` / `.run-inline`
+统一改成实色 `outline: 2px solid var(--run-accent)`；次钮仍用自身文字色 55%。
+鼠标悬停只提亮底色（`border-color` 两端都是 transparent，不会闪边）。
+
+**实测**（Puppeteer，1400×900，分项标签 + 一条样例）：
+| 主题 | 主钮 底 / 描边 | 次钮 底 / 描边 |
+| --- | --- | --- |
+| 深色 | 18% `/ transparent`（悬停 26%） | 7.5% 白 `/ transparent` |
+| 浅色 | 13% `/ transparent` | 5.5% 黑 `/ transparent` |
+| contrast | 20% `/ 68%` 绿 | 10% 白 `/ 32%` 白 |
+
+键盘焦点：`:focus-visible = true`，`outline: solid 2px rgb(63, 185, 80)`（实色 accent，
+不依赖 ring token）。截图已按三主题重拍：`.tmp/run-buttons-{dark,light,contrast}-86.29.png`
+（深 / 浅色为无框胶囊，contrast 仍有线）。`lint` 存量 18 / 62，无新增。

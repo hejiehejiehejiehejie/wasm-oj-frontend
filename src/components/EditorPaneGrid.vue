@@ -705,6 +705,10 @@ function beginResize(event, splitter) {
   window.addEventListener('pointermove', onResizeMove)
   window.addEventListener('pointerup', endResize)
   window.addEventListener('pointercancel', endResize)
+  // 系统手势（边缘回划 / 通知栏 / 来电）会把整串指针事件吞掉：补两条与主分隔条同款的兜底，
+  // 否则 resizingId 永远挂着，那条缝的 `.is-active` 一直亮（2026-12-01 加）。
+  window.addEventListener('blur', endResize)
+  document.addEventListener('visibilitychange', onResizeVisibility)
 }
 
 function onResizeMove(event) {
@@ -741,6 +745,11 @@ function onResizeMove(event) {
   setRatio(drag.id, ratio)
 }
 
+/** 页面转到后台 = 已经没人在按住缝了，按松手收尾（见 beginResize 里的兜底注册） */
+function onResizeVisibility() {
+  if (document.visibilityState === 'hidden') endResize()
+}
+
 function endResize() {
   drag = null
   resizingId.value = null
@@ -750,6 +759,8 @@ function endResize() {
   window.removeEventListener('pointermove', onResizeMove)
   window.removeEventListener('pointerup', endResize)
   window.removeEventListener('pointercancel', endResize)
+  window.removeEventListener('blur', endResize)
+  document.removeEventListener('visibilitychange', onResizeVisibility)
 }
 
 /* ------------------------------------------------------------ 双击复位

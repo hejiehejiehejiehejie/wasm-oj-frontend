@@ -1080,7 +1080,7 @@ onBeforeUnmount(() => {
             :disabled="runAllDisabled"
             @click="emit('run-all')"
           >
-            <AppIcon name="list-video" :size="14" />
+            <AppIcon name="list-video" :size="13" />
             <span class="workbench__run-label">{{ t('tests.panel.runAllLabel') }}</span>
           </button>
         </AppTooltip>
@@ -2217,9 +2217,10 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* 「运行全部」：与评测栏底栏那颗主钮同一套实心语汇（2026-11-24）——
-   28px 高、6px 圆角、零描边、--run-green 实心填充 + --run-green-text 字色，
-   是轨底唯一的绿色焦点。 */
+/* 「运行全部」：与评测栏底栏那颗主钮同一套**无框纯柔底**语汇（2026-12-01）——
+   28px 高、6px 圆角、绿 18% 柔底 + #56d364 字（token 见 base.css；描边 token 在
+   深 / 浅色下 transparent，只有 contrast 保留线），是轨底唯一的绿语义焦点，
+   不再是实心亮绿块。 */
 .workbench__run {
   display: inline-flex;
   align-items: center;
@@ -2227,20 +2228,34 @@ onBeforeUnmount(() => {
   gap: 5px;
   width: 100%;
   height: 28px;
-  padding: 0 11px;
-  border: 0;
+  padding: 0 10px;
+  border: 1px solid var(--run-ring);
   border-radius: 6px;
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
-  color: var(--run-green-text);
-  background: var(--run-green);
+  color: var(--run-fg);
+  background: var(--run-bg);
   white-space: nowrap;
-  transition: background-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+  transition:
+    background-color 0.14s ease,
+    color 0.14s ease,
+    border-color 0.14s ease,
+    opacity 0.14s ease;
 }
 
 :where(html.is-hoverable) .workbench__run:hover:not(:disabled) {
-  background: var(--run-green-hover);
+  background: var(--run-bg-hover);
+  border-color: var(--run-ring-hover);
+}
+
+.workbench__run:active:not(:disabled) {
+  background: var(--run-bg-active);
+}
+
+.workbench__run:focus-visible {
+  outline: 2px solid var(--run-accent);
+  outline-offset: 1px;
 }
 
 .workbench__run:disabled {

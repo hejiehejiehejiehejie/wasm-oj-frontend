@@ -313,6 +313,30 @@ const stripItems = computed(() => {
    ≥2 格（多文件、开了设置页签、建了分组）走普通 --tabs-idle-vis 半隐档。 */
 const isSingleTab = computed(() => stripItems.value.length === 1)
 
+/**
+ * 折叠芯片右侧那根竖线的例外：右邻（跳过隐藏组员后的第一个**可见**项）是激活签时
+ * 要藏掉（2026-12-01 用户实拍：蓝色组块右侧、激活签左弧肩旁多出一根淡灰线）。
+ * 只算**折叠**芯片 —— 展开态本来就不画这根线，不必挂标（避免类名噪音）。
+ * 不能写成 CSS `:has(+ .editor-tabs__item--active)` —— 折叠组的成员留在 DOM 里
+ * 只是 display: none，芯片的相邻兄弟是隐藏组员而不是激活签；这里在数据侧跳过
+ * hidden 项找到真正的可见右邻，模板据此挂 `--before-active`。
+ */
+const chipsBeforeActive = computed(() => {
+  const set = new Set()
+  const items = stripItems.value
+  for (let i = 0; i < items.length; i += 1) {
+    const chip = items[i]
+    if (chip.kind !== 'chip' || !chip.group?.collapsed) continue
+    for (let j = i + 1; j < items.length; j += 1) {
+      const next = items[j]
+      if (next.hidden) continue
+      if (next.id === paneFocusedTabId.value) set.add(chip.key)
+      break
+    }
+  }
+  return set
+})
+
 function onMouseDown(event, id) {
   // 中键关闭（auxclick 在部分时机不一致，统一在 mousedown 处理）
   if (event.button === 1) {
@@ -1700,6 +1724,7 @@ function onTabEnter(el) {
             'editor-tabs__chip--dragging': draggingId === `group:${item.group.id}`,
             'editor-tabs__chip--settling': settlingGid === item.group.id,
             'editor-tabs__chip--tail': item.stripLast,
+            'editor-tabs__chip--before-active': chipsBeforeActive.has(item.key),
           }"
           :style="{ '--group-c': `var(--group-${item.group.color})` }"
           :data-group-id="item.group.id"
@@ -1935,6 +1960,11 @@ function onTabEnter(el) {
   --tabs-vis: var(--tabs-idle-vis, 1);
   --tab-slot-vis: var(--tab-slot-idle, transparent);
   --tab-seam-vis: var(--tab-seam-idle, none);
+  /* 显影时序（2026-12-01 用户口径「快进慢出」）：默认（移回代码区）340ms 缓慢呼气，
+     进入悬停 / 拖拽态时被下面那两条规则改写成 160ms 干脆跟手。CSS 过渡取**变化后**
+     的 transition-* 值，所以进来用快的、回退用慢的，不需要 JS。 */
+  --tabs-fade: 340ms;
+  --tabs-ease: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* 单页签静默档（2026-11-30）：特异性 (0,3,0) 压过上面的默认档；
@@ -1955,6 +1985,26 @@ function onTabEnter(el) {
   --tabs-vis: 1;
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
+  --tabs-fade: 160ms;
+  --tabs-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* 触屏补丁（2026-12-01 用户口径「触屏模式下，让标签栏的悬停高亮固定下来」）：
+   触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability 就摘掉 is-hoverable，
+   槽底与右侧那条微光渐变拖尾便永远停在 idle 半隐档（单页签更是全隐），于是
+   标签栏在平板上总像没被点亮。这里把**悬停档常驻**给「此刻没有可悬停指针」的环境：
+   微光拖尾 / 槽底 / 暗缝一律按 full 显影，观感与桌面把指针停在条带上一致。
+   ⚠️ 判据是 html:not(.is-hoverable)（此刻的输入能力），不是 @media (hover: none)：
+   触屏本插着鼠标、或手机开了桌面版网站时媒体查询判不了「这一次是手指」，
+   而 is-hoverable 正是全站唯一那份按输入事件算出来的答案（见 hoverCapability.js）。
+   鼠标 / 触控笔一动，is-hoverable 回来，这条随即失效，交还给真正的 :hover 拉档。 */
+:where(html:not(.is-hoverable)) .editor-tabs,
+:where(html:not(.is-hoverable)) .editor-tabs.is-single-tab {
+  --tabs-vis: 1;
+  --tab-slot-vis: var(--tab-slot-full, transparent);
+  --tab-seam-vis: var(--tab-seam-full, none);
+  --tabs-fade: 160ms;
+  --tabs-ease: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 .editor-tabs__strip {
@@ -1973,14 +2023,17 @@ function onTabEnter(el) {
      见 .editor-tabs 那三条规则），这里的 background-color 与 box-shadow 直接吃。不用伪元素 + opacity 的原因：
      条带是滚动容器，abspos 伪元素会随内容滚（槽色与缝必须钉在**可见盒**上，
      背景与 inset 阴影天然如此），而 opacity 会连页签一起隐掉。background-color
-     与等长影子列表的 box-shadow 都可插值，220ms 平滑显隐 —— 与 rest 侧伪元素的
-     opacity 过渡同一支缓动（下同），三处一层不差地同步沉浮。
+     与等长影子列表的 box-shadow 都可插值，走 --tabs-fade / --tabs-ease 平滑显隐
+     （默认 340ms 沉降、悬停 / 拖拽 160ms 跟手）—— 与 rest 侧伪元素的 opacity 过渡
+     同一组时序，三处一层不差地同步沉浮。
      浅色段把全部三档显影 token 显式定义为透明 / none（⚠️ 不写就会继承深色段的
      定义，浅色会被污染 —— 第四次踩同一个坑，这次直接预防）。 */
   background-color: var(--tab-slot-vis, transparent);
+  /* 快进慢出（2026-12-01）：默认 340ms 缓慢沉降；悬停 / 拖拽态由根节点的 --tabs-fade
+     改写为 160ms，指针进来的那一下干脆跟手。 */
   transition:
-    background-color 220ms cubic-bezier(0.22, 0.61, 0.36, 1),
-    box-shadow 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+    background-color var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1)),
+    box-shadow var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1));
   /* 暗缝线（2026-11-30 用户口径）：只铺在**有页签的条带**底部，比编辑区更暗一档、
      读成「页签与编辑区之间的物理微缝」而非反光。页签画在它之上 —— 激活签是实色
      洞口正好把它盖住，缝只在未选中签底下与右尾垫上可见，随后在 rest 里随槽底
@@ -2010,17 +2063,18 @@ function onTabEnter(el) {
      现在按「贴端缘不画」处理，预留整个作废。条内所有坐标数学 —— SVG 绝对定位、
      measureGroupLines 的 rect 换算、useTabDrag 的 offsetLeft 槽位 —— 以条带边界
      为原点，与内边距无关。
-     **2026-11-29 方案一改「右独留 16px」**：条带收缩到内容宽之后，末位激活签的右脚
-     （::after 伸到盒右缘外 8px）再无条带的多余宽度可落、会被滚动容器裁平 —— 十八改
-     「贴端缘不画」的前提（条带铺满全宽、右向脚恒有地方落）不复存在，而那只脚又
-     **不能**关（用户 2026-10-20 口径：末位选中签要与左边对称地摊出去）。所以右端
-     以 16px 尾垫的形式把预留请回来：脚落在垫上、垫是槽色，观感与「脚落进条带空白」
-     逐像素相同。左端维持 0（is-strip-first 照旧关左脚）。尾垫宽与 base.css
-     --tabs-rest-image 渐变的 stop 是一组，改一处要同步看另一处。
+     **2026-11-29 方案一改「右独留尾垫」，2026-12-01 由 16px 收到 12px**：条带收缩到
+     内容宽之后，末位激活签的右脚（::after 伸到盒右缘外 8px）再无条带的多余宽度可落、
+     会被滚动容器裁平 —— 十八改「贴端缘不画」的前提（条带铺满全宽、右向脚恒有地方落）
+     不复存在，而那只脚又**不能**关（用户 2026-10-20 口径：末位选中签要与左边对称地
+     摊出去）。所以右端以 12px 尾垫的形式把预留请回来（刚好包住 8px 右脚 + 4px 余量），
+     脚落在垫上、垫是槽色，观感与「脚落进条带空白」逐像素相同。左端维持 0
+     （is-strip-first 照旧关左脚）。尾垫宽与 base.css --tabs-rest-image 渐变是一组
+     （12 + 48 = 60px 拖尾），改一处要同步看另一处。
      拖拽兼容性（已核）：useTabDrag 的移动钳制用 clientWidth（含尾垫）→ 被拖块能推进
      垫区；端缘标记 dragEdge 的判据用槽位模型的内容总宽（不含尾垫）→ 拖到垫区即触发
      edge='last'，与旧行为一致。 */
-  padding: 0 16px 0 0;
+  padding: 0 12px 0 0;
 }
 
 .editor-tabs__strip::-webkit-scrollbar {
@@ -2028,22 +2082,22 @@ function onTabEnter(el) {
 }
 
 /* 「右侧空白」占位（2026-11-29，方案一）：条带收缩后行内剩下的全部宽度都归它，
-   用 --tabs-rest-image（深色：槽色多段 ease-out 渐隐，40px 内化完）把槽色平滑化开、
+   用 --tabs-rest-image（深色：槽色 7 段 S 型柔肩，48px 内化完）把槽色平滑化开、
    透出外层顶栏暗底 —— 亮面收敛到「有页签的地方」，右侧几百像素彻底安静。
-   条带自身已垫 16px 槽色尾垫托住末位激活签的右脚，这里从 0 起渐隐即可：
-   「末签之后」实得 16px 实槽 + 16→56px 渐隐带（2026-11-30 方案三：拖尾由 120px
-   砍到 56px、线性换多段先快后慢 —— 线性渐变的起止折痕偏硬、拖尾偏长，在近黑底上
-   读成「屏幕漏光」；收短 + 非线性衰减后只剩「托住反圆角外沿」的一点点余韵）。
+   条带自身已垫 12px 槽色尾垫托住末位激活签的右脚，这里从 0 起渐隐即可：
+   「末签之后」实得 12px 实槽 + 12→60px 渐隐带。2026-12-01 把拖尾从 16+40 的四段
+   折线改成 12+48 的 7 段 S 曲线：旧版首段 0→8px 暴跌 48%，在近黑底上会在尾垫接缝
+   处露出一条竖向折痕；新版先给 6px 只降 8% 的肩部再钟形收尾（详见 base.css 注释）。
    浅色段不定义该 token（回退 none → 全透明），露出外层 --bg-panel-head，
    与线上观感相同。pointer-events: none：纯背景层，命中一律穿到根节点。
    2026-11-30 微光总开关：渐变图与渐隐缝都搬进伪元素、走 **opacity** 显隐
    （background-image 渐变之间不可插值，opacity 可以），由根节点 --tabs-vis 驱动 ——
-   编辑态 0.35 半隐、单页签全隐、悬停 / 拖拽完整显影，与条带侧的
-   background-color / box-shadow 过渡同一支缓动、同一时长，三处同步沉浮。
+   编辑态 0.35 半隐、单页签全隐、悬停 / 拖拽完整显影。
+   2026-12-01 快进慢出：与条带同一组 --tabs-fade / --tabs-ease（默认 340ms 沉降，
+   悬停 / 拖拽 160ms 跟手），两处一层不差地同步沉浮。
    2026-11-30 补 ::after 暗缝线：条带底部那条实缝（--tab-seam-vis）在 rest 这边
-   接力 —— 前 8px 保持实缝（对齐条带尾垫，托住末位签右脚那段的读感），随后随槽底
-   在同一段落里化完（transparent 40px）。用渐隐的暗缝而不是直接断掉，是为了避免
-   「条带右端缝线戛然而止」的新接缝。 */
+   接力 —— 前 8px 保持实缝（对齐条带尾垫，托住末位签右脚那段的读感），随后提前
+   25% 于亮槽化完（34px），避免「条带右端缝线戛然而止」与尾端灰暗拖泥。 */
 .editor-tabs__rest {
   flex: 1 1 0;
   min-width: 24px;
@@ -2058,7 +2112,7 @@ function onTabEnter(el) {
   pointer-events: none;
   background-image: var(--tabs-rest-image, none);
   opacity: var(--tabs-vis, 1);
-  transition: opacity 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
 .editor-tabs__rest::after {
@@ -2071,7 +2125,7 @@ function onTabEnter(el) {
   pointer-events: none;
   background: var(--tabs-rest-seam, none);
   opacity: var(--tabs-vis, 1);
-  transition: opacity 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, cubic-bezier(0.4, 0, 0.2, 1));
 }
 
 .editor-tabs__item {
@@ -2190,8 +2244,8 @@ function onTabEnter(el) {
    - 触屏上这层高光会**粘住**（点完之后指针已经离开，高光留在原地），统一走
      html.is-hoverable（services/hoverCapability.js）闸门挡掉。
    - 必须写在 .editor-tabs__item--active 那组**之前**，靠顺序让选中色胜出。
-   - 高光与选中签**同构**（都是 `8px 8px 0 0`），所以下面 `:hover` 把盒自身的圆角归零不是
-     「换形状」，只是别让盒上再挂一个会过渡的 8px、与 ::before 错拍（激活签由
+   - 高光块 2026-12-01 起左右各内缩 2px、圆角 7px（见下一条），不再与选中签等宽同构；
+     盒自身的圆角仍需归零，免得盒上挂一个会过渡的 8px、与 ::before 错拍（激活签由
      `--active:hover` 同特异性写回，见下面选中段）。 */
 :where(html.is-hoverable) .editor-tabs__item:hover {
   /* 底色交给下一条的 ::before；自身透明，否则整盒又铺一层实色、把底部那段渐变盖死。 */
@@ -2202,39 +2256,52 @@ function onTabEnter(el) {
   border-radius: 0;
 }
 
-/* 悬停高光块（2026-10-20 加；2026-11-12 改成「上实下隐」的天幕渐变；2026-11-30 上午
-   曾改「内缩圆角块」、同日随悬停形状一并改回本版）：顶边、宽度、顶部圆角与选中态逐项
-   重合（见上一条），只有底部的**不透明度**是渐变的 —— 高光在脚部那 8px 里自己化掉，
-   不留下任何一条能与别的东西「相撞」的边。
+/* 悬停天幕（2026-10-20 加；2026-11-12 改成「上实下隐」；2026-12-01 去平台期重做）：
+   顶边追平选中签上檐（整数 -2px，避免 1x 屏上半像素取整抖动），左右各内缩 2px、
+   圆角同步收到 7px —— 与激活签的反圆角、相邻页签之间都留出呼吸缝，不互相刮擦。
+   曲线由「0–50% 平涂 → 80% 折 45% → 100% 归零」改成 **6 段连续余弦衰减**：
+   0% / 18% / 40% / 62% / 82% / 100% 对应 100% / 92% / 68% / 38% / 14% / 0。
+   旧版在文字正中央（50%）有一道斜率突变的水平折痕；新版一路丝滑到底，像天幕漫射。
+   峰值 --tab-hover-face 从 4.5% 补到 5.8%（浅色 6.2%）：连续衰减的积分面积只有
+   旧版约 53%，补高后总视觉重量仍是 ~0.031，顶部更透、脚部更轻。
+   进出时序（2026-12-01）：进 110ms 零延迟跟手、出 200ms 柔散 —— 横扫一排页签时
+   有流光跟随感，而不是生硬切换。靠 opacity 过渡实现，所以伪元素必须常驻、默认
+   opacity: 0，不能再只在 :hover 里创建。
    排除三种状态：
    - `--active`：选中页签有自己的底色（贴底、连编辑区），悬停不该再叠一块；
      ⚠️ 必须排除还因为激活签的 ::before 是它的左脚（见下面选中段）—— 内容式
      `content: ''` 一旦落上去就把脚顶掉了；
    - `--pressing`：长按进度要**整盒**（进度从整块底色走到 --bg-tab-hover，见下面那条）；
    - `--dragging`：拖动中页签已浮起，整盒底色才像「被拎起来的那一张」。
-   `z-index: -1` 落在内容之下 —— 由页签自己的 `isolation: isolate` 兜住，不外泄到条带。
-   ⚠️ 渐变只在**最后 20%**（≈8px）里降到透明，50% 之前必须是实色：这一段是页签的主视觉，
-   一早就开始渐变会让高光整体「发灰、没底气」（2026-11-12 实测 45% 那一档放在 60% 处就虚了）。
-   ⚠️ 高光面用 --tab-hover-face（2026-11-30 亮度收口定档：深色白 4.5% / 浅色黑 5% 的
-   平涂档，比槽底微亮一阶即止 —— 旧版「--bg-tab-hover 掺 3% --text ≈ +5 阶」的提亮随
-   「抢风头」复盘废弃）。渐变的四个位置（0 / 50% / 80% / 100%）与旧版逐字一致，只换了
-   面色 —— 形状与亮度两个维度从此各管各的，再调谁都不带谁。 */
-:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging)::before {
+   `z-index: -1` 落在内容之下 —— 由页签自己的 `isolation: isolate` 兜住，不外泄到条带。 */
+:where(html.is-hoverable) .editor-tabs__item:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging)::before {
   content: '';
   position: absolute;
-  /* 顶 -2.5 = 追平选中签的上檐；左右 0 = 与盒同宽；底 0 = 铺到底，靠渐变消隐而不是靠收边 */
-  inset: -2.5px 0 0 0;
+  /* 顶 -2：整数追平上檐；左右 2 = 呼吸缝；底 0 = 铺到底，靠渐变消隐而不是靠收边 */
+  inset: -2px 2px 0 2px;
   background: linear-gradient(
     180deg,
     var(--tab-hover-face) 0%,
-    var(--tab-hover-face) 50%,
-    color-mix(in srgb, var(--tab-hover-face) 45%, transparent) 80%,
+    color-mix(in srgb, var(--tab-hover-face) 92%, transparent) 18%,
+    color-mix(in srgb, var(--tab-hover-face) 68%, transparent) 40%,
+    color-mix(in srgb, var(--tab-hover-face) 38%, transparent) 62%,
+    color-mix(in srgb, var(--tab-hover-face) 14%, transparent) 82%,
     transparent 100%
   );
   /* 上圆下平，与页签本体同构；下两角是直角但已经化到透明，看不出角 */
-  border-radius: 8px 8px 0 0;
+  border-radius: 7px 7px 0 0;
+  /* 常驻但透明：opacity 过渡才有「进入 / 离开」两段可插值的过程 */
+  opacity: 0;
   z-index: -1;
   pointer-events: none;
+  /* 离开时 200ms 柔散；进入的 110ms 写在下面 :hover 里（过渡取变化后的值） */
+  transition: opacity 200ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active):not(.editor-tabs__item--pressing):not(.editor-tabs__item--dragging)::before {
+  opacity: 1;
+  transition-duration: 110ms;
+  transition-timing-function: cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
 /* 选中：**只有底色**（2026-10-10 起不再有顶部高亮条）。点选页签看见的动画就是
@@ -2269,8 +2336,8 @@ function onTabEnter(el) {
      净效果就是上缘抬了 2.5px、下缘一个像素没动（仍铺到条带底缘、与编辑区连成一片，
      两只脚照旧接得上）。
      圆角不用另给：影子继承 border-radius，抬起后露出的那段弧仍是 8px，与盒子自己的顶角同心。
-     ⚠️ 两处同值 2.5：这里、脚本的 TAB_RAISE（包络线顶边靠它算）。悬停高光块已于
-     2026-11-30 改成内缩圆角块、不再追平这道檐（见上面悬停段），第三处同源已解耦。 */
+     ⚠️ 两处同值 2.5：这里、脚本的 TAB_RAISE（包络线顶边靠它算）。悬停天幕 2026-12-01
+     起用整数 -2px 上檐（半像素在 1x 屏会抖），与这里差 0.5px —— 刻意接受，换整数取整。 */
   box-shadow: 0 -2.5px 0 0 var(--bg-tab-active);
 }
 
@@ -2680,7 +2747,11 @@ function onTabEnter(el) {
 /* 折叠芯片右侧的竖线（2026-11-30 晚）：折叠后组只剩一枚实心色块，右邻页签只画自己的
    右缘线，色块右边就空了。在芯片右缘外 4px（6px 空隙内）补一条与页签同规格的
    1px × 14px 竖线；芯片是可见单元末位时不画（右端没有页签可分隔）。
-   伪元素画在盒子外，芯片本身没有 overflow: hidden（见上方注释），不会被裁掉。 */
+   伪元素画在盒子外，芯片本身没有 overflow: hidden（见上方注释），不会被裁掉。
+   **右邻是激活签时也不画**（2026-12-01 用户实拍：蓝块右侧、激活签左弧肩旁多出一根
+   淡灰线）—— 与「普通页签紧邻激活签时隐没」同一条口径。折叠组的隐藏组员还占着 DOM，
+   CSS `:has(+ .active)` 够不到真正的可见右邻，所以由脚本侧的 chipsBeforeActive
+   跳过 hidden 项后挂 `--before-active`。 */
 .editor-tabs__chip--collapsed:not(.editor-tabs__chip--tail)::after {
   content: '';
   position: absolute;
@@ -2691,6 +2762,10 @@ function onTabEnter(el) {
   transform: translateY(-50%);
   background: var(--tab-divider);
   pointer-events: none;
+}
+
+.editor-tabs__chip--collapsed.editor-tabs__chip--before-active::after {
+  display: none;
 }
 
 .editor-tabs__chip-name {

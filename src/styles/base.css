@@ -56,9 +56,11 @@
      仍然**不要复用 --bg-hover-soft** —— 贴上来几乎看不见；--bg-hover 又亮过头。 */
   --bg-tab-hover: #28282a;
 
-  /* 悬停态收口（2026-11-30 用户口径：悬停不再抢激活态的风头）：
-     - --tab-hover-face：非激活页签的悬停高光块 —— 一档极淡平涂（旧版「天幕渐变 +
-       弧顶高光」废弃，那圈偏亮的顶檐会让悬停签反过来压过激活签）；只比槽底微亮一阶；
+  /* 悬停态收口（2026-11-30 用户口径：悬停不再抢激活态的风头；2026-12-01 曲线重调）：
+     - --tab-hover-face：非激活页签的悬停天幕峰值色。2026-12-01 起天幕由「0–50% 平涂
+       再下坠」改成 6 段连续余弦衰减（见组件 ::before），积分面积从峰值 76% 降到约
+       53%，所以峰值从 0.045 补到 0.058（浅色 0.05 → 0.062）—— 顶部更透亮、脚部更轻，
+       总视觉重量与旧版持平（约 0.031），仍只比槽底微亮一阶，不抢激活签；
      - --tab-divider：相邻未选中页签之间的 1px×14px 短竖线；
      - --tab-text-hover：悬停文字档，取 --text 与 --text-dim 的 **6:4 实色混合**，
        刚好夹在「未选中（--text-dim）」与「激活（--text）」之间（深色下：
@@ -67,7 +69,7 @@
        实测只剩 ~64% 白，和未选中几乎分不开，三档读成两档；
      - --tab-close / --tab-close-hover：页签 × 的两档（默认 50% 白，指针压到 × 上
        提到 80% 白）—— 上限仍低于激活签文字，保证选中格恒为顶栏最清晰的一格。 */
-  --tab-hover-face: rgba(255, 255, 255, 0.045);
+  --tab-hover-face: rgba(255, 255, 255, 0.058);
   --tab-divider: rgba(255, 255, 255, 0.06);
   --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
   --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
@@ -96,39 +98,51 @@
        静态百分位的 color-mix 没这个问题。⚠️ 浅色段必须显式覆盖全部六支（不写就
        继承这里的定义，浅色被污染 —— 同一个坑第四次，直接预防）；
      - --tab-slot-bg：条带槽色原档 —— 97% 编辑区 + 3% 白 ≈ #1b1b1c（2026-11-30
-       方案三再微压 1 阶：显影态即便拉满也更贴近编辑区，「托底」而非「亮面」）；
+       方案三再微压 1 阶：显影态即便拉满也更贴近编辑区，「托底」而非「亮面」；
+       2026-12-01 改 oklab 混白，带色相的深色主题不再发灰）；
      - --tabs-rest-image / --tabs-rest-seam：条带右侧空白（.editor-tabs__rest）的
-       槽色与暗缝拖尾，**多段 ease-out 衰减**（0→1、8px 0.52、24px 0.16、40px 化完，
-       2026-11-30 方案三：拖尾 120px 砍到 56px = 条带 16px 尾垫 + rest 40px；线性
-       渐变起止折痕偏硬，在近黑底上读成「屏幕漏光」，先快后慢只剩托住反圆角外沿的
-       余韵）。rest 侧走伪元素 opacity 显隐（渐变不可插值），颜色恒为原档。
-     ⚠️ 一组同源值：条带的 **16px 右尾垫**（组件侧 .editor-tabs__strip 的 padding，
-       托住末位激活签的右脚）与本渐变 stop 的换算 —— 拖尾总长 56px = 垫 16px +
-       rest 40px，两处改一处要同步看另一处。 */
+       槽色与暗缝拖尾。2026-12-01 重做为 **7 段 S 型柔肩**：0→6px 只降 8%，随后
+       14 / 24 / 34 / 42px 依次 72% / 42% / 18% / 5%，48px 归零 —— 斜率呈钟形，
+       接缝处不再有「16px 平垫 → 首段暴跌 48%」的竖向折痕。暗缝同曲线但**提前 25%**
+       退场（34px 化完），尾端不留偏脏的灰暗余韵。rest 侧走伪元素 opacity 显隐
+       （渐变不可插值），颜色恒为原档。
+     ⚠️ 一组同源值：条带的 **12px 右尾垫**（组件侧 .editor-tabs__strip 的 padding，
+       托住末位激活签向外 8px 的右脚）与本渐变 stop 的换算 —— 拖尾总长 60px =
+       垫 12px + rest 48px，两处改一处要同步看另一处。 */
   --tabs-bar-bg: var(--bg-editor-pane);
   --tab-seam: rgba(0, 0, 0, 0.42);
   --tabs-idle-vis: 0.35;
   --tabs-single-vis: 0;
-  --tab-slot-bg: color-mix(in srgb, var(--bg-editor-pane) 97%, #fff);
+  /* oklab 混白（2026-12-01）：纯中性深色下与 srgb 几乎一致，但 midnight / dusk / forest
+     这类带色相的深色主题不会因为白点混入而发灰。 */
+  --tab-slot-bg: color-mix(in oklab, var(--bg-editor-pane) 97%, #fff);
   --tab-slot-idle: color-mix(in srgb, var(--tab-slot-bg) 35%, transparent);
   --tab-slot-full: var(--tab-slot-bg);
   --tab-slot-single: transparent;
-  --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 35%, transparent);
+  /* idle 暗缝 35% → 24%（2026-12-01）：编辑态只保留结构暗示，不抢代码首行。 */
+  --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 24%, transparent);
   --tab-seam-full: inset 0 -1px 0 var(--tab-seam);
   --tab-seam-single: inset 0 -1px 0 transparent;
+  /* 右侧拖尾 2026-12-01 改 7 段 S 型柔肩：12px 尾垫 + 48px 渐变（总 60px）。
+     旧版 16 + 40 的四段折线在接缝处斜率由 0 突降到 -6%/px，极暗底上会看出竖向折痕；
+     新版 0→6px 只降 8%，随后 14/24/34/42px 依次 72/42/18/5%，48px 归零，斜率呈钟形。 */
   --tabs-rest-image: linear-gradient(
     to right,
-    var(--tab-slot-bg) 0,
-    color-mix(in srgb, var(--tab-slot-bg) 52%, transparent) 8px,
-    color-mix(in srgb, var(--tab-slot-bg) 16%, transparent) 24px,
-    transparent 40px
+    var(--tab-slot-bg) 0px,
+    color-mix(in srgb, var(--tab-slot-bg) 92%, transparent) 6px,
+    color-mix(in srgb, var(--tab-slot-bg) 72%, transparent) 14px,
+    color-mix(in srgb, var(--tab-slot-bg) 42%, transparent) 24px,
+    color-mix(in srgb, var(--tab-slot-bg) 18%, transparent) 34px,
+    color-mix(in srgb, var(--tab-slot-bg) 5%, transparent) 42px,
+    transparent 48px
   );
+  /* 暗缝比亮槽提前 25% 退场：34px 化完，尾端不再拖一小截偏脏的灰暗。 */
   --tabs-rest-seam: linear-gradient(
     to right,
-    var(--tab-seam) 0,
-    color-mix(in srgb, var(--tab-seam) 52%, transparent) 8px,
-    color-mix(in srgb, var(--tab-seam) 16%, transparent) 24px,
-    transparent 40px
+    var(--tab-seam) 0px,
+    color-mix(in srgb, var(--tab-seam) 78%, transparent) 8px,
+    color-mix(in srgb, var(--tab-seam) 32%, transparent) 20px,
+    transparent 34px
   );
 
   /* 页签分组的色板（2026-10-19 加，模仿 Chrome 的标签页组）：数据驱动 —— 组只存色名，
@@ -340,6 +354,33 @@
   --run-green: #238636;
   --run-green-hover: #2ea043;
   --run-green-text: #d2dcd5;
+
+  /* ---------------------------------------------- 运行按钮：无框纯柔底胶囊（2026-12-01）
+     用户口径：整站按钮语言是「无描边纯色块」（顶部 `>_ 评测`、`样例 1`、AC 徽标），
+     底部两颗运行钮不该是唯一带 1px 线框的例外。于是两条 ring 全置 transparent，
+     把原由描边承担的轮廓交给**底色补偿**：
+       · 主钮绿底 14% → **18%**（悬停 26% / 按下 32%），去线后与 AC 徽标同源；
+       · 次钮白底 5% → **7.5%**（悬停 12% / 按下 16%），与「样例 1」胶囊同体量。
+     组件侧仍写 `border: 1px solid var(--run-ring)`：线是透明的，尺寸不变、不用改盒子。
+     ⚠️ 深色就是本块（不带 data-scheme 属性即深色），不是 :root[data-scheme='dark']。
+     ⚠️ `--run-ring-hover` 在这里也是透明 —— 所以键盘焦点环**不能**再吃它，
+     组件里改成实色 `--run-accent`（见各按钮的 :focus-visible）。
+     ⚠️ contrast 主题自己保留 68% 描边（高对比度规范），覆盖本块即可自动生效；
+     不要退回实心 --run-green —— 它仍是导览页 CTA 的填充色。 */
+  --run-accent: #3fb950;
+  --run-fg: #56d364;
+  --run-bg: color-mix(in srgb, var(--run-accent) 18%, transparent);
+  --run-bg-hover: color-mix(in srgb, var(--run-accent) 26%, transparent);
+  --run-bg-active: color-mix(in srgb, var(--run-accent) 32%, transparent);
+  --run-ring: transparent;
+  --run-ring-hover: transparent;
+  --run-sec-fg: var(--text-active);
+  --run-sec-fg-hover: var(--text);
+  --run-sec-bg: color-mix(in srgb, #fff 7.5%, transparent);
+  --run-sec-bg-hover: color-mix(in srgb, #fff 12%, transparent);
+  --run-sec-bg-active: color-mix(in srgb, #fff 16%, transparent);
+  --run-sec-ring: transparent;
+  --run-sec-ring-hover: transparent;
 
   /* 状态色：文字色 + 底纹（用于卡片、输出块） */
   --ok: #89d185;
@@ -707,7 +748,7 @@
   /* 悬停态收口（同深色那支的说明）：浅色方向相反 —— 白底上「提亮」等于没有，悬停高光
      块用掺黑一档平涂；竖线同理掺黑。--tab-text-hover / --tab-close* 只引用 --text 与
      --text-dim（浅色段各自重定义），表达式与深色同一套；按防继承纪律仍显式写全。 */
-  --tab-hover-face: rgba(0, 0, 0, 0.05);
+  --tab-hover-face: rgba(0, 0, 0, 0.062);
   --tab-divider: rgba(0, 0, 0, 0.08);
   --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
   --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
@@ -835,6 +876,24 @@
   --run-green: #238636;
   --run-green-hover: #2ea043;
   --run-green-text: #ffffff;
+
+  /* 浅色运行按钮（2026-12-01 去线补偿）：描边透明后，绿底 10% → **13%**
+     （悬停 20% / 按下 26%），次钮黑底 4% → **5.5%**（悬停 9.5% / 按下 13%），
+     白底上去线不发虚。contrast 主题仍保留自己的描边。 */
+  --run-accent: #1a7f37;
+  --run-fg: #146c2e;
+  --run-bg: color-mix(in srgb, var(--run-accent) 13%, transparent);
+  --run-bg-hover: color-mix(in srgb, var(--run-accent) 20%, transparent);
+  --run-bg-active: color-mix(in srgb, var(--run-accent) 26%, transparent);
+  --run-ring: transparent;
+  --run-ring-hover: transparent;
+  --run-sec-fg: var(--text-active);
+  --run-sec-fg-hover: var(--text);
+  --run-sec-bg: color-mix(in srgb, #000 5.5%, transparent);
+  --run-sec-bg-hover: color-mix(in srgb, #000 9.5%, transparent);
+  --run-sec-bg-active: color-mix(in srgb, #000 13%, transparent);
+  --run-sec-ring: transparent;
+  --run-sec-ring-hover: transparent;
 
   --ok: #17803d;
   --fail: #c93c2c;
@@ -1090,6 +1149,10 @@
   --bg-tab-active: #0c0c0c;
   --bg-tab-hover: #212123;
   --bg-editor-pane: #0c0c0c;
+  /* OLED 槽底兜底（2026-12-01）：本主题的 pane 不是纯黑，oklab 实得约 #121212，
+     这里仍钉成确定性的一支 —— 以后若有人把 pane 调回 #000，槽底与 48px 拖尾不会
+     跟着一起「归零消失」。 */
+  --tab-slot-bg: #111112;
   /* 岛沿 --island-rim（2026-11-18 深夜「去线框化」方案二）：彻底归零 none，
      纯黑上分离全靠内芯/岛面与顶条的色阶。方案一（7% 白顶光刃）在 git 历史 11ca677。 */
   --island-rim: none;
@@ -1546,6 +1609,32 @@
   --bg-tab-active: #000000;
   --bg-tab-hover: #1c1c1e;
   --bg-editor-pane: #000000;
+  /* 高对比度两处覆盖（2026-12-01）：
+     ① oklab 在纯黑上的归零陷阱 —— `color-mix(in oklab, #000 97%, #fff)` 的 L=0.03，
+        反算回 8-bit sRGB 会量化成 #000000，亮槽与 48px 拖尾会整段消失。这里给一支
+        确定可见的暗灰（比 pane 高 8 阶，符合本主题「线必须看得见」的语义）。
+     ② 继承来的 5.8% 白天幕与黑色暗缝在纯黑上几乎隐形 —— 天幕提到 18%，暗缝换成
+        25% 白细线（idle 档按 24% 派生仍是一道可见的弱白线），与分隔条抬到 50% 白的
+        处理同一套逻辑。 */
+  --tab-slot-bg: #141414;
+  --tab-hover-face: rgba(255, 255, 255, 0.18);
+  --tab-seam: rgba(255, 255, 255, 0.25);
+  /* 高对比度运行按钮（2026-12-01）：浓度整体抬到 20% 底 / 68% 描边 / #7ee787 文字，
+     否则柔光胶囊在纯黑上会被读成「没有按钮」。次钮同样走高对比白，不借绿色。 */
+  --run-accent: #7ee787;
+  --run-fg: #7ee787;
+  --run-bg: color-mix(in srgb, var(--run-accent) 20%, transparent);
+  --run-bg-hover: color-mix(in srgb, var(--run-accent) 28%, transparent);
+  --run-bg-active: color-mix(in srgb, var(--run-accent) 36%, transparent);
+  --run-ring: color-mix(in srgb, var(--run-accent) 68%, transparent);
+  --run-ring-hover: color-mix(in srgb, var(--run-accent) 88%, transparent);
+  --run-sec-fg: #ffffff;
+  --run-sec-fg-hover: #ffffff;
+  --run-sec-bg: color-mix(in srgb, #fff 10%, transparent);
+  --run-sec-bg-hover: color-mix(in srgb, #fff 16%, transparent);
+  --run-sec-bg-active: color-mix(in srgb, #fff 22%, transparent);
+  --run-sec-ring: color-mix(in srgb, #fff 32%, transparent);
+  --run-sec-ring-hover: color-mix(in srgb, #fff 52%, transparent);
   --bg-raised: #0a0a0a;
   --bg-control: #1a1a1a;
   --bg-control-hover: #262626;
@@ -2218,14 +2307,18 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 }
 
 /* 按下 / 拖动 / 聚焦：0ms 立即亮。
-   除了 :active 还要认 `.is-active` —— 拖到窗格外、拖得快时指针早已离开热区，只靠 :active
-   会在拖动途中闪掉，所以「正在被拖的那一条」由使用方挂上这个类：分屏缝按 resizingId 逐条挂，
-   主分隔条按 dragging 挂（整段拖拽态；2026-10-30 起 dragging 还兼作「系统手势吞掉
-   pointerup」的兜底收尾判据，所以它与把柄的亮灭天然同寿）。
+   **只认 `.is-active` 与 `:focus-visible`，不再吃 `:active`**（2026-12-01 修）：
+   触屏 WebView 里 `:active` 是浏览器按 mousedown / mouseup 配对的，而分隔条在
+   pointerdown 里 `preventDefault()` 会抑制兼容鼠标事件 —— 某些内核（安卓 WebView /
+   部分 Safari）那一发 mouseup 收不到，`:active` 就粘在元素上不摘，用户看到的是
+   「点一下拖拽条，把柄一直亮着、像被按住」。`.is-active` 由使用方在 pointerdown
+   同步挂上、pointerup / pointercancel / blur 收尾时摘掉，与输入设备无关，且拖动途中
+   指针离开热区也不会闪（`dragging` / `resizingId` 整段拖拽态）。`focus-visible` 留给
+   键盘：它本来就只在键盘导航时命中，触屏点按不会留下。
+   三个使用位置：分屏缝按 resizingId 逐条挂，主分隔条按 dragging 挂。
    ⚠️ **判据必须落在被拖的那一条自己身上，不能写成 `.workspace.is-dragging .ide-splitter…`**：
    那是 2026-11-29 修掉的 bug —— 主分隔条一拖，workspace 上的类会命中**所有** ide-splitter，
    连编辑器里的分屏缝也一起蓝。工作区级的态只表示「有人在拖」，不表示「拖的是你」。 */
-.ide-splitter:active .ide-splitter__track,
 .ide-splitter:focus-visible .ide-splitter__track,
 .ide-splitter.is-active .ide-splitter__track {
   opacity: 1;
@@ -2233,7 +2326,6 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
   transition-delay: 0ms;
 }
 
-.ide-splitter:active .ide-splitter__grip,
 .ide-splitter:focus-visible .ide-splitter__grip,
 .ide-splitter.is-active .ide-splitter__grip {
   opacity: 1;
@@ -2242,13 +2334,11 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 }
 
 /* 把柄拉长到 44：只改沿缝的那条边，另一条边由上面的 2×28 定死 */
-.ide-splitter--x:active .ide-splitter__grip,
 .ide-splitter--x:focus-visible .ide-splitter__grip,
 .ide-splitter--x.is-active .ide-splitter__grip {
   height: 44px;
 }
 
-.ide-splitter--y:active .ide-splitter__grip,
 .ide-splitter--y:focus-visible .ide-splitter__grip,
 .ide-splitter--y.is-active .ide-splitter__grip {
   width: 44px;
