@@ -150,17 +150,24 @@ const desired = computed(() => {
   const rect = props.anchor
   if (props.placement === 'beside') {
     const onLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2
-    return onLeftHalf
-      ? { x: rect.right + GAP, y: rect.top, align: 'left' }
-      : { x: rect.left - GAP, y: rect.top, align: 'right' }
+    const align = onLeftHalf ? 'left' : 'right'
+    const x = onLeftHalf ? rect.right + GAP : rect.left - GAP
+    // 锚点落在下半屏（窄屏折叠栏贴底、竖排图标栏贴底那颗齿轮）：菜单整块长在按钮**上方**、
+    // 下缘对齐锚点。只靠 usePopoverLayer 往上夹的话，菜单会贴着视口底边停在原地，
+    // 正好盖住这条栏上的其它按钮（2026-12-01 用户报）。
+    const above = rect.top + rect.height / 2 > window.innerHeight / 2
+    return above
+      ? { x, y: rect.top - GAP, align, alignY: 'bottom' }
+      : { x, y: rect.top, align, alignY: 'top' }
   }
-  return { x: rect.right, y: rect.bottom + GAP, align: 'right' }
+  return { x: rect.right, y: rect.bottom + GAP, align: 'right', alignY: 'top' }
 })
 
 const { root, position, ready, flipped } = usePopoverLayer({
   x: () => desired.value.x,
   y: () => desired.value.y,
   align: () => desired.value.align,
+  alignY: () => desired.value.alignY,
   onDismiss: () => emit('close'),
   // 二级 Teleport 到了 body，不再是主盒的子孙 —— 点它 / 焦点落进去都得算「还在菜单里」
   alsoInside: () => subRoot.value,
@@ -1305,14 +1312,13 @@ function currentOption(row) {
 }
 
 /**
- * 被匣到锚点**上方**时翻个面（2026-11-18 加）。
+ * 长在锚点**上方**时翻个面（2026-11-18 加；2026-12-01 起不再只靠匣）。
  *
  * 贴底那颗齿轮（折叠侧栏后的 `.activity-bar__group--tools`）用 `placement="beside"`，
- * 菜单顶对齐齿轮顶、向下长，必然超底 → `clampIntoViewport` 把它整块推到齿轮上方。
- * 实测 700px 高的窗口：齿轮 y=656，菜单被夹到 349，**整份菜单在齿轮上面**。
- * 此时 origin 若还钉在右上角，菜单就是「从离齿轮最远的那一角长出来、还向下掉」，
- * 而人眼期待它从齿轮那一侧（右下角）往上浮 —— 所以 origin 与位移方向一起翻。
- * 判据在 usePopoverLayer 的 `flipped`（最终 top 比期望 y 小即视为上翻）。
+ * 锚点在下半屏时 `desired` 直接给 `alignY: 'bottom'` —— 菜单下缘对齐齿轮顶、整块往上长，
+ * 不再贴着视口底边、盖住这条栏上的其它按钮。origin 相应钉到右下角，
+ * 入场位移也翻成正的（从下浮上来），读起来才是「从齿轮那一侧长出来」。
+ * 判据在 usePopoverLayer 的 `flipped`（下缘对齐，或最终 top 比期望 y 小即视为上翻）。
  */
 .settings-menu--flip {
   transform-origin: bottom right;

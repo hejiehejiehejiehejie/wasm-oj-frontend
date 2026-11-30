@@ -62,17 +62,24 @@ const desired = computed(() => {
   const rect = props.anchor
   if (props.placement === 'beside') {
     const onLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2
-    return onLeftHalf
-      ? { x: rect.right + GAP, y: rect.top, align: 'left' }
-      : { x: rect.left - GAP, y: rect.top, align: 'right' }
+    const align = onLeftHalf ? 'left' : 'right'
+    const x = onLeftHalf ? rect.right + GAP : rect.left - GAP
+    // 锚点落在下半屏（窄屏折叠栏贴底、竖排图标栏贴底那颗）：菜单整块长在按钮**上方**、
+    // 下缘对齐锚点。只靠 usePopoverLayer 往上夹的话，菜单会贴着视口底边停在原地，
+    // 正好盖住这条栏上的其它按钮（2026-12-01 用户报）。
+    const above = rect.top + rect.height / 2 > window.innerHeight / 2
+    return above
+      ? { x, y: rect.top - GAP, align, alignY: 'bottom' }
+      : { x, y: rect.top, align, alignY: 'top' }
   }
-  return { x: rect.right, y: rect.bottom + GAP, align: 'right' }
+  return { x: rect.right, y: rect.bottom + GAP, align: 'right', alignY: 'top' }
 })
 
 const { root, position, ready, flipped } = usePopoverLayer({
   x: () => desired.value.x,
   y: () => desired.value.y,
   align: () => desired.value.align,
+  alignY: () => desired.value.alignY,
   onDismiss: () => emit('close'),
 })
 
@@ -195,7 +202,7 @@ watch(ready, (shown) => {
   transform-origin: top right;
 }
 
-/* 被匣到锚点上方时（贴底打开）：origin 翻到右下角 —— 那一角才挨着按钮，
+/* 长在锚点上方时（贴底打开）：origin 翻到右下角 —— 那一角才挨着按钮，
    起手位移同时翻成正的（从下浮上来）。见 base.css 的 --menu-enter-y */
 .components-menu--flip {
   transform-origin: bottom right;

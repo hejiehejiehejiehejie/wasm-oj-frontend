@@ -50,20 +50,32 @@ import { appViewportBox, onViewportChange, swallowGestureTail } from './useMobil
  * @param {() => void} options.onDismiss 请求关闭时的回调（调用方通常翻一个 v-if 用的标记）
  * @param {number} [options.gap] 与**可视范围**四边的最小间隙
  * @param {string|(() => string)} [options.align] `x` 是浮层的左缘（'left'，默认）还是右缘（'right'）
+ * @param {string|(() => string)} [options.alignY] `y` 是浮层的上缘（'top'，默认）还是下缘（'bottom'）。
+ *   'bottom' 用来「挂在锚点上方、下缘与锚点对齐」—— 折叠图标栏贴底时，菜单要整块长在按钮上方，
+ *   而不是被匣到视口底、压在这条栏上（见 flipped 的说明）。
  * @param {() => (Element|null|Array<Element|null>)} [options.alsoInside]
  *   伴生盒子：与 `root` 一起算「还在浮层里」的那些元素。设置菜单把二级 Teleport 到 body 之后
  *   用得上 —— 它不再是 `root` 的子孙，点它 / 焦点落进去都不该被当成「点到外面」而收掉菜单。
  */
-export function usePopoverLayer({ x, y, onDismiss, gap = 8, align = 'left', alsoInside }) {
+export function usePopoverLayer({
+  x,
+  y,
+  onDismiss,
+  gap = 8,
+  align = 'left',
+  alignY = 'top',
+  alsoInside,
+}) {
   const root = ref(null)
   // 初值直接用期望位置：收敛要等下一帧量到尺寸才生效，first paint 先落在期望处
   const position = ref({ left: `${toValue(x)}px`, top: `${toValue(y)}px` })
   // 量完之前不显形，否则会看见「先在期望位置闪一下再被拉回来」
   const ready = ref(false)
   /**
-   * 浮层是不是被**往上**夹了（下方空间不够，只能长到锚点上方）。
+   * 浮层是不是**长在锚点上方**（下方空间不够被往上夹，或调用方直接要求下缘对齐）。
    *
-   * 判据只看「最终 top 比期望 y 小」：那是匣把浮层往上推的直接证据，不需要知道锚点在哪。
+   * 判据：`alignY: 'bottom'`（调用方明确要挂在锚点上方），或最终 top 比期望 y 小
+   * （匣把浮层往上推的直接证据），不需要知道锚点在哪。
    *
    * 为什么要暴露它：入场动画的 `transform-origin` 写死在样式表里（菜单 top left、
    * 设置与组件菜单 top right），而贴底那颗齿轮（`.activity-bar__group--tools`）弹菜单时
@@ -201,10 +213,13 @@ export function usePopoverLayer({ x, y, onDismiss, gap = 8, align = 'left', also
     // 右缘对齐时先左移一个自身宽度，把「右缘」换算成「左缘」，之后才夹进视口
     const rawX = toValue(align) === 'right' ? toValue(x) - width : toValue(x)
     const left = Math.max(box.left + gap, Math.min(rawX, box.right - width - gap))
+    // 下缘对齐时同理：先上移一个自身高度，把「下缘」换算成「上缘」再夹
     const desiredTop = toValue(y)
-    const top = Math.max(box.top + gap, Math.min(desiredTop, box.bottom - height - gap))
-    // 被往上夹了 = 下方放不下，浮层实际长在锚点上方（见 flipped 的说明）
-    flipped.value = top < desiredTop - 0.5
+    const alignBottom = toValue(alignY) === 'bottom'
+    const rawTop = alignBottom ? desiredTop - height : desiredTop
+    const top = Math.max(box.top + gap, Math.min(rawTop, box.bottom - height - gap))
+    // 被往上夹了 = 下方放不下，浮层实际长在锚点上方；主动下缘对齐同样是「长在锚点上方」
+    flipped.value = alignBottom || top < desiredTop - 0.5
     position.value = {
       left: `${left}px`,
       top: `${top}px`,
@@ -240,7 +255,7 @@ export function usePopoverLayer({ x, y, onDismiss, gap = 8, align = 'left', also
    * 与下面 resize 那一路同口径：只重匣、不收 —— 关不关由调用方决定（换边这条不动菜单）。
    */
   watch(
-    () => [toValue(x), toValue(y), toValue(align)],
+    () => [toValue(x), toValue(y), toValue(align), toValue(alignY)],
     () => clampIntoViewport(),
   )
 
