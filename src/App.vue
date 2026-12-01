@@ -2564,11 +2564,13 @@ onBeforeUnmount(() => {
 /* 全屏 PWA（display: fullscreen，2026-12-02）：manifest 已改成 fullscreen，系统状态栏
    整条隐藏，不再存在「系统栏 vs 天光」的接缝 —— 把上面那条 34px 暗羽化撤掉，让广角
    月光银天光直接铺到屏幕最顶边、透到透明状态细带（FullscreenStatusBar）背后。
-   顶部只保留 env() 的异形屏挖孔避让：--status-bar-inset 只在安卓原生壳里有值，
-   纯 PWA 里本来就是 0。 */
+   **顶部 padding 归零**：安卓状态栏 / 挖孔都位于屏幕短边，竖屏时短边在顶部，Chrome
+   即使隐藏了系统栏仍会把那条高度报进 env(safe-area-inset-top)（横屏时短边转到左右，
+   top 回到 0）—— 继续避让就会在竖屏顶部空出一条。全屏本来就该画到屏幕边缘，细带的
+   时间在左、电量在右，避开了居中的挖孔。 */
 @media (display-mode: fullscreen) {
   .app {
-    padding-top: env(safe-area-inset-top, 0px);
+    padding-top: 0;
   }
 
   html[data-ambient='on'] .app {
