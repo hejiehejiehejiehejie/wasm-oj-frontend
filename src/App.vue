@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppDialog from './components/AppDialog.vue'
 import EditorPaneGrid from './components/EditorPaneGrid.vue'
+import FullscreenStatusBar from './components/FullscreenStatusBar.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import TestPanel from './components/TestPanel.vue'
 import Sidebar from './components/Sidebar.vue'
@@ -96,6 +97,7 @@ import {
 } from './services/notifications.js'
 import { initSettingsUndo } from './services/settingsUndo.js'
 import { editorSettings, updateEditorSettings } from './services/editorSettings.js'
+import { isFullscreen } from './composables/useSystemStatus.js'
 import { testsGuideLayout } from './services/testsGuide.js'
 import {
   flipPanelPosition,
@@ -105,6 +107,13 @@ import {
   setTestsPanePlacement,
   uiScalePref,
 } from './services/shellSettings.js'
+
+// PWA 全屏状态细带（2026-12-02）：开关是 editorSettings 里的持久化偏好，是否全屏读
+// useSystemStatus 的模块级 MediaQueryList（display-mode: fullscreen）。
+// 两个条件都成立才挂载 —— 组件不挂载就不启动定时器 / Battery 订阅。
+const showFullscreenStatusBar = computed(
+  () => editorSettings.value.showFullscreenStatusBar !== false,
+)
 
 // ---------------------------------------------------------------- 持久化状态
 // 侧边栏位置（panelPosition）、窄屏折叠方向（narrowCollapseSide）与全局缩放（uiScalePref）
@@ -2266,6 +2275,10 @@ onBeforeUnmount(() => {
   >
     <!-- 临时调试读数条已删（2026-12-02）：安卓状态栏改为透明沉浸后，这条 fixed 在
          top: 0 的读数条会正好压在状态栏图标背后，变成一道深色横带。 -->
+    <!-- 全屏 PWA 的透明状态细带（时间 / 电量）：Z=0 壳层，挂在所有业务岛之上、
+         .workspace 之前。非全屏或设置里关掉时不渲染、不占一行高度。 -->
+    <FullscreenStatusBar v-if="isFullscreen && showFullscreenStatusBar" />
+
     <main
       ref="workspace"
       class="workspace"
@@ -2538,6 +2551,36 @@ onBeforeUnmount(() => {
         transparent 100%
       ),
       /* 原有正底远景托光（同上） */
+      radial-gradient(
+        ellipse 115% 68% at 50% 118%,
+        var(--canvas-glow-secondary) 0%,
+        color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
+        color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
+        transparent 100%
+      );
+  }
+}
+
+/* 全屏 PWA（display: fullscreen，2026-12-02）：manifest 已改成 fullscreen，系统状态栏
+   整条隐藏，不再存在「系统栏 vs 天光」的接缝 —— 把上面那条 34px 暗羽化撤掉，让广角
+   月光银天光直接铺到屏幕最顶边、透到透明状态细带（FullscreenStatusBar）背后。
+   顶部只保留 env() 的异形屏挖孔避让：--status-bar-inset 只在安卓原生壳里有值，
+   纯 PWA 里本来就是 0。 */
+@media (display-mode: fullscreen) {
+  .app {
+    padding-top: env(safe-area-inset-top, 0px);
+  }
+
+  html[data-ambient='on'] .app {
+    background-image:
+      radial-gradient(
+        ellipse 135% 78% at 50% -26%,
+        var(--canvas-glow-primary) 0%,
+        color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
+        color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
+        color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
+        transparent 100%
+      ),
       radial-gradient(
         ellipse 115% 68% at 50% 118%,
         var(--canvas-glow-secondary) 0%,

@@ -463,14 +463,14 @@ const CODE_IMAGE_ROWS = [
 ]
 
 /**
- * 外观栏里那六条「外壳」偏好：值不在 editorSettings 里，各有自己的出口 ——
+ * 外观栏里那些「外壳」偏好：值不在 editorSettings 里，各有自己的出口 ——
  * 缩放走 App 的 cp.uiScale、界面语言由 i18n 模块自己持久化、侧边栏位置只是发起一次对调、
- * 评测样例视图与贴底折叠形态读写 shellSettings。
+ * 评测样例视图与贴底折叠形态读写 shellSettings；全屏状态栏则是 editorSettings 的键。
  *
  * 2026-10-12 收进 APPEARANCE_ROWS、与主题和「代码图片」共用一个循环：「代码图片」那组要摆在
  * 这一栏**末尾**（外观栏原本就有的那几行在前），拆成两段循环就得把行模板抄两遍。
  * 差异（取值 / 落值 / 选项显示名）由 rowValue / rowSelect / rowOptionLabel 分流。
- * 现有六条：界面缩放 / 界面语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图 / 贴底折叠形态。
+ * 现有七条：界面缩放 / 界面语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图 / 全屏状态栏。
  */
 const SHELL_ROWS = [
   {
@@ -543,12 +543,21 @@ const SHELL_ROWS = [
     readValue: () => caseView.value,
     onSelect: (raw) => setCaseView(raw),
   },
+  {
+    // PWA 全屏（manifest display: "fullscreen"）下 Z=0 壳层顶部的透明状态细带
+    // （时间 + 电量）。它本身是 editorSettings 的键，所以没有 readValue / onSelect，
+    // 走默认那条 switch 分支；`v-if="isFullscreen && setting"` 在 App.vue 里。
+    // 非全屏时也允许提前配置（用户要求不禁用），切回全屏 PWA 后立刻按配置生效。
+    key: 'showFullscreenStatusBar',
+    labelKey: 'settings.appearance.fullscreenStatusBar.label',
+    hintKey: 'settings.appearance.fullscreenStatusBar.hint',
+  },
 ]
 
 // 「外观」是独立的一级分类：顺序为 主题 → 界面缩放 · 界面语言 · 侧边栏位置 · 窄屏折叠方向
-// · 评测样例视图 → 「代码图片」三条。
+// · 评测样例视图 · 全屏状态栏 → 「代码图片」三条。
 // 字体大小本来就只对代码区有意义，已挪去「编辑器 › 字体」（见 EDITOR_GROUPS）。
-// 除了五条外壳偏好，其余行仍是 editorSettings 的键，所以照搬编辑器那套行渲染
+// 除了那几条外壳偏好，其余行仍是 editorSettings 的键，所以照搬编辑器那套行渲染
 // （键 / 校验 / Monaco 都同源）。
 const APPEARANCE_ROWS = [
   {
@@ -2843,8 +2852,8 @@ function confirmUnbind() {
         </p>
       </section>
 
-      <!-- 外观：主题、五条界面偏好（缩放 / 语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图），
-           末尾是「代码图片」那三条。
+      <!-- 外观：主题、六条界面偏好（缩放 / 语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图 /
+           全屏状态栏），末尾是「代码图片」那三条。
            除五条界面偏好各有出口外，其余行都是 editorSettings 的键，与编辑器组同源。
            字体大小已挪去编辑器组。 -->
       <section

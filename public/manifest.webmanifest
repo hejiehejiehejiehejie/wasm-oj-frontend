@@ -7,7 +7,7 @@
   "dir": "ltr",
   "start_url": "/",
   "scope": "/",
-  "display": "standalone",
+  "display": "fullscreen",
   "background_color": "#070708",
   "theme_color": "#070708",
   "categories": ["developer", "education", "productivity"],

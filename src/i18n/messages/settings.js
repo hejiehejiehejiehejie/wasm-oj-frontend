@@ -120,6 +120,10 @@ export default {
           label: '评测样例视图',
           hint: '样例栏用卡片流逐条列出，或换成顶部分项标签只展开一条',
         },
+        fullscreenStatusBar: {
+          label: '全屏状态栏',
+          hint: '在 PWA 全屏模式下于顶部显示时间与电量',
+        },
         locale: {
           label: '界面语言',
           hint: '界面与帮助的语言，不影响判题语言',
@@ -767,6 +771,10 @@ export default {
         caseView: {
           label: 'Test case view',
           hint: 'List every case as a card, or show them as tabs one at a time',
+        },
+        fullscreenStatusBar: {
+          label: 'Fullscreen status bar',
+          hint: 'Show time and battery at the top in fullscreen PWA mode',
         },
         locale: {
           label: 'Interface language',
