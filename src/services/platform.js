@@ -106,3 +106,18 @@ function detectBrowserPlatform() {
   if (/Macintosh/i.test(ua) && (navigator.maxTouchPoints ?? 0) > 1) return 'ios'
   return 'desktop'
 }
+
+/**
+ * 把「跑在哪类设备上」写进 `<html data-platform>`，供 CSS 按平台分岔（2026-12-02 加）。
+ *
+ * 目前唯一消费方是 App.vue 的 `.app` 顶部避让：安卓上 `env(safe-area-inset-top)`
+ * 会把状态栏高度也算进来，而全屏 PWA 首次启动时状态栏「先显后隐」、Chrome 又不一定
+ * 立刻重算 —— 页面会一直按那条旧 inset 留白，直到旋转屏幕才恢复。所以安卓一律只认
+ * 原生壳注入的 `--status-bar-inset`（PWA / 浏览器里它是 0），iOS 继续用 env 避让刘海。
+ *
+ * 原生桌面壳也标成各自平台：真桌面是 'desktop'，Android 原生壳是 'android'。
+ */
+if (typeof document !== 'undefined') {
+  const isAndroidShell = IS_DESKTOP && IS_ANDROID
+  document.documentElement.dataset.platform = isAndroidShell ? 'android' : BROWSER_PLATFORM
+}

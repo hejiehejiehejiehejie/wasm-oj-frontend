@@ -2593,6 +2593,16 @@ onBeforeUnmount(() => {
   }
 }
 
+/* 安卓顶部避让只看原生注入的 `--status-bar-inset`（2026-12-02）：
+   `env(safe-area-inset-top)` 在安卓上会把状态栏高度一起算进来，而全屏 PWA 首次启动时
+   状态栏「先显后隐」、Chrome 不一定立刻重算，页面会一直按那条旧 inset 在顶部留一条
+   暗带，直到旋转屏幕才恢复。PWA / 浏览器里 `--status-bar-inset` 恒为 0（:root 兜底），
+   只有安卓原生壳会写值 —— 于是原生壳照旧避让，全屏 PWA 顶到屏幕最上沿。
+   放在所有 `.app` 规则之后：`:where()` 不计特异性，靠源序压过上面两条 padding-top。 */
+:where(html[data-platform='android']) .app {
+  padding-top: var(--status-bar-inset, 0px);
+}
+
 /* 键盘弹起时贴着底边的是键盘，Home 指示条被盖住，底部安全区不用再让出来 */
 .app:not(.is-keyboard) {
   padding-bottom: env(safe-area-inset-bottom);
