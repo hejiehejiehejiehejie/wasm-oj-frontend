@@ -63,8 +63,10 @@
      系统栏与界面连成一片。**2026-10-14 浅色那支也跟着同构**（见浅色主题那一支），
      现在两套主题一律「宿主那条栏 = 地面色」。⚠️ Firefox 安卓**不认**运行期改的 meta（bug 1922023，未修），
      它只读 manifest 里那个静态 `theme_color` —— 所以 public/manifest.webmanifest 与
-     index.html 里那个首帧兜底 meta **必须与这支同值**，三处一起改（见 HANDOFF 第 9 节）。 */
-  --bg-chrome: #070708;
+     index.html 里那个首帧兜底 meta **必须与这支同值**，三处一起改（见 HANDOFF 第 9 节）。
+     **2026-12-02：宿主栏改为直接等于壳层画布色 --canvas-bg** —— 安卓平板纯黑状态栏
+     与 workspace 正顶天光之间不再有一道亮度硬切缝；深浅 / 彩色暗主题自动跟随。 */
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #111113;
   /* 页签悬停底色：在曜石槽底上中性提亮一档（深色里提亮才读成「浮起来、可点」）。 */
   --bg-tab-hover: #2a2a2d;
@@ -145,6 +147,13 @@
   --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 32%, transparent);
   --tab-seam-full: inset 0 -1px 0 var(--tab-seam);
   --tab-seam-single: inset 0 -1px 0 transparent;
+  /* 触屏折中档（2026-12-02）：触屏没有悬停，不能直接复用桌面 full 档，
+     否则平板高对比屏上非激活槽底会亮过 #111113 的激活签。槽底压到 full 的 56%，
+     文字/拖尾保留 0.84；单页签只提文字可见度，槽底仍走 --tab-slot-single。
+     派生式自动跟随各深色主题的 --tab-slot-full / --tab-seam-idle。 */
+  --tabs-touch-vis: 0.84;
+  --tab-slot-touch: color-mix(in srgb, var(--tab-slot-full) 56%, transparent);
+  --tab-seam-touch: var(--tab-seam-idle, none);
   /* 右侧拖尾 2026-12-01 改 7 段 S 型柔肩：12px 尾垫 + 56px 渐变（总 68px）。
      0→8px 只降 5%，随后 18/30/42/50px 依次 78/50/24/8%，56px 归零，斜率呈钟形。
      槽底提亮近 3 倍后总长由 48 → 56px：多 8px 缓冲带，衰减坡度不变陡。 */
@@ -723,6 +732,10 @@
   --tab-seam-idle: none;
   --tab-seam-full: none;
   --tab-seam-single: none;
+  /* 浅色恒显影、恒透明槽色：触屏折中档也显式归位，避免继承深色 0.84 / 56%。 */
+  --tabs-touch-vis: 1;
+  --tab-slot-touch: transparent;
+  --tab-seam-touch: none;
   --tabs-rest-seam: none;
   --tabs-rest-image: none;
   /* 卡片与面板的关系不变（浅色下几乎同色、靠 1px 描边分层），跟着地面走 */
@@ -734,8 +747,9 @@
      ⚠️ 静态那两处（manifest 的 theme_color / index.html 的首帧 meta）只有单值，给不了浅色
      这一支，所以它们按**默认主题（深色）**写；运行期由 editorSettings.js 现读现发，两套主题
      都能跟上（Firefox 安卓读不到运行期值，见深色那一支的注释）。
-     2026-11-16 随地面一起抬到 #fbfbfb（这条的口径是「宿主的栏 = 地面色」，别再单独调它）。 */
-  --bg-chrome: #fbfbfb;
+     2026-11-16 随地面一起抬色；2026-12-02 起直接取 --canvas-bg（= --bg-ground），
+     地面怎么走它就怎么走，不再单独维护一个色值（避免与 workspace 顶边出现色差）。 */
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #ffffff;
   /* 页签悬停底色：比栏底（--bg-panel-head #eff1f5）压深一档 → #e6e9ee。**差量是这一支的唯一口径**，
      栏底怎么走它就怎么走（2026-11-18 晚随条提亮同步 +1）。浅色下仍往下压 —— 白底上「提亮」
@@ -1061,7 +1075,7 @@
   --bg-panel-head: #1f2127;
   --bg-card: #1c1f2b;
   --bg-card-head: #1b1e29;
-  --bg-chrome: #14161d;
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #131518;
   --bg-tab-hover: #272a31;
   --bg-editor-pane: #131518;
@@ -1155,7 +1169,7 @@
   --bg-panel-head: #181819;
   --bg-card: #101010;
   --bg-card-head: #0a0a0a;
-  --bg-chrome: #000000;
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #0c0c0c;
   --bg-tab-hover: #212123;
   --bg-editor-pane: #0c0c0c;
@@ -1245,7 +1259,7 @@
   --bg-panel-head: #ece4d4;
   --bg-card: #fbf7ee;
   --bg-card-head: #f4efe3;
-  --bg-chrome: #f6f1e6;
+  --bg-chrome: var(--canvas-bg);
   /* 编辑器内芯不能贴着白：卡片式布局里它是最大的一块面，一旦接近白色整套纸感就没了 */
   --bg-tab-active: #faf6ed;
   --bg-tab-hover: #e3dac6; /* 随顶条 #ece4d4 同步 +1（差量口径，见浅色那支） */
@@ -1348,7 +1362,7 @@
   --bg-panel-head: #dfe8d9;
   --bg-card: #f0f5ec;
   --bg-card-head: #e4ece0;
-  --bg-chrome: #e8efe3;
+  --bg-chrome: var(--canvas-bg);
   /* 同上：内芯直接取豆绿本色，别用接近白的那一档 */
   --bg-tab-active: #f2f7ee;
   --bg-tab-hover: #d5dfcd; /* 随顶条 #dfe8d9 同步 +2（差量口径，见浅色那支） */
@@ -1447,7 +1461,7 @@
   --bg-panel-head: #2f2d35;
   --bg-card: #454a63;
   --bg-card-head: #40445a;
-  --bg-chrome: #23252f;
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #212026;
   --bg-tab-hover: #393740;
   --bg-editor-pane: #212026;
@@ -1540,7 +1554,7 @@
   --bg-panel-head: #1f2b23;
   --bg-card: #1d2620;
   --bg-card-head: #19201b;
-  --bg-chrome: #121814;
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #131b16;
   --bg-tab-hover: #27362c;
   --bg-editor-pane: #131b16;
@@ -1632,7 +1646,7 @@
   --bg-panel-head: #0e0e0e;
   --bg-card: #0a0a0a;
   --bg-card-head: #000000;
-  --bg-chrome: #000000;
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #000000;
   --bg-tab-hover: #1c1c1e;
   --bg-editor-pane: #000000;
@@ -1780,7 +1794,7 @@
   --bg-panel-head: #e1e7f0; /* 2026-11-18 晚随地面微压同步提亮（原 #dfe5ee） */
   --bg-card: #eef2f7;
   --bg-card-head: #e3e9f1;
-  --bg-chrome: #e3e9f1;
+  --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #f4f7fb;
   --bg-tab-hover: #d6dee9; /* 随顶条 #e1e7f0 同步 +2（差量口径，见浅色那支） */
   --bg-editor-pane: #f4f7fb;

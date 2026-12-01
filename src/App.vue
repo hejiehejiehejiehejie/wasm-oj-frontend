@@ -2576,6 +2576,37 @@ onBeforeUnmount(() => {
   --tests-min-floor: 160px;
 }
 
+/* 安卓平板兜底（2026-12-02）：系统状态栏常是纯黑，而广角天光在 workspace 的
+   y=0 处最亮，会在状态栏下沿切出一条横贯左右的亮缝。触屏设备额外叠一道 24px
+   顶边暗羽化，把最上沿平滑收敛回 --canvas-bg；只压顶缝，不碰下方图标轨 / 侧边栏
+   的银光。桌面（hover 正常）完全不匹配，表现零回归。 */
+@media (hover: none) and (pointer: coarse) {
+  html[data-ambient='on'] .workspace {
+    background-image:
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--canvas-bg) 82%, transparent) 0%,
+        color-mix(in srgb, var(--canvas-bg) 35%, transparent) 10px,
+        transparent 24px
+      ),
+      radial-gradient(
+        ellipse 135% 78% at 50% -26%,
+        var(--canvas-glow-primary) 0%,
+        color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
+        color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
+        color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
+        transparent 100%
+      ),
+      radial-gradient(
+        ellipse 115% 68% at 50% 118%,
+        var(--canvas-glow-secondary) 0%,
+        color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
+        color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
+        transparent 100%
+      );
+  }
+}
+
 /* 换边始终用 row，靠 order 换序（不用 row-reverse：那会把两栏一起甩到另一边） */
 
 /* 两块独立的圆角卡片容器：overflow:hidden 让内部方角（Monaco 画布、

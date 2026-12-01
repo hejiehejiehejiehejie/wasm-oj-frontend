@@ -88,25 +88,43 @@ export const editorSettings = ref(readEditorSettings())
 // 主题决定的是整套界面的配色：挂在 <html data-theme>（具体配色）与 <html data-scheme>
 // （只声明明暗）两个属性上，由 CSS 变量接管；Monaco 那边通过同一个 id 对应的自定义主题
 // 保持内芯同色。两个属性都要写 —— 前者选调色板，后者供「只关心明暗」的样式与逻辑读。
-// `--bg-chrome` 这一支（窗口装饰色）另有两个去处 —— 都是「宿主画的那条栏」，
-// 网页自己画不到，只能各走各的通道：
+// `--bg-chrome` 这一支（窗口装饰色，2026-12-02 起别名 --canvas-bg）另有两个去处 ——
+// 都是「宿主画的那条栏」，网页自己画不到，只能各走各的通道：
 //   · 浏览器（装成应用后画窗口标题栏 / 系统栏）：写进 `<meta name="theme-color">`；
 //   · 安卓壳的**系统状态栏**：`<meta>` 在 WebView 里没人读，得经原生送过去
 //     （见 services/systemBars.js 与 src-tauri/src/system_bars.rs）。
 // 色值仍然只定义在 base.css —— 这里一律现读现取，不在这条链上再抄一份常量。
+let hostBarRetry = 0
+
+function syncHostBars(theme) {
+  const hostBarColor = getComputedStyle(document.documentElement)
+    .getPropertyValue('--bg-chrome')
+    .trim()
+  if (!hostBarColor) {
+    // 开发服务器里 base.css 是 main.js 靠后的一批 import，immediate watch 可能
+    // 早于样式注入；首帧最多补两帧，读到就落定，避免 meta 永远停在静态兜底值。
+    // 生产构建 CSS 在 <head> 里，第一次就能读到。
+    if (hostBarRetry < 2) {
+      hostBarRetry += 1
+      requestAnimationFrame(() => syncHostBars(editorSettings.value.theme))
+    }
+    return
+  }
+  hostBarRetry = 0
+  const scheme = themeScheme(theme)
+  const themeColor = document.querySelector('meta[name="theme-color"]')
+  if (themeColor) themeColor.setAttribute('content', hostBarColor)
+  // 状态栏图标的明暗跟着**站内主题**走（不是系统深色模式），底色与 workspace 顶边同色
+  syncSystemBars(scheme === 'dark', hostBarColor)
+}
+
 watch(
   () => editorSettings.value.theme,
   (theme) => {
     const scheme = themeScheme(theme)
     document.documentElement.dataset.theme = theme
     document.documentElement.dataset.scheme = scheme
-    const chrome = getComputedStyle(document.documentElement)
-      .getPropertyValue('--bg-chrome')
-      .trim()
-    const chromeBar = document.querySelector('meta[name="theme-color"]')
-    if (chromeBar && chrome) chromeBar.setAttribute('content', chrome)
-    // 状态栏图标的明暗跟着**站内主题**走（不是系统深色模式），底色用同一支 --bg-chrome
-    syncSystemBars(scheme === 'dark', chrome)
+    syncHostBars(theme)
   },
   { immediate: true },
 )

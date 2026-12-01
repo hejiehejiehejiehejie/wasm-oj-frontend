@@ -2130,12 +2130,10 @@ function onTabEnter(el, done) {
   --tab-seam-vis: var(--tab-seam-single, none);
 }
 
-/* 显影档：悬停顶栏（rest 已 pointer-events: none，指针落进空白区也命中这里）、
-   鼠标拖拽与触屏拖拽一律完整亮出原版 Chrome 轮廓。悬停分支必须套 is-hoverable
-   门（lint：hover-without-gate），触屏设备本就没有悬停，门恰好也把它关掉。 */
-:where(html.is-hoverable) .editor-tabs:hover,
-.editor-tabs.is-dragging,
-.editor-tabs.is-touch-drag {
+/* 显影档：悬停顶栏（rest 已 pointer-events: none，指针落进空白区也命中这里）
+   完整亮出原版 Chrome 轮廓。悬停分支必须套 is-hoverable 门（lint：
+   hover-without-gate），触屏设备本就没有悬停，门恰好也把它关掉。 */
+:where(html.is-hoverable) .editor-tabs:hover {
   --tabs-vis: 1;
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
@@ -2143,17 +2141,34 @@ function onTabEnter(el, done) {
   --tabs-ease: var(--ease-motion);
 }
 
-/* 触屏补丁（2026-12-01 用户口径「触屏模式下，让标签栏的悬停高亮固定下来」）：
-   触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability 就摘掉 is-hoverable，
-   槽底与右侧那条微光渐变拖尾便永远停在 idle 半隐档（单页签更是全隐），于是
-   标签栏在平板上总像没被点亮。这里把**悬停档常驻**给「此刻没有可悬停指针」的环境：
-   微光拖尾 / 槽底 / 暗缝一律按 full 显影，观感与桌面把指针停在条带上一致。
+/* 触屏补丁（2026-12-01 用户口径「触屏模式下，让标签栏的悬停高亮固定下来」；
+   2026-12-02 改为折中档）：触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability
+   就摘掉 is-hoverable，槽底与右侧那条微光渐变拖尾便永远停在 idle 半隐档，于是
+   标签栏在平板上总像没被点亮。这里让「此刻没有可悬停指针」的环境常驻 touch 折中档：
+   微光拖尾 0.84、槽底压到 full 的 56%、暗缝退到 idle，既保留触控边界，
+   又不让非激活槽底亮过 #111113 的激活签。
    ⚠️ 判据是 html:not(.is-hoverable)（此刻的输入能力），不是 @media (hover: none)：
    触屏本插着鼠标、或手机开了桌面版网站时媒体查询判不了「这一次是手指」，
    而 is-hoverable 正是全站唯一那份按输入事件算出来的答案（见 hoverCapability.js）。
    鼠标 / 触控笔一动，is-hoverable 回来，这条随即失效，交还给真正的 :hover 拉档。 */
-:where(html:not(.is-hoverable)) .editor-tabs,
+:where(html:not(.is-hoverable)) .editor-tabs {
+  --tabs-vis: var(--tabs-touch-vis, 0.84);
+  --tab-slot-vis: var(--tab-slot-touch, transparent);
+  --tab-seam-vis: var(--tab-seam-touch, none);
+  --tabs-fade: 160ms;
+  --tabs-ease: var(--ease-motion);
+}
+
+/* 单页签保护：触屏只提文字可见度，槽底继续走 --tab-slot-single，
+   不再为只有一个页签的条带额外亮起一块无意义的空槽底。 */
 :where(html:not(.is-hoverable)) .editor-tabs.is-single-tab {
+  --tabs-vis: var(--tabs-touch-vis, 0.84);
+}
+
+/* 拖拽态最后落档：鼠标拖拽与触屏长按排序都必须回到 full，
+   源码顺序放在触屏常亮规则之后，单页签拖拽也能压过上面的 touch 档。 */
+.editor-tabs.is-dragging,
+.editor-tabs.is-touch-drag {
   --tabs-vis: 1;
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
