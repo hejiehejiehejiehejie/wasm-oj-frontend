@@ -53,14 +53,15 @@ const lowBattery = computed(() => showBattery.value && batteryLevel.value <= 15 
   display: flex;
   align-items: center;
   justify-content: space-between;
-  /* 24px：11px 的字在 19px 条里上下只剩 4px，贴着屏幕最上沿太挤；24px 配合顶部
-     4px 内边距，文字下方仍留约 5px 呼吸，与常见系统状态栏的高度接近。 */
-  height: 24px;
+  /* 23px：11px 的字在 19px 条里上下只剩 4px，贴着屏幕最上沿太挤；23px 配合上下
+     各 4px 内边距后，文字仍垂直居中（上下各约 6px），与常见系统状态栏接近。 */
+  height: 23px;
   /* 设备圆角是屏幕的物理形状，CSS 读不到半径、env(safe-area-inset-*) 也不含它；
-     左右各按平板圆角的常见上限保守内缩 22px（异形屏侧边安全区更大时取 env）。
-     细带只有 24px 高，圆角主要吃左右两端，横向内缩就能让时间和电量落在安全区内。 */
-  padding: 4px max(22px, env(safe-area-inset-right, 0px)) 0
-    max(22px, env(safe-area-inset-left, 0px));
+     左右各按平板圆角的常见上限保守内缩 28px（异形屏侧边安全区更大时取 env）。
+     细带只有 23px 高，圆角主要吃左右两端，横向内缩让时间和电量落在安全区内。
+     上下同为 4px：内容区 15px，11px 的字居中后上下各 6px，视觉上真正居中。 */
+  padding: 4px max(28px, env(safe-area-inset-right, 0px)) 4px
+    max(28px, env(safe-area-inset-left, 0px));
   background: transparent;
   font-size: 11px;
   font-weight: 500;
