@@ -2142,11 +2142,12 @@ function onTabEnter(el, done) {
 }
 
 /* 触屏补丁（2026-12-01 用户口径「触屏模式下，让标签栏的悬停高亮固定下来」；
-   2026-12-02 改为折中档）：触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability
+   2026-12-02 改为折中实色档）：触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability
    就摘掉 is-hoverable，槽底与右侧那条微光渐变拖尾便永远停在 idle 半隐档，于是
    标签栏在平板上总像没被点亮。这里让「此刻没有可悬停指针」的环境常驻 touch 折中档：
-   微光拖尾 0.84、槽底压到 full 的 56%、暗缝退到 idle，既保留触控边界，
-   又不让非激活槽底亮过 #111113 的激活签。
+   槽底是 100% 不透明实色（full 的 56% 混入编辑器底），右侧拖尾用同一支
+   --tabs-rest-touch-image 且 opacity 拉到 1，左右起点严格同色；暗缝退到 idle，
+   既保留触控边界，又不让非激活槽底亮过 #111113 的激活签。
    ⚠️ 判据是 html:not(.is-hoverable)（此刻的输入能力），不是 @media (hover: none)：
    触屏本插着鼠标、或手机开了桌面版网站时媒体查询判不了「这一次是手指」，
    而 is-hoverable 正是全站唯一那份按输入事件算出来的答案（见 hoverCapability.js）。
@@ -2155,14 +2156,23 @@ function onTabEnter(el, done) {
   --tabs-vis: var(--tabs-touch-vis, 0.84);
   --tab-slot-vis: var(--tab-slot-touch, transparent);
   --tab-seam-vis: var(--tab-seam-touch, none);
+  --tabs-rest-image-active: var(--tabs-rest-touch-image, var(--tabs-rest-image, none));
+  --tabs-rest-vis: 1;
+  --tabs-rest-seam-active: var(--tabs-rest-touch-seam, var(--tabs-rest-seam, none));
+  --tabs-rest-seam-vis: 1;
   --tabs-fade: 160ms;
   --tabs-ease: var(--ease-motion);
 }
 
 /* 单页签保护：触屏只提文字可见度，槽底继续走 --tab-slot-single，
-   不再为只有一个页签的条带额外亮起一块无意义的空槽底。 */
+   不再为只有一个页签的条带额外亮起一块无意义的空槽底；右侧拖尾与暗缝也回到
+   单页签原有的 full 图 + --tabs-vis 显影，不额外提亮。 */
 :where(html:not(.is-hoverable)) .editor-tabs.is-single-tab {
   --tabs-vis: var(--tabs-touch-vis, 0.84);
+  --tabs-rest-image-active: var(--tabs-rest-image, none);
+  --tabs-rest-vis: var(--tabs-vis);
+  --tabs-rest-seam-active: var(--tabs-rest-seam, none);
+  --tabs-rest-seam-vis: var(--tabs-vis);
 }
 
 /* 拖拽态最后落档：鼠标拖拽与触屏长按排序都必须回到 full，
@@ -2172,6 +2182,10 @@ function onTabEnter(el, done) {
   --tabs-vis: 1;
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
+  --tabs-rest-image-active: var(--tabs-rest-image, none);
+  --tabs-rest-vis: 1;
+  --tabs-rest-seam-active: var(--tabs-rest-seam, none);
+  --tabs-rest-seam-vis: 1;
   --tabs-fade: 160ms;
   --tabs-ease: var(--ease-motion);
 }
@@ -2279,8 +2293,11 @@ function onTabEnter(el, done) {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-image: var(--tabs-rest-image, none);
-  opacity: var(--tabs-vis, 1);
+  /* 拖尾颜色由状态选择：触屏走与槽底同一个 100% 实色的 touch 图，
+     桌面 / 悬停 / 拖拽回到原 full 图；opacity 也单独一支，触屏拉到 1，
+     避免再乘一次 --tabs-vis 把渐变起点压暗。 */
+  background-image: var(--tabs-rest-image-active, var(--tabs-rest-image, none));
+  opacity: var(--tabs-rest-vis, var(--tabs-vis, 1));
   transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
 }
 
@@ -2292,8 +2309,8 @@ function onTabEnter(el, done) {
   bottom: 0;
   height: 1px;
   pointer-events: none;
-  background: var(--tabs-rest-seam, none);
-  opacity: var(--tabs-vis, 1);
+  background: var(--tabs-rest-seam-active, var(--tabs-rest-seam, none));
+  opacity: var(--tabs-rest-seam-vis, var(--tabs-vis, 1));
   transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
 }
 

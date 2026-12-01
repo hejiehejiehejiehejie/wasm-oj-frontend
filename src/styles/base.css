@@ -149,10 +149,12 @@
   --tab-seam-single: inset 0 -1px 0 transparent;
   /* 触屏折中档（2026-12-02）：触屏没有悬停，不能直接复用桌面 full 档，
      否则平板高对比屏上非激活槽底会亮过 #111113 的激活签。槽底压到 full 的 56%，
-     文字/拖尾保留 0.84；单页签只提文字可见度，槽底仍走 --tab-slot-single。
-     派生式自动跟随各深色主题的 --tab-slot-full / --tab-seam-idle。 */
+     并直接混入编辑器实底，得到 **100% 不透明** 的折中实色 —— 左侧条带与右侧拖尾
+     都吃同一支，不会因半透明叠层出现 56% / 84% 的明暗断层。
+     文字保持 0.84；拖尾改用同一支实色并从 opacity 1 起淡出；单页签只提文字可见度，
+     槽底仍走 --tab-slot-single。 */
   --tabs-touch-vis: 0.84;
-  --tab-slot-touch: color-mix(in srgb, var(--tab-slot-full) 56%, transparent);
+  --tab-slot-touch: color-mix(in oklab, var(--tab-slot-full) 56%, var(--bg-editor-pane));
   --tab-seam-touch: var(--tab-seam-idle, none);
   /* 右侧拖尾 2026-12-01 改 7 段 S 型柔肩：12px 尾垫 + 56px 渐变（总 68px）。
      0→8px 只降 5%，随后 18/30/42/50px 依次 78/50/24/8%，56px 归零，斜率呈钟形。
@@ -167,12 +169,33 @@
     color-mix(in srgb, var(--tab-slot-bg) 8%, transparent) 50px,
     transparent 56px
   );
+  /* 触屏拖尾：起点必须与条带槽底 **完全同一个 100% 实色**（--tab-slot-touch），
+     否则右侧 0.84 opacity 的全档槽色会比左侧 56% 实色亮/暗一截，接缝处出现台阶。 */
+  --tabs-rest-touch-image: linear-gradient(
+    to right,
+    var(--tab-slot-touch) 0px,
+    color-mix(in srgb, var(--tab-slot-touch) 95%, transparent) 8px,
+    color-mix(in srgb, var(--tab-slot-touch) 78%, transparent) 18px,
+    color-mix(in srgb, var(--tab-slot-touch) 50%, transparent) 30px,
+    color-mix(in srgb, var(--tab-slot-touch) 24%, transparent) 42px,
+    color-mix(in srgb, var(--tab-slot-touch) 8%, transparent) 50px,
+    transparent 56px
+  );
   /* 暗缝比亮槽提前 25% 退场：34px 化完，尾端不再拖一小截偏脏的灰暗。 */
   --tabs-rest-seam: linear-gradient(
     to right,
     var(--tab-seam) 0px,
     color-mix(in srgb, var(--tab-seam) 78%, transparent) 8px,
     color-mix(in srgb, var(--tab-seam) 32%, transparent) 20px,
+    transparent 34px
+  );
+  /* 触屏暗缝也要与条带的 --tab-seam-touch（idle 32%）同色起步，
+     否则槽底对齐了、底部 1px 缝仍会在接缝处跳一下。 */
+  --tabs-rest-touch-seam: linear-gradient(
+    to right,
+    color-mix(in srgb, var(--tab-seam) 32%, transparent) 0px,
+    color-mix(in srgb, var(--tab-seam) 24%, transparent) 8px,
+    color-mix(in srgb, var(--tab-seam) 10%, transparent) 20px,
     transparent 34px
   );
 
@@ -736,6 +759,8 @@
   --tabs-touch-vis: 1;
   --tab-slot-touch: transparent;
   --tab-seam-touch: none;
+  --tabs-rest-touch-image: none;
+  --tabs-rest-touch-seam: none;
   --tabs-rest-seam: none;
   --tabs-rest-image: none;
   /* 卡片与面板的关系不变（浅色下几乎同色、靠 1px 描边分层），跟着地面走 */
