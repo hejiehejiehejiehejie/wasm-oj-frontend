@@ -44,8 +44,8 @@ monaco.editor.defineTheme('dark', {
     'minimap.background': '#111113',
     // 光标所在行：整行铺底色，不要 2px 方框（Monaco 的 current-line-exact 装饰会同时画
     // 背景（lineHighlightBackground）和边框（lineHighlightBorder），两色取同一个值就只剩
-    // 一条干净的色带）。底色取深色主题的 --bg-raised（#151518）：比内芯 #111113 亮约
-    // 6 阶，明显但不算跳。
+    // 一条干净的色带）。底色取深色第 4 阶暗灰 #151518（与 --bg-card / 面板头同值）：
+    // 比内芯 #111113 亮约 6 阶，明显但不算跳。
     // 注意**不能**省略 —— 省略会退回注册表默认值（背景透明 + 边框 #282828），又变回那个灰框。
     // 浅色主题同理，见下面 light 主题的注释。
     'editor.lineHighlightBackground': '#151518',
