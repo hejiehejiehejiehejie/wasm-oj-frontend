@@ -79,8 +79,9 @@ export function usePopoverLayer({
    *
    * 为什么要暴露它：入场动画的 `transform-origin` 写死在样式表里（菜单 top left、
    * 设置与组件菜单 top right），而贴底那颗齿轮（`.activity-bar__group--tools`）弹菜单时
-   * 一定走这条路 —— 实测 700px 高的窗口里齿轮在 y=656，菜单被夹到 349，**整体在齿轮上方**，
-   * origin 却还是右上角：菜单从离齿轮最远的那一角长出来、位移方向也朝下，读起来就是
+   * 两条路都会让浮层整体跑到锚点上方 —— 窄屏折叠态是调用方直接要 `alignY: 'bottom'`，
+   * 宽屏矮窗口是被匣夹的（实测 700px 高的窗口里齿轮在 y=656，菜单被夹到 349）。
+   * 此时 origin 若还是右上角：菜单从离齿轮最远的那一角长出来、位移方向也朝下，读起来就是
    * 「向上展开却在往下掉」。组件拿这个标记换 origin 与位移方向（见 --menu-enter-y）。
    */
   const flipped = ref(false)

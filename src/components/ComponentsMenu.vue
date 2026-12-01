@@ -41,6 +41,7 @@ import { usePopoverLayer } from '../composables/usePopoverLayer.js'
 import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
+import { isNarrowLayout } from '../services/shellSettings.js'
 
 const props = defineProps({
   /** 锚点（那颗「组件」按钮）的 rect；菜单按它的位置展开 */
@@ -57,17 +58,17 @@ const emit = defineEmits(['close'])
 
 const GAP = 4
 
-/** 期望的那个点（算法与 SettingsMenu 一致，见那边注释） */
+/** 期望的那个点（算法与 SettingsMenu 一致，上翻只在窄屏折叠态，见那边注释） */
 const desired = computed(() => {
   const rect = props.anchor
   if (props.placement === 'beside') {
     const onLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2
     const align = onLeftHalf ? 'left' : 'right'
     const x = onLeftHalf ? rect.right + GAP : rect.left - GAP
-    // 锚点落在下半屏（窄屏折叠栏贴底、竖排图标栏贴底那颗）：菜单整块长在按钮**上方**、
-    // 下缘对齐锚点。只靠 usePopoverLayer 往上夹的话，菜单会贴着视口底边停在原地，
-    // 正好盖住这条栏上的其它按钮（2026-12-01 用户报）。
-    const above = rect.top + rect.height / 2 > window.innerHeight / 2
+    // 窄屏折叠态那条图标栏是横过来通栏贴边的，锚点在下半屏 → 菜单整块长在按钮**上方**、
+    // 下缘对齐锚点，否则被视口底往上夹之后正好盖住同一条栏上旁边的按钮（2026-12-01 用户报）。
+    // 宽屏是竖排栏，不带这个限定会把菜单抬到半空 —— 那边照旧只靠 usePopoverLayer 夹。
+    const above = isNarrowLayout() && rect.top + rect.height / 2 > window.innerHeight / 2
     return above
       ? { x, y: rect.top - GAP, align, alignY: 'bottom' }
       : { x, y: rect.top, align, alignY: 'top' }

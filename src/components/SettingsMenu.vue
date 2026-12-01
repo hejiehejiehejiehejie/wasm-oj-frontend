@@ -53,6 +53,7 @@ import { usePopoverLayer } from '../composables/usePopoverLayer.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { t } from '../i18n/index.js'
 import { SETTINGS_MENU_ROWS } from '../services/settingsMenu.js'
+import { isNarrowLayout } from '../services/shellSettings.js'
 import { THEMES } from '../services/editorOptions.js'
 import { readActiveProfile } from '../services/cloudEntry.js'
 import {
@@ -152,10 +153,15 @@ const desired = computed(() => {
     const onLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2
     const align = onLeftHalf ? 'left' : 'right'
     const x = onLeftHalf ? rect.right + GAP : rect.left - GAP
-    // 锚点落在下半屏（窄屏折叠栏贴底、竖排图标栏贴底那颗齿轮）：菜单整块长在按钮**上方**、
-    // 下缘对齐锚点。只靠 usePopoverLayer 往上夹的话，菜单会贴着视口底边停在原地，
-    // 正好盖住这条栏上的其它按钮（2026-12-01 用户报）。
-    const above = rect.top + rect.height / 2 > window.innerHeight / 2
+    /* 只有**窄屏折叠态**才整块往上长（2026-12-01）。窄屏那条图标栏是横过来通栏贴边的
+       （App.vue 的 `:where(html.is-narrow) .workspace.is-collapsed :deep(.activity-bar)`，
+       贴顶还是贴底由 `cp.narrowCollapseSide` 定）：菜单若照旧从按钮顶往下长，会被视口底
+       往上夹到贴着底边，正好盖住同一条栏上旁边的按钮 —— 而那几颗正是唯一的入口。
+       所以上半屏以外的锚点改成下缘对齐、长在按钮上方。
+       ⚠️ 判据必须带上 `isNarrowLayout()`：宽屏那条图标栏是**竖排**的，齿轮贴底只是这一栏
+       的正常长相，菜单往下被夹一点并不会挡住谁（2026-11-18 就是按这个定的）。上一版漏了
+       这个限定，宽屏的菜单被整块抬到半空，用户当场报「位置有些高」。 */
+    const above = isNarrowLayout() && rect.top + rect.height / 2 > window.innerHeight / 2
     return above
       ? { x, y: rect.top - GAP, align, alignY: 'bottom' }
       : { x, y: rect.top, align, alignY: 'top' }
@@ -1312,13 +1318,14 @@ function currentOption(row) {
 }
 
 /**
- * 长在锚点**上方**时翻个面（2026-11-18 加；2026-12-01 起不再只靠匣）。
+ * 长在锚点**上方**时翻个面（2026-11-18 加）。
  *
- * 贴底那颗齿轮（折叠侧栏后的 `.activity-bar__group--tools`）用 `placement="beside"`，
- * 锚点在下半屏时 `desired` 直接给 `alignY: 'bottom'` —— 菜单下缘对齐齿轮顶、整块往上长，
- * 不再贴着视口底边、盖住这条栏上的其它按钮。origin 相应钉到右下角，
- * 入场位移也翻成正的（从下浮上来），读起来才是「从齿轮那一侧长出来」。
- * 判据在 usePopoverLayer 的 `flipped`（下缘对齐，或最终 top 比期望 y 小即视为上翻）。
+ * 齿轮那颗（`.activity-bar__group--tools`）用 `placement="beside"`，菜单顶对齐齿轮顶、向下长。
+ * 两条路会让菜单整块落到齿轮上方，此时 origin 若还钉在右上角，菜单就是「从离齿轮最远的那一角
+ * 长出来、还向下掉」，而人眼期待它从齿轮那一侧（右下角）往上浮 —— 所以 origin 与位移一起翻：
+ *  · 窄屏折叠态（横排通栏贴底）：`desired` 直接给 `alignY: 'bottom'`，主动挂在按钮上方；
+ *  · 宽屏矮窗口：照旧从按钮顶往下长，被匣往上夹（判据是最终 top 比期望 y 小）。
+ * 判据都在 usePopoverLayer 的 `flipped`，组件侧不需要再分辨是哪一种。
  */
 .settings-menu--flip {
   transform-origin: bottom right;
