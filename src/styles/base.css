@@ -68,6 +68,8 @@
        再下坠」改成 6 段连续余弦衰减（见组件 ::before），积分面积从峰值 76% 降到约
        53%，所以峰值从 0.045 补到 0.058（浅色 0.05 → 0.062）—— 顶部更透亮、脚部更轻，
        总视觉重量与旧版持平（约 0.031），仍只比槽底微亮一阶，不抢激活签；
+       2026-12-01 晚槽底提亮到 oklab 92% 后，0.058 的反差被更亮的槽底吃掉，
+       再补 +0.014 到 **0.072**（浅色 0.062 不动，浅色槽底没变）；
      - --tab-divider：相邻未选中页签之间的 1px×14px 短竖线；
      - --tab-text-hover：悬停文字档，取 --text 与 --text-dim 的 **6:4 实色混合**，
        刚好夹在「未选中（--text-dim）」与「激活（--text）」之间（深色下：
@@ -76,7 +78,7 @@
        实测只剩 ~64% 白，和未选中几乎分不开，三档读成两档；
      - --tab-close / --tab-close-hover：页签 × 的两档（默认 50% 白，指针压到 × 上
        提到 80% 白）—— 上限仍低于激活签文字，保证选中格恒为顶栏最清晰的一格。 */
-  --tab-hover-face: rgba(255, 255, 255, 0.058);
+  --tab-hover-face: rgba(255, 255, 255, 0.072);
   --tab-divider: rgba(255, 255, 255, 0.06);
   --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
   --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
@@ -92,56 +94,63 @@
      - --tab-seam：暗缝基色（2026-11-30 用户口径，白亮线废弃）—— 比编辑区更暗、
        读成自然的物理微缝而非反光；
      - --tabs-idle-vis / --tabs-single-vis：**微光总开关的两档档位**（2026-11-30
-       用户口径「写代码时顶部彻底安静」）。编辑态（指针在代码区）槽底压到 0.35
-       半隐 —— 多页签靠「亮白字 vs 暗灰字」照旧分得清；条带只剩一格（is-single-tab）
+       用户口径「写代码时顶部彻底安静」）。编辑态（指针在代码区）槽底压到 0.45
+       半隐（2026-12-01 晚由 0.35 抬升：满槽基底拉亮近 3 倍后，0.35 只剩 +2 阶、
+       已读不出层次；0.45 约 +6~7 阶，静置时有柔和暗光、悬停仍有明显呼吸递进）——
+       多页签靠「亮白字 vs 暗灰字」照旧分得清；条带只剩一格（is-single-tab）
        时彻底归零 —— 单开 new.cpp 刷题时没有未选中签需要对比，那截亮面没有存在理由。
        悬停顶栏 / 拖拽由组件侧拉满到 1，Chrome 曲边丝滑显影。浅色段两支显式 = 1。
        只喂 rest 侧伪元素的 opacity；
      - --tab-slot-{idle,full,single} / --tab-seam-{idle,full,single}：槽色 / 缝色的
        **三档显影**，组件按状态挑一支挂成 --tab-slot-vis / --tab-seam-vis。color-mix
-       对 transparent 混合即「缩放 alpha」（0.35 = 半隐）。⚠️ 不用
+       对 transparent 混合即「缩放 alpha」（0.45 = 半隐）。⚠️ 不用
        `calc(var(--tabs-vis) * 100%)` 一支合成（首版做法）—— 实测 calc 进 color-mix
        百分位在本机 Chrome 整条声明失效（计算值为空 → 恒回退透明，悬停显影不出来），
        静态百分位的 color-mix 没这个问题。⚠️ 浅色段必须显式覆盖全部六支（不写就
        继承这里的定义，浅色被污染 —— 同一个坑第四次，直接预防）；
-     - --tab-slot-bg：条带槽色原档 —— 97% 编辑区 + 3% 白 ≈ #1b1b1c（2026-11-30
-       方案三再微压 1 阶：显影态即便拉满也更贴近编辑区，「托底」而非「亮面」；
-       2026-12-01 改 oklab 混白，带色相的深色主题不再发灰）；
+     - --tab-slot-bg：条带槽色原档 —— 2026-12-01 晚 97% → **92% 编辑区 + 8% 白**
+       （oklab 实算 #141415 → ≈#222224，+14~15 阶）：97% 时只抬 +5 阶到 #19191a，
+       极暗底上只读得出一层雾、Chrome 反圆角轮廓立不住，右侧拖尾中后段还掉进显示器
+       暗部裁切区；92% 是「弧边清晰、微光通透、又不变回大亮灰条」的甜点。
+       2026-12-01 改 oklab 混白，带色相的深色主题不再发灰；
      - --tabs-rest-image / --tabs-rest-seam：条带右侧空白（.editor-tabs__rest）的
-       槽色与暗缝拖尾。2026-12-01 重做为 **7 段 S 型柔肩**：0→6px 只降 8%，随后
-       14 / 24 / 34 / 42px 依次 72% / 42% / 18% / 5%，48px 归零 —— 斜率呈钟形，
-       接缝处不再有「16px 平垫 → 首段暴跌 48%」的竖向折痕。暗缝同曲线但**提前 25%**
-       退场（34px 化完），尾端不留偏脏的灰暗余韵。rest 侧走伪元素 opacity 显隐
-       （渐变不可插值），颜色恒为原档。
+       槽色与暗缝拖尾。2026-12-01 重做为 **7 段 S 型柔肩**：0→8px 只降 5%，随后
+       18 / 30 / 42 / 50px 依次 78% / 50% / 24% / 8%，56px 归零 —— 斜率呈钟形。
+       槽底提亮后总长由 48 → 56px（多 8px 缓冲带，避免衰减坡度变陡产生生硬收边）。
+       暗缝同曲线但**提前 25%** 退场（34px 化完），尾端不留偏脏的灰暗余韵。rest 侧
+       走伪元素 opacity 显隐（渐变不可插值），颜色恒为原档。
      ⚠️ 一组同源值：条带的 **12px 右尾垫**（组件侧 .editor-tabs__strip 的 padding，
-       托住末位激活签向外 8px 的右脚）与本渐变 stop 的换算 —— 拖尾总长 60px =
-       垫 12px + rest 48px，两处改一处要同步看另一处。 */
+       托住末位激活签向外 8px 的右脚）与本渐变 stop 的换算 —— 拖尾总长 68px =
+       垫 12px + rest 56px，两处改一处要同步看另一处。 */
   --tabs-bar-bg: var(--bg-editor-pane);
   --tab-seam: rgba(0, 0, 0, 0.42);
-  --tabs-idle-vis: 0.35;
+  --tabs-idle-vis: 0.45;
   --tabs-single-vis: 0;
   /* oklab 混白（2026-12-01）：纯中性深色下与 srgb 几乎一致，但 midnight / dusk / forest
-     这类带色相的深色主题不会因为白点混入而发灰。 */
-  --tab-slot-bg: color-mix(in oklab, var(--bg-editor-pane) 97%, #fff);
-  --tab-slot-idle: color-mix(in srgb, var(--tab-slot-bg) 35%, transparent);
+     这类带色相的深色主题不会因为白点混入而发灰。
+     92% 为 2026-12-01 晚校准的甜点（原 97% 只抬 +5 阶，见上方注释）；
+     偏好更明亮可微推 91%，再亮就会回到「大亮灰条」。 */
+  --tab-slot-bg: color-mix(in oklab, var(--bg-editor-pane) 92%, #fff);
+  --tab-slot-idle: color-mix(in srgb, var(--tab-slot-bg) 45%, transparent);
   --tab-slot-full: var(--tab-slot-bg);
   --tab-slot-single: transparent;
-  /* idle 暗缝 35% → 24%（2026-12-01）：编辑态只保留结构暗示，不抢代码首行。 */
-  --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 24%, transparent);
+  /* idle 暗缝 24% → 32%（2026-12-01 晚）：随 idle 槽色从 35% 抬到 45%，
+     非激活签底边落差保持自然，不因槽底提亮而被洗淡。 */
+  --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 32%, transparent);
   --tab-seam-full: inset 0 -1px 0 var(--tab-seam);
   --tab-seam-single: inset 0 -1px 0 transparent;
-  /* 右侧拖尾 2026-12-01 改 7 段 S 型柔肩：12px 尾垫 + 48px 渐变（总 60px）。
-     旧版 16 + 40 的四段折线在接缝处斜率由 0 突降到 -6%/px，极暗底上会看出竖向折痕；
-     新版 0→6px 只降 8%，随后 14/24/34/42px 依次 72/42/18/5%，48px 归零，斜率呈钟形。 */
+  /* 右侧拖尾 2026-12-01 改 7 段 S 型柔肩：12px 尾垫 + 56px 渐变（总 68px）。
+     0→8px 只降 5%，随后 18/30/42/50px 依次 78/50/24/8%，56px 归零，斜率呈钟形。
+     槽底提亮近 3 倍后总长由 48 → 56px：多 8px 缓冲带，衰减坡度不变陡。 */
   --tabs-rest-image: linear-gradient(
     to right,
     var(--tab-slot-bg) 0px,
-    color-mix(in srgb, var(--tab-slot-bg) 92%, transparent) 6px,
-    color-mix(in srgb, var(--tab-slot-bg) 72%, transparent) 14px,
-    color-mix(in srgb, var(--tab-slot-bg) 42%, transparent) 24px,
-    color-mix(in srgb, var(--tab-slot-bg) 18%, transparent) 34px,
-    color-mix(in srgb, var(--tab-slot-bg) 5%, transparent) 42px,
-    transparent 48px
+    color-mix(in srgb, var(--tab-slot-bg) 95%, transparent) 8px,
+    color-mix(in srgb, var(--tab-slot-bg) 78%, transparent) 18px,
+    color-mix(in srgb, var(--tab-slot-bg) 50%, transparent) 30px,
+    color-mix(in srgb, var(--tab-slot-bg) 24%, transparent) 42px,
+    color-mix(in srgb, var(--tab-slot-bg) 8%, transparent) 50px,
+    transparent 56px
   );
   /* 暗缝比亮槽提前 25% 退场：34px 化完，尾端不再拖一小截偏脏的灰暗。 */
   --tabs-rest-seam: linear-gradient(
@@ -1157,9 +1166,10 @@
   --bg-tab-hover: #212123;
   --bg-editor-pane: #0c0c0c;
   /* OLED 槽底兜底（2026-12-01）：本主题的 pane 不是纯黑，oklab 实得约 #121212，
-     这里仍钉成确定性的一支 —— 以后若有人把 pane 调回 #000，槽底与 48px 拖尾不会
-     跟着一起「归零消失」。 */
-  --tab-slot-bg: #111112;
+     这里仍钉成确定性的一支 —— 以后若有人把 pane 调回 #000，槽底与 56px 拖尾不会
+     跟着一起「归零消失」。2026-12-01 晚随深色默认一起提亮（#111112 → #1a1a1d）：
+     92% 档在近黑 pane 上实得约 #1a1a1c，root 换算不到这里，手工对齐。 */
+  --tab-slot-bg: #1a1a1d;
   /* 岛沿 --island-rim（2026-11-18 深夜「去线框化」方案二）：彻底归零 none，
      纯黑上分离全靠内芯/岛面与顶条的色阶。方案一（7% 白顶光刃）在 git 历史 11ca677。 */
   --island-rim: none;
@@ -1618,12 +1628,13 @@
   --bg-editor-pane: #000000;
   /* 高对比度两处覆盖（2026-12-01）：
      ① oklab 在纯黑上的归零陷阱 —— `color-mix(in oklab, #000 97%, #fff)` 的 L=0.03，
-        反算回 8-bit sRGB 会量化成 #000000，亮槽与 48px 拖尾会整段消失。这里给一支
-        确定可见的暗灰（比 pane 高 8 阶，符合本主题「线必须看得见」的语义）。
+        反算回 8-bit sRGB 会量化成 #000000，亮槽与 56px 拖尾会整段消失。这里给一支
+        确定可见的暗灰（2026-12-01 晚 #141414 → #242424：与深色默认的 +15 阶层级差
+        对齐，纯黑 pane 上弧边轮廓才立得住），符合本主题「线必须看得见」的语义。
      ② 继承来的 5.8% 白天幕与黑色暗缝在纯黑上几乎隐形 —— 天幕提到 18%，暗缝换成
         25% 白细线（idle 档按 24% 派生仍是一道可见的弱白线），与分隔条抬到 50% 白的
         处理同一套逻辑。 */
-  --tab-slot-bg: #141414;
+  --tab-slot-bg: #242424;
   --tab-hover-face: rgba(255, 255, 255, 0.18);
   --tab-seam: rgba(255, 255, 255, 0.25);
   /* 高对比度运行按钮（2026-12-01）：浓度整体抬到 20% 底 / 68% 描边 / #7ee787 文字，
