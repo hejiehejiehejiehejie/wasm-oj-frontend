@@ -2164,15 +2164,15 @@ function onTabEnter(el, done) {
   --tabs-ease: var(--ease-motion);
 }
 
-/* 单页签保护：触屏只提文字可见度，槽底继续走 --tab-slot-single，
-   不再为只有一个页签的条带额外亮起一块无意义的空槽底；右侧拖尾与暗缝也回到
-   单页签原有的 full 图 + --tabs-vis 显影，不额外提亮。 */
+/* 单页签保护：触屏只提文字可见度，槽底继续走 --tab-slot-single —— 单页签时
+   --tab-slot-vis 已是 transparent，右侧拖尾与暗缝也没有可衔接的槽底，一并归零
+   （2026-12-02 用户口径「透明态自然隐身」），不留一条悬在空白里的拖尾。 */
 :where(html:not(.is-hoverable)) .editor-tabs.is-single-tab {
   --tabs-vis: var(--tabs-touch-vis, 0.84);
-  --tabs-rest-image-active: var(--tabs-rest-image, none);
-  --tabs-rest-vis: var(--tabs-vis);
-  --tabs-rest-seam-active: var(--tabs-rest-seam, none);
-  --tabs-rest-seam-vis: var(--tabs-vis);
+  --tabs-rest-image-active: none;
+  --tabs-rest-vis: 0;
+  --tabs-rest-seam-active: none;
+  --tabs-rest-seam-vis: 0;
 }
 
 /* 拖拽态最后落档：鼠标拖拽与触屏长按排序都必须回到 full，
@@ -2253,7 +2253,7 @@ function onTabEnter(el, done) {
      摊出去）。所以右端以 12px 尾垫的形式把预留请回来（刚好包住 8px 右脚 + 4px 余量），
      脚落在垫上、垫是槽色，观感与「脚落进条带空白」逐像素相同。左端维持 0
      （is-strip-first 照旧关左脚）。尾垫宽与 base.css --tabs-rest-image 渐变是一组
-     （12 + 48 = 60px 拖尾），改一处要同步看另一处。
+     （12px 实垫 + rest 侧 104~156px 弹性渐隐带），改一处要同步看另一处。
      拖拽兼容性（已核）：useTabDrag 的移动钳制用 clientWidth（含尾垫）→ 被拖块能推进
      垫区；端缘标记 dragEdge 的判据用槽位模型的内容总宽（不含尾垫）→ 拖到垫区即触发
      edge='last'，与旧行为一致。 */
@@ -2265,22 +2265,24 @@ function onTabEnter(el, done) {
 }
 
 /* 「右侧空白」占位（2026-11-29，方案一）：条带收缩后行内剩下的全部宽度都归它，
-   用 --tabs-rest-image（深色：槽色 7 段 S 型柔肩，48px 内化完）把槽色平滑化开、
-   透出外层顶栏暗底 —— 亮面收敛到「有页签的地方」，右侧几百像素彻底安静。
+   用 --tabs-rest-image 把槽色平滑化开、透出外层顶栏暗底 —— 亮面收敛到
+   「有页签的地方」，右侧几百像素彻底安静。
    条带自身已垫 12px 槽色尾垫托住末位激活签的右脚，这里从 0 起渐隐即可：
-   「末签之后」实得 12px 实槽 + 12→60px 渐隐带。2026-12-01 把拖尾从 16+40 的四段
-   折线改成 12+48 的 7 段 S 曲线：旧版首段 0→8px 暴跌 48%，在近黑底上会在尾垫接缝
-   处露出一条竖向折痕；新版先给 6px 只降 8% 的肩部再钟形收尾（详见 base.css 注释）。
-   浅色段不定义该 token（回退 none → 全透明），露出外层 --bg-panel-head，
-   与线上观感相同。pointer-events: none：纯背景层，命中一律穿到根节点。
+   「末签之后」实得 12px 实槽 + 104~156px 渐隐带。
+   2026-12-02 拖尾由固定 56px 拉长成**弹性 104~156px 的 5 段缓出消融**
+   （clamp(104px, 24%, 156px)，百分比相对 rest 的剩余宽）：空间充足时舒展到
+   156px，窄分屏 / 页签开满时随 rest 收窄，max-width: 100% 兜底。rest 是条带的
+   **兄弟**、在滚动容器之外，改宽动不了 scrollWidth，不会多出横向滚动距离。
+   浅色段不定义该 token（回退 none → 全透明），单页签跟着 --tab-slot-vis 归零，
+   露出外层 --bg-panel-head。pointer-events: none：纯背景层，命中一律穿到根节点。
    2026-11-30 微光总开关：渐变图与渐隐缝都搬进伪元素、走 **opacity** 显隐
    （background-image 渐变之间不可插值，opacity 可以），由根节点 --tabs-vis 驱动 ——
-   编辑态 0.35 半隐、单页签全隐、悬停 / 拖拽完整显影。
+   编辑态 0.45 半隐、单页签全隐、悬停 / 拖拽完整显影。
    2026-12-01 快进慢出：与条带同一组 --tabs-fade / --tabs-ease（默认 340ms 沉降，
    悬停 / 拖拽 160ms 跟手），两处一层不差地同步沉浮。
    2026-11-30 补 ::after 暗缝线：条带底部那条实缝（--tab-seam-vis）在 rest 这边
-   接力 —— 前 8px 保持实缝（对齐条带尾垫，托住末位签右脚那段的读感），随后提前
-   25% 于亮槽化完（34px），避免「条带右端缝线戛然而止」与尾端灰暗拖泥。 */
+   接力 —— 前 8px 保持实缝（对齐条带尾垫，托住末位签右脚那段的读感），随后更早
+   于亮槽化完（34px），避免「条带右端缝线戛然而止」与尾端灰暗拖泥。 */
 .editor-tabs__rest {
   flex: 1 1 0;
   min-width: 24px;
@@ -2291,7 +2293,14 @@ function onTabEnter(el, done) {
 .editor-tabs__rest::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  /* 弹性带宽（2026-12-02）：宽屏最多 156px，平板竖屏约 110~130px；rest 剩余宽
+     不足 104px 时由 max-width 收回到可见区，渐变按百分比随带宽同步压缩。
+     宽度只影响背景层的背景定位区，不参与 flex 计算。 */
+  width: clamp(104px, 24%, 156px);
+  max-width: 100%;
   pointer-events: none;
   /* 拖尾颜色由状态选择：触屏走与槽底同一个 100% 实色的 touch 图，
      桌面 / 悬停 / 拖拽回到原 full 图；opacity 也单独一支，触屏拉到 1，

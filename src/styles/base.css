@@ -122,14 +122,16 @@
        暗部裁切区；92% 是「弧边清晰、微光通透、又不变回大亮灰条」的甜点。
        2026-12-01 改 oklab 混白，带色相的深色主题不再发灰；
      - --tabs-rest-image / --tabs-rest-seam：条带右侧空白（.editor-tabs__rest）的
-       槽色与暗缝拖尾。2026-12-01 重做为 **7 段 S 型柔肩**：0→8px 只降 5%，随后
-       18 / 30 / 42 / 50px 依次 78% / 50% / 24% / 8%，56px 归零 —— 斜率呈钟形。
-       槽底提亮后总长由 48 → 56px（多 8px 缓冲带，避免衰减坡度变陡产生生硬收边）。
-       暗缝同曲线但**提前 25%** 退场（34px 化完），尾端不留偏脏的灰暗余韵。rest 侧
-       走伪元素 opacity 显隐（渐变不可插值），颜色恒为原档。
+       槽色与暗缝拖尾。2026-12-02 改为 **5 段缓出（ease-out）消融**：0% 槽色原档
+       → 24% 65% → 52% 36% → 78% 11% → 100% 全透明，前快后慢，尾端不再有直线
+       截断的马赫带。stop 用百分比：渐变的背景定位区就是组件侧 ::before 的弹性
+       带宽 clamp(104px, 24%, 156px) —— 空间充足时舒展到 156px，窄分屏 / 页签开满
+       时随 rest 剩余宽自然收窄（max-width: 100%），不会撑出横向滚动。
+       暗缝仍按 px 提前退场（34px 化完），不随亮槽拉长：它只是 1px 物理微缝，
+       跟着拉长反而会拖出一条比亮槽更长的暗边。
      ⚠️ 一组同源值：条带的 **12px 右尾垫**（组件侧 .editor-tabs__strip 的 padding，
-       托住末位激活签向外 8px 的右脚）与本渐变 stop 的换算 —— 拖尾总长 68px =
-       垫 12px + rest 56px，两处改一处要同步看另一处。 */
+       托住末位激活签向外 8px 的右脚）与本拖尾的起点 —— 总口径是「12px 实垫 +
+       104~156px 渐隐带」，两处改一处要同步看另一处。 */
   --tabs-bar-bg: var(--bg-editor-pane);
   --tab-seam: rgba(0, 0, 0, 0.42);
   --tabs-idle-vis: 0.45;
@@ -156,32 +158,31 @@
   --tabs-touch-vis: 0.84;
   --tab-slot-touch: color-mix(in oklab, var(--tab-slot-full) 56%, var(--bg-editor-pane));
   --tab-seam-touch: var(--tab-seam-idle, none);
-  /* 右侧拖尾 2026-12-01 改 7 段 S 型柔肩：12px 尾垫 + 56px 渐变（总 68px）。
-     0→8px 只降 5%，随后 18/30/42/50px 依次 78/50/24/8%，56px 归零，斜率呈钟形。
-     槽底提亮近 3 倍后总长由 48 → 56px：多 8px 缓冲带，衰减坡度不变陡。 */
+  /* 右侧拖尾 2026-12-02 改 **5 段缓出（ease-out）消融**：0% 槽色原档，
+     24% / 52% / 78% 依次 65% / 36% / 11%，100% 全透明 —— 前快后慢，
+     尾端不再是一刀切的直线截断。stop 写百分比，背景定位区就是组件侧
+     ::before 的弹性带宽（clamp(104px, 24%, 156px)），带宽收缩时梯度同比压缩。 */
   --tabs-rest-image: linear-gradient(
     to right,
-    var(--tab-slot-bg) 0px,
-    color-mix(in srgb, var(--tab-slot-bg) 95%, transparent) 8px,
-    color-mix(in srgb, var(--tab-slot-bg) 78%, transparent) 18px,
-    color-mix(in srgb, var(--tab-slot-bg) 50%, transparent) 30px,
-    color-mix(in srgb, var(--tab-slot-bg) 24%, transparent) 42px,
-    color-mix(in srgb, var(--tab-slot-bg) 8%, transparent) 50px,
-    transparent 56px
+    var(--tab-slot-bg) 0%,
+    color-mix(in srgb, var(--tab-slot-bg) 65%, transparent) 24%,
+    color-mix(in srgb, var(--tab-slot-bg) 36%, transparent) 52%,
+    color-mix(in srgb, var(--tab-slot-bg) 11%, transparent) 78%,
+    transparent 100%
   );
   /* 触屏拖尾：起点必须与条带槽底 **完全同一个 100% 实色**（--tab-slot-touch），
-     否则右侧 0.84 opacity 的全档槽色会比左侧 56% 实色亮/暗一截，接缝处出现台阶。 */
+     否则右侧 0.84 opacity 的全档槽色会比左侧 56% 实色亮/暗一截，接缝处出现台阶。
+     段数与缓出比例跟桌面同一支曲线，只换基色。 */
   --tabs-rest-touch-image: linear-gradient(
     to right,
-    var(--tab-slot-touch) 0px,
-    color-mix(in srgb, var(--tab-slot-touch) 95%, transparent) 8px,
-    color-mix(in srgb, var(--tab-slot-touch) 78%, transparent) 18px,
-    color-mix(in srgb, var(--tab-slot-touch) 50%, transparent) 30px,
-    color-mix(in srgb, var(--tab-slot-touch) 24%, transparent) 42px,
-    color-mix(in srgb, var(--tab-slot-touch) 8%, transparent) 50px,
-    transparent 56px
+    var(--tab-slot-touch) 0%,
+    color-mix(in srgb, var(--tab-slot-touch) 65%, transparent) 24%,
+    color-mix(in srgb, var(--tab-slot-touch) 36%, transparent) 52%,
+    color-mix(in srgb, var(--tab-slot-touch) 11%, transparent) 78%,
+    transparent 100%
   );
-  /* 暗缝比亮槽提前 25% 退场：34px 化完，尾端不再拖一小截偏脏的灰暗。 */
+  /* 暗缝按 px 提前退场：34px 化完，尾端不再拖一小截偏脏的灰暗；
+     它不随亮槽的弹性带宽拉长（1px 物理微缝跟着拉长反而更突兀）。 */
   --tabs-rest-seam: linear-gradient(
     to right,
     var(--tab-seam) 0px,
@@ -1199,7 +1200,7 @@
   --bg-tab-hover: #212123;
   --bg-editor-pane: #0c0c0c;
   /* OLED 槽底兜底（2026-12-01）：本主题的 pane 不是纯黑，oklab 实得约 #121212，
-     这里仍钉成确定性的一支 —— 以后若有人把 pane 调回 #000，槽底与 56px 拖尾不会
+     这里仍钉成确定性的一支 —— 以后若有人把 pane 调回 #000，槽底与右侧缓出拖尾不会
      跟着一起「归零消失」。2026-12-01 晚随深色默认一起提亮（#111112 → #1a1a1d）：
      92% 档在近黑 pane 上实得约 #1a1a1c，root 换算不到这里，手工对齐。 */
   --tab-slot-bg: #1a1a1d;
@@ -1677,7 +1678,7 @@
   --bg-editor-pane: #000000;
   /* 高对比度两处覆盖（2026-12-01）：
      ① oklab 在纯黑上的归零陷阱 —— `color-mix(in oklab, #000 97%, #fff)` 的 L=0.03，
-        反算回 8-bit sRGB 会量化成 #000000，亮槽与 56px 拖尾会整段消失。这里给一支
+        反算回 8-bit sRGB 会量化成 #000000，亮槽与右侧缓出拖尾会整段消失。这里给一支
         确定可见的暗灰（2026-12-01 晚 #141414 → #242424：与深色默认的 +15 阶层级差
         对齐，纯黑 pane 上弧边轮廓才立得住），符合本主题「线必须看得见」的语义。
      ② 继承来的 5.8% 白天幕与黑色暗缝在纯黑上几乎隐形 —— 天幕提到 18%，暗缝换成
