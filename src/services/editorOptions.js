@@ -341,11 +341,12 @@ export const EDITOR_SETTINGS_DEFAULTS = {
   // 消失，切换焦点时整片正文跟着上下跳，看起来像「有的有、有的没有」。要显示去设置里打开。
   statusBar: false,
   // PWA 全屏（manifest display: "fullscreen"）下，Z=0 壳层最顶部那条透明状态细带
-  // （时间 + 电量，见 composables/useSystemStatus.js）。默认开；只在
-  // (display-mode: fullscreen) 且开关开着时挂载，其余环境零定时器、零监听。
+  // （时间 + 电量，见 composables/useSystemStatus.js）。**默认关**（2026-12-02 用户定）：
+  // 实机上那 30px 会连同工作区外边距一起改变首屏重心，先交给用户自己开。
+  // 只在 (display-mode: fullscreen) 且开关开着时挂载，其余环境零定时器、零监听。
   // 与 statusBar 同理不是 Monaco 选项，攒在这份存档里只是图「新增一项偏好不用再开一份
-  // localStorage」。
-  showFullscreenStatusBar: true,
+  // localStorage」；老存档里那份 true 由 editorSettings.js 的 v10 迁移改写。
+  showFullscreenStatusBar: false,
   /**
    * 悬停提示（2026-11-05 加，见 services/monaco/hover.js）。
    *

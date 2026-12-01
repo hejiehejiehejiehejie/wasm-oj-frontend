@@ -100,6 +100,9 @@ const EXTRA_LABEL_KEYS = {
   panelPosition: 'settings.appearance.panelPosition.label',
   narrowCollapseSide: 'settings.appearance.narrowCollapseSide.label',
   caseView: 'settings.appearance.caseView.label',
+  // 2026-12-02：外观栏新增的全屏状态栏开关。漏了这一条时通知标题会直接露出
+  // `settings.editor.showFullscreenStatusBar.label`（同下面那条注释里 crossCheck 的踩坑）。
+  showFullscreenStatusBar: 'settings.appearance.fullscreenStatusBar.label',
   templatesEnabled: 'settings.templates.enable.label',
   celebration: 'settings.judge.celebration.label',
   crossCheck: 'settings.judge.crossCheck.label',
