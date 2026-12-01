@@ -1460,12 +1460,14 @@ defineExpose({ syncHeight })
 
 /* ---------- 迷你 Buffer：无壳内容区（2026-11-20 行号槽全部移除） ----------
    2026-12-01：正文走字段面 --bg-field（深色默认为纯黑 26% 半透明暗槽），
-   叠加一道顶部内阴影，让内容区像嵌进岛面里；侧栏微透时也只会压暗底光。 */
+   叠加一道顶部内阴影，让内容区像嵌进岛面里；侧栏微透时也只会压暗底光。
+   2026-12-02：内阴影收进 --io-field-top-shade，浅色主题另给 4% 浓度 ——
+   原先写死的 28% 黑在白底上就是顶条下方那条过深的线。 */
 .buffer {
   position: relative;
   min-height: 0;
   background: var(--bg-field);
-  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.28);
+  box-shadow: var(--io-field-top-shade);
 }
 
 /* 停靠 / 悬浮两态的凹槽底由字段容器统一铺一次；buffer 若再叠同一层透明黑

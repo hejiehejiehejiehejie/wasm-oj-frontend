@@ -33,7 +33,8 @@
     />
     <title>unnamed</title>
     <!-- 独立窗口的系统栏 / 标题栏底色，**只是首帧兜底**：运行期由 editorSettings.js 按
-         --bg-chrome（现已等于 --canvas-bg）改写，与 workspace 顶边同色。
+         --bg-chrome（现已等于 --canvas-bg）改写，与壳层画布同色；PWA 首屏由 .app 顶边
+         那道从 100% canvas 起步的羽化与它对齐（见 App.vue）。
          ⚠️ 这个值必须与 public/manifest.webmanifest 的 theme_color 同值 —— Firefox 安卓
          不认运行期改写，只读 manifest 里那个静态值（bug 1922023，见 HANDOFF 第 9 节），
          两处不一致时两套引擎会显示成两个颜色。 -->

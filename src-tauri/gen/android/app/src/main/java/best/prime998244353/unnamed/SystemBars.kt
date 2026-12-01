@@ -1,24 +1,36 @@
 package best.prime998244353.unnamed
 
 import android.app.Activity
+import android.graphics.Color
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import java.lang.ref.WeakReference
+import java.util.Locale
 
 /**
- * 壳的**状态栏**跟着站内主题走 —— 底色与图标明暗两件事。
+ * 壳的**状态栏**跟着站内主题走 —— 图标明暗与内容避让两件事。
  *
- * 为什么需要这个文件：`MainActivity.onCreate` 里那句 `enableEdgeToEdge()`（AndroidX Activity 的
- * 默认参数）做两件事 —— 把状态栏设成**透明**、以及按**系统深色模式**定图标明暗
- * （`SystemBarStyle.auto` 的默认 `detectDarkMode` 读的就是 `Configuration.UI_MODE_NIGHT_YES`）。
- * 可本应用的主题是站内自己的偏好（存在 WebView 的 `localStorage` 里，见
- * `src/services/editorSettings.js`），跟系统深色模式可以不一致：深色主题配浅色系统时，
- * 状态栏图标就是黑压在一整片黑上；浅色主题配深色系统则反过来。
+ * 【2026-12-02 改透明沉浸】此前这里会把 `window.statusBarColor` 涂成不透明的
+ * `--bg-chrome`，于是状态栏是一条平色、下面的网页又是一张渐亮天光，两者相接处
+ * 必有一道横向硬切缝；网页侧再怎么在顶部叠羽化也够不到原生那条栏。
+ * 现在：**底色保持透明**（前端固定传空串 → Rust 下发 0），只同步图标明暗；
+ * 网页 `.app` 的广角天光从屏幕最上沿（y=0）铺起，状态栏区域看到的就是同一张渐变。
  *
- * 那条默认值只在 `onCreate` 里算一次、也没有装 insets 监听跟着变（见 activity 1.10.1 的
- * `EdgeToEdge.kt`：`impl.setUp(...)` 调完就完了），所以这里**直接覆盖**它就行，不会跟谁来回打架。
+ * 还要做第二件事：WebView 在 `enableEdgeToEdge()` 下铺到了状态栏后面，而
+ * `env(safe-area-inset-*)` 在安卓 WebView 里**不含系统栏高度**（只有屏幕缺口）。
+ * 所以这里把实测的 `statusBars` inset 换算成 CSS px 写进 `--status-bar-inset`，
+ * 由 `.app` 的 padding-top 取 max(env, 这个值) 让内容避开状态栏 —— 横竖屏切换
+ * （Activity 声明了 configChanges，不会重建）时由 MainActivity 转进来重发一次。
  *
- * 主题真值在网页里，通路是 前端 → Rust → JNI → 本文件（见 `src-tauri/src/system_bars.rs`）。
+ * 通路（主题真值在网页里）：
+ *   前端 → Rust → JNI → 本文件 → window / WebView
  */
+
 object SystemBars {
 
   /**
@@ -28,14 +40,33 @@ object SystemBars {
   @Volatile
   private var activity: WeakReference<Activity>? = null
 
+  /** 上一次下发的图标明暗（横屏 / 竖屏切换后重放一次，别让系统把图标样式重置）。 */
+  @Volatile
+  private var lastDark: Boolean? = null
+
   /** `MainActivity.onCreate` 末尾调 */
   fun attach(target: Activity) {
     activity = WeakReference(target)
+    // 首帧之后再量一次：attach 时 WebView 可能还没挂上，也拿不到 root insets
+    target.window.decorView.post { pushStatusBarInset() }
   }
 
   /** `MainActivity.onDestroy` 里调。只摘自己那一份 —— 新旧 Activity 交叠时别把新的顺手摘掉。 */
   fun detach(target: Activity) {
-    if (activity?.get() === target) activity = null
+    if (activity?.get() === target) {
+      activity = null
+      lastDark = null
+    }
+  }
+
+  /** `MainActivity.onConfigurationChanged` 里调：横竖屏的状态栏高度可能不同，重发一次。 */
+  fun onConfigurationChanged() {
+    val dark = lastDark
+    if (dark != null) {
+      apply(dark, Color.TRANSPARENT)
+    } else {
+      activity?.get()?.window?.decorView?.post { pushStatusBarInset() }
+    }
   }
 
   /**
@@ -47,20 +78,68 @@ object SystemBars {
    * 调用仍然生效。真要升 targetSdk 时这里会是一个静默失效点，HANDOFF 里记了一笔）。
    *
    * @param dark 应用当前是不是深色主题 —— 决定状态栏图标画成浅色还是深色
-   * @param color 状态栏底色的 ARGB（前端从 `--bg-chrome` 读出来、Rust 解析成 int）。
-   *   传 0 = 全透明：edge-to-edge 下这条栏本来就透明、由网页画自己那层底色，
-   *   前端还没读到色值时就用它顶着，图标明暗照常同步。
+   * @param color 状态栏底色的 ARGB；**当前调用方固定传 0（透明）**。
+   *   传 0 = 保持 edge-to-edge 的透明，由网页 `.app` 的天光直接透上来。
    */
   @JvmStatic
   @Suppress("DEPRECATION")
   fun apply(dark: Boolean, color: Int) {
     val target = activity?.get() ?: return
+    lastDark = dark
     // Rust 那条命令没标 async，本来就落在主线程上（Android 上就是 UI 线程）——
     // 这一句是兜底：万一以后那条命令被改成 async，这里也不会在别的线程上动窗口。
     target.runOnUiThread {
       val window = target.window
       window.statusBarColor = color
+      // API 29+ 会给「透明/半透明状态栏」自动叠一层对比度蒙层（半透明灰），
+      // 那会重新画出一道横带 —— 显式关掉，状态栏才真的只剩网页自己的像素。
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        window.isStatusBarContrastEnforced = false
+      }
       WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = !dark
+      pushStatusBarInset()
     }
+  }
+
+  /**
+   * 把状态栏高度写进 CSS 变量 `--status-bar-inset`（CSS px）。
+   *
+   * 从 decorView 的 root insets 取 `statusBars` 的 top：这是**真实的系统栏高度**，
+   * 不含屏幕缺口那套 safe-area 口径；横竖屏各量各的。网页 `.app` 用它做 padding-top。
+   */
+  private fun pushStatusBarInset() {
+    val target = activity?.get() ?: return
+    val decor = target.window.decorView
+    // 优先吃 root insets（横竖屏各量各的）；拿不到时退回系统 dimen —— 后者在
+    // 少数「insets 尚未派发」的首帧里也能给出一个正确量级，别让内容压在状态栏下。
+    val topPx =
+      ViewCompat.getRootWindowInsets(decor)?.getInsets(WindowInsetsCompat.Type.statusBars())?.top
+        ?: statusBarHeightPx(target)
+    if (topPx <= 0) return
+    val density = target.resources.displayMetrics.density.takeIf { it > 0f } ?: 1f
+    val cssPx = topPx / density
+    val css = String.format(Locale.US, "%.2f", cssPx)
+    findWebView(decor)?.evaluateJavascript(
+      "document.documentElement.style.setProperty('--status-bar-inset','${css}px')",
+      null,
+    )
+  }
+
+  /** `status_bar_height` 是系统 dimen，横 / 竖屏各有一支；取不到就返回 0。 */
+  private fun statusBarHeightPx(target: Activity): Int {
+    val res = target.resources
+    val id = res.getIdentifier("status_bar_height", "dimen", "android")
+    return if (id > 0) res.getDimensionPixelSize(id) else 0
+  }
+
+  /** 在视图树里找 Tauri 的 WebView（WryActivity 把它挂在内容视图里，没有公开 getter）。 */
+  private fun findWebView(view: View): WebView? {
+    if (view is WebView) return view
+    if (view is ViewGroup) {
+      for (i in 0 until view.childCount) {
+        findWebView(view.getChildAt(i))?.let { return it }
+      }
+    }
+    return null
   }
 }

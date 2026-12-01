@@ -29,7 +29,7 @@ import { DEFAULT_CHECKER_ID, isCheckerId } from './services/checkers.js'
 import { scheduleAutoPreload } from './services/runtimePreload.js'
 import { prepareNativeToolchain } from './services/nativeToolchain.js'
 import { requestPersistence } from './services/storageQuota.js'
-import { IS_ANDROID, IS_DESKTOP } from './services/platform.js'
+import { IS_DESKTOP } from './services/platform.js'
 import { initWorkspace } from './services/vfs/migrate.js'
 import {
   activeLanguage,
@@ -400,7 +400,6 @@ const {
   active: keyboardMode,
   shortViewport,
   keyboardUp,
-  probe: focusProbe,
 } = useMobileKeyboard()
 // 页头耗时 = 本轮最慢的那张卡片，口径与卡片完全一致（只计运行段）：
 // 编译 / 链接 / 排队 / WASI 启动都不算，跑完一批后不会比最快的样例大出一个量级。
@@ -2265,8 +2264,8 @@ onBeforeUnmount(() => {
     class="app"
     :class="{ 'is-keyboard': keyboardMode, 'is-short': shortViewport, 'is-typing': keyboardUp }"
   >
-    <!-- 临时调试读数条：定位 Android 上「收键盘后点哪都回到输入框」，验完与本行一起删 -->
-    <div v-if="IS_ANDROID" class="focus-probe">{{ focusProbe }}</div>
+    <!-- 临时调试读数条已删（2026-12-02）：安卓状态栏改为透明沉浸后，这条 fixed 在
+         top: 0 的读数条会正好压在状态栏图标背后，变成一道深色横带。 -->
     <main
       ref="workspace"
       class="workspace"
@@ -2473,9 +2472,80 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  /* 独立应用里页面铺满整屏（viewport-fit=cover），用安全区内边距把内容让开圆角与
-     Home 指示条；浏览器里这几个值都是 0，桌面端布局不受影响 */
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+  /* 壳层 = 曜石中性黑底 + 两层无模糊广角环境微光（2026-12-02）。
+     光源圆心藏在视口上下边缘之外，左右对称：顶部的「天光」横扫整个壳层，
+     底部的「托光」承接图标轨与操作栏；侧边栏在左 / 在右、展开 / 折叠都不跳变。
+     侧边栏展开时通过纯 Alpha 透明混合透出这层静态渐变；不使用 backdrop-filter，
+     也不跑任何常驻动画。
+     **2026-12-02 从 .workspace 搬到 .app**：安卓状态栏改为透明沉浸后，这层光必须
+     从**屏幕最上沿**（含状态栏 / 安全区）就开始铺，一直透到时间、Wi-Fi、电量图标
+     背后 —— 挂在 .workspace 上时，状态栏那截是 html 的平涂画布色，会在栏底重新
+     切出一道横缝。挂在 .app 上之后，状态栏与下方编辑区看到的是同一张渐变。 */
+  background-color: var(--canvas-bg);
+  background-image:
+    /* 1. 正顶广角主天光：灯芯藏在顶边外 -26%，135% 宽幅均匀横扫顶部与两侧 */
+    radial-gradient(
+      ellipse 135% 78% at 50% -26%,
+      var(--canvas-glow-primary) 0%,
+      color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
+      color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
+      color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
+      transparent 100%
+    ),
+    /* 2. 正底远景托光：灯芯藏在底边外 118%，柔和承接底部图标与操作栏 */
+    radial-gradient(
+      ellipse 115% 68% at 50% 118%,
+      var(--canvas-glow-secondary) 0%,
+      color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
+      color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
+      transparent 100%
+    );
+  /* 独立应用里页面铺满整屏（viewport-fit=cover）：
+     · 顶部优先吃安卓壳注入的 --status-bar-inset（原生 WindowInsets 实测值，横竖屏
+       都会重发），取不到时回退 env(safe-area-inset-top) —— WebView 的系统栏不含在
+       safe-area 里，只靠 env 会让内容钻到状态栏底下；
+     · 右 / 左 / 底仍走安全区；浏览器里这些值都是 0，桌面端布局不受影响 */
+  padding: max(env(safe-area-inset-top, 0px), var(--status-bar-inset, 0px))
+    env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+/* PWA / 触屏顶部衔接（2026-12-02）：安卓 PWA（display: standalone）的系统状态栏是一条
+   不透明实色栏（取 <meta name="theme-color">，即 --canvas-bg），网页从状态栏正下方 y=0
+   起绘；而 .app 的广角天光在 y=0 处已把底色提亮到约 rgb(22,22,24)，与上方 #070708
+   撞出一道横向亮度台阶。这里在最顶层前置一道**从 100% canvas 起步**的 4 段缓出暗羽化：
+   第一行像素与状态栏像素级同色，再在 34px 内化开到天光，硬缝彻底消失。
+   命中条件：PWA 独立窗口（display-mode: standalone，安卓 / 桌面 / iPad 都算）或触屏
+   设备（hover:none + pointer:coarse，覆盖手机浏览器与连了键盘 / 触控笔 / 鼠标的平板
+   —— 后者常常不再匹配纯 hover:none）。普通桌面浏览器标签页两条都不命中，保持原天光。 */
+@media (display-mode: standalone), (hover: none) and (pointer: coarse) {
+  html[data-ambient='on'] .app {
+    background-image:
+      /* 0px 处 100% 匹配 theme-color（--canvas-bg）：状态栏下沿没有亮度台阶 */
+      linear-gradient(
+        180deg,
+        var(--canvas-bg) 0%,
+        color-mix(in srgb, var(--canvas-bg) 72%, transparent) 10px,
+        color-mix(in srgb, var(--canvas-bg) 28%, transparent) 22px,
+        transparent 34px
+      ),
+      /* 原有正顶广角主天光（参数与上面 .app 那份保持一致） */
+      radial-gradient(
+        ellipse 135% 78% at 50% -26%,
+        var(--canvas-glow-primary) 0%,
+        color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
+        color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
+        color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
+        transparent 100%
+      ),
+      /* 原有正底远景托光（同上） */
+      radial-gradient(
+        ellipse 115% 68% at 50% 118%,
+        var(--canvas-glow-secondary) 0%,
+        color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
+        color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
+        transparent 100%
+      );
+  }
 }
 
 /* 键盘弹起时贴着底边的是键盘，Home 指示条被盖住，底部安全区不用再让出来 */
@@ -2496,25 +2566,8 @@ onBeforeUnmount(() => {
   height: var(--vvh, 100%);
 }
 
-/* 临时调试读数条（只在 Android 显示）：定位「收键盘后点哪都回到输入框」，验完即删 */
-.focus-probe {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  z-index: 9999;
-  padding: 2px 4px;
-  background: var(--bg-input);
-  border-bottom: 1px solid var(--border);
-  color: var(--ok);
-  font-family: ui-monospace, monospace;
-  font-size: 11px;
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
+/* 临时调试读数条（.focus-probe）已随安卓状态栏透明沉浸一起删除（2026-12-02）：
+   它 fixed 在 top: 0，透明状态栏之后会直接压在时间 / Wi-Fi / 电量图标背后。 */
 
 .workspace {
   flex: 1 1 auto;
@@ -2533,30 +2586,10 @@ onBeforeUnmount(() => {
      又退回 4（本注释此前一直停在「4 → 8」，与实际不符，2026-11-29 一并订正）；
      地面也从 --bg-editor 换成 --bg-ground（更暗一档）—— 岛要浮起来，脚下的地必须先沉下去。 */
   padding: var(--workspace-pad);
-  /* 壳层 = 曜石中性黑底 + 两层无模糊广角环境微光（2026-12-02）。
-     光源圆心藏在视口上下边缘之外，左右对称：顶部的「天光」横扫整个壳层，
-     底部的「托光」承接图标轨与操作栏；侧边栏在左 / 在右、展开 / 折叠都不跳变。
-     侧边栏展开时通过纯 Alpha 透明混合透出这层静态渐变；不使用 backdrop-filter，
-     也不跑任何常驻动画。 */
-  background-color: var(--canvas-bg);
-  background-image:
-    /* 1. 正顶广角主天光：灯芯藏在顶边外 -26%，135% 宽幅均匀横扫顶部与两侧 */
-    radial-gradient(
-      ellipse 135% 78% at 50% -26%,
-      var(--canvas-glow-primary) 0%,
-      color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
-      color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
-      color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
-      transparent 100%
-    ),
-    /* 2. 正底远景托光：灯芯藏在底边外 118%，柔和承接底部图标与操作栏 */
-    radial-gradient(
-      ellipse 115% 68% at 50% 118%,
-      var(--canvas-glow-secondary) 0%,
-      color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
-      color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
-      transparent 100%
-    );
+  /* 底色与两层广角微光已上移到 .app（2026-12-02）：状态栏透明沉浸后，光要从屏幕
+     最上沿铺起才盖得住图标背后那一截；这里保持透明，露出 .app 那一层，避免同一张
+     渐变在两块盒子里各画一遍、在 .workspace 上沿重新接出一道边。 */
+  background: transparent;
   /* 统一侧边栏（原评测面板所在的「测试栏」）最低宽度的三个参数。JS 的拖拽上限
      （measureLimits）读的就是这三个变量，同一个数字不在样式和脚本里各写一份。
      变量名保留 --tests-* 是历史沿革，现在约束的就是这个统一侧边栏。
@@ -2574,37 +2607,6 @@ onBeforeUnmount(() => {
   --tests-min-cap: 240px;
   --tests-min-ratio: 0.5;
   --tests-min-floor: 160px;
-}
-
-/* 安卓平板兜底（2026-12-02）：系统状态栏常是纯黑，而广角天光在 workspace 的
-   y=0 处最亮，会在状态栏下沿切出一条横贯左右的亮缝。触屏设备额外叠一道 24px
-   顶边暗羽化，把最上沿平滑收敛回 --canvas-bg；只压顶缝，不碰下方图标轨 / 侧边栏
-   的银光。桌面（hover 正常）完全不匹配，表现零回归。 */
-@media (hover: none) and (pointer: coarse) {
-  html[data-ambient='on'] .workspace {
-    background-image:
-      linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--canvas-bg) 82%, transparent) 0%,
-        color-mix(in srgb, var(--canvas-bg) 35%, transparent) 10px,
-        transparent 24px
-      ),
-      radial-gradient(
-        ellipse 135% 78% at 50% -26%,
-        var(--canvas-glow-primary) 0%,
-        color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
-        color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
-        color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
-        transparent 100%
-      ),
-      radial-gradient(
-        ellipse 115% 68% at 50% 118%,
-        var(--canvas-glow-secondary) 0%,
-        color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
-        color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
-        transparent 100%
-      );
-  }
 }
 
 /* 换边始终用 row，靠 order 换序（不用 row-reverse：那会把两栏一起甩到另一边） */

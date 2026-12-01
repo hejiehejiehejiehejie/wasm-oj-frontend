@@ -243,25 +243,6 @@ export function useMobileKeyboard() {
     )
   }
 
-  // ---- 临时调试读数条（定位 Android 上保焦判错用，验完即删：连带 App.vue 里的
-  //      `.focus-probe`、`probe` 取值、这条注释一起删）
-  const probe = ref('')
-
-  function describeActive() {
-    const el = document.activeElement
-    if (!el || el === document.body) return 'body'
-    const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/)[0] : ''
-    return `${el.tagName.toLowerCase()}${cls ? `.${cls}` : ''}`
-  }
-
-  function updateProbe(focusLabel) {
-    const viewport = window.visualViewport
-    probe.value =
-      `ih=${window.innerHeight} vv=${Math.round(viewport ? viewport.height : 0)} ` +
-      `base=${Math.round(baselineHeight)} ` +
-      `kbd=${keyboardUp.value ? 1 : 0} el=${focusLabel || describeActive()}`
-  }
-
   // 滑动不该改变焦点：编辑器里的焦点直接清掉（理由见下），其余情况把焦点还回滑动前那个；
   // 本来就没有焦点就别聚焦（键盘不弹）。
   // 两种时机都会调到这里——判定为滑动的那一刻（iOS 在 touchstart 就把焦点给了输入框，
@@ -300,8 +281,6 @@ export function useMobileKeyboard() {
     startY = touch ? touch.clientY : 0
     panning = false
     keyboardUpAtTouchStart = keyboardUp.value
-    // 读数条要的是「落手那一刻」的现场：再过几行 focus 就可能被清掉了
-    const focusLabel = describeActive()
     const current = document.activeElement
     focusBeforeTouch = current instanceof HTMLElement && current !== document.body ? current : null
     // 「用户在键盘上按返回键把键盘收掉了，但焦点还留在可编辑节点里」这一种，和下面
@@ -328,7 +307,6 @@ export function useMobileKeyboard() {
       current.blur()
       focusBeforeTouch = null
     }
-    updateProbe(focusLabel)
   }
 
   function onTouchMove(event) {
@@ -430,7 +408,6 @@ export function useMobileKeyboard() {
     }
     // 键盘（据测）还弹着 → 让看门狗盯着：它可能**再也没有任何事件**来告诉我们它收起了。
     if (keyboardUp.value) startWatchdog()
-    updateProbe()
   }
 
   /**
@@ -529,5 +506,5 @@ export function useMobileKeyboard() {
   })
   onBeforeUnmount(stop)
 
-  return { active, shortViewport, keyboardUp, probe }
+  return { active, shortViewport, keyboardUp }
 }

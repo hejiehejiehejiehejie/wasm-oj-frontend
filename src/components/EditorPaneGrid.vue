@@ -1105,7 +1105,7 @@ defineExpose({
    2026-12-01 路线二：改成**实底 + 零模糊**，不再叠半透明面 / backdrop-filter，
    避免浮层压在代码上时透出背后文字，也避免拖拽时触发 blur 掉帧。
    2026-12-02：撤掉 b8819dc 补的 1px 白色内沿，回升到 2566011 的无框无线；
-   轮廓改由 --shadow-float（纯黑三层贴边影）与抬亮半格的实底明度差共同承担。 */
+   轮廓由抬亮半格的实底明度差承担，阴影回到 --menu-shadow 那套多层落影。 */
 .tests-float {
   position: absolute;
   /* 位置全部由 transform 表达（2026-12-01）：left/top 固定 0，位移走 translate3d，
@@ -1121,8 +1121,8 @@ defineExpose({
   border: none;
   border-radius: calc(6px * var(--menu-scale));
   background: var(--bg-raised);
-  /* Z=2 浮岛：面比下方代码亮半格负责定边，纯黑三层影负责「离开代码区」；
-     不画白线 / inset 环（contrast 主题由 --shadow-float 覆盖回实灰环）。 */
+  /* Z=2 浮岛：面比下方代码亮半格负责定边，阴影沿用 --menu-shadow 的多层落影；
+     不画白线 / inset 环（contrast 主题的 --menu-shadow 自带实灰环）。 */
   box-shadow: var(--shadow-float);
   touch-action: none;
   user-select: none;

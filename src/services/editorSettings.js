@@ -88,13 +88,31 @@ export const editorSettings = ref(readEditorSettings())
 // 主题决定的是整套界面的配色：挂在 <html data-theme>（具体配色）与 <html data-scheme>
 // （只声明明暗）两个属性上，由 CSS 变量接管；Monaco 那边通过同一个 id 对应的自定义主题
 // 保持内芯同色。两个属性都要写 —— 前者选调色板，后者供「只关心明暗」的样式与逻辑读。
-// `--bg-chrome` 这一支（窗口装饰色，2026-12-02 起别名 --canvas-bg）另有两个去处 ——
-// 都是「宿主画的那条栏」，网页自己画不到，只能各走各的通道：
+// `--bg-chrome` 这一支（窗口装饰色，2026-12-02 起别名 --canvas-bg）现在的去处：
 //   · 浏览器（装成应用后画窗口标题栏 / 系统栏）：写进 `<meta name="theme-color">`；
-//   · 安卓壳的**系统状态栏**：`<meta>` 在 WebView 里没人读，得经原生送过去
-//     （见 services/systemBars.js 与 src-tauri/src/system_bars.rs）。
+//   · 安卓壳的**系统状态栏**：2026-12-02 起改透明沉浸，只同步图标明暗、不下发底色
+//     （见下方 syncSystemBars 那一段），让 .app 的广角天光直接透到状态栏背后。
 // 色值仍然只定义在 base.css —— 这里一律现读现取，不在这条链上再抄一份常量。
 let hostBarRetry = 0
+
+/**
+ * `<meta name="theme-color">` 只接受浏览器**已解析**的颜色：`#rrggbb` 或 `rgb(...)`。
+ * 把 `color-mix(...)`、`oklab(...)` 或没被替换的 `var(...)` 直接写进去，安卓 Chrome
+ * 会静默忽略，状态栏就一直停在冷启动兜底色上。这里先放行 hex / rgb；其余塞进一个
+ * 临时元素，让浏览器按当前上下文（html 上的自定义属性）解析一次，再把
+ * `getComputedStyle(...).backgroundColor` 读回来 —— 计算值的背景色一律序列化成 rgb()。
+ */
+function resolveMetaColor(raw) {
+  if (!raw) return ''
+  if (/^#[0-9a-f]{3,8}$/i.test(raw) || /^rgba?\(/i.test(raw)) return raw
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  probe.style.backgroundColor = raw
+  ;(document.body || document.documentElement).appendChild(probe)
+  const resolved = getComputedStyle(probe).backgroundColor
+  probe.remove()
+  return /^rgba?\(/i.test(resolved) ? resolved : raw
+}
 
 function syncHostBars(theme) {
   const hostBarColor = getComputedStyle(document.documentElement)
@@ -113,9 +131,12 @@ function syncHostBars(theme) {
   hostBarRetry = 0
   const scheme = themeScheme(theme)
   const themeColor = document.querySelector('meta[name="theme-color"]')
-  if (themeColor) themeColor.setAttribute('content', hostBarColor)
-  // 状态栏图标的明暗跟着**站内主题**走（不是系统深色模式），底色与 workspace 顶边同色
-  syncSystemBars(scheme === 'dark', hostBarColor)
+  if (themeColor) themeColor.setAttribute('content', resolveMetaColor(hostBarColor))
+  // 安卓壳的系统状态栏走**透明沉浸**（2026-12-02）：只把图标明暗送过去，底色传空串
+  // —— 原生那层不铺色，网页 .app 的广角天光从屏幕最上沿一路透到状态栏图标背后，
+  // 状态栏与编辑区是同一张渐变，不存在「栏一条、页面一条」的横向硬切缝。
+  // 浏览器 / PWA 仍靠上面那条 meta（它们没有原生桥，只能读 meta）。
+  syncSystemBars(scheme === 'dark', '')
 }
 
 watch(

@@ -2303,8 +2303,8 @@ defineExpose({
 
    【材质】2026-12-01 用户要求**复用悬浮评测岛的样式**（EditorPaneGrid 的 .tests-float）：
    同一份浮动材质、同一条圆角（6px × --menu-scale）。2026-12-02 起两处共享
-   --shadow-float（纯黑三层贴边影）且不再画白色内沿；胶囊面积小，底色改用
-   --bg-fab 再抬半格，压在抽屉 #111113 上仍有哑光按键的立体感。 */
+   --shadow-float（别名到菜单那套多层落影）且不再画白色内沿；胶囊面积小，
+   底色改用 --bg-fab 再抬半格，压在抽屉 #111113 上仍有哑光按键的立体感。 */
 .explorer__fab {
   display: none;
 }
@@ -2320,7 +2320,7 @@ defineExpose({
   overflow: hidden;
   border-radius: calc(6px * var(--menu-scale));
   /* Z=2 浮岛：底色比大浮岛再亮半格（--bg-fab），小面积才不融进抽屉岛面
-     #111113；轮廓交给纯黑三层贴边影，不画任何白线。 */
+     #111113；轮廓交给菜单同款多层落影，不画任何白线。 */
   background: var(--bg-fab);
   box-shadow: var(--shadow-float);
 }
