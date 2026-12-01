@@ -93,6 +93,14 @@ export function themeScheme(id) {
   return THEME_SCHEME[id] || 'dark'
 }
 
+/** 氛围微光默认开启，只适用于冷石板深色系：深色默认 / midnight / dusk / forest。
+ *  oled（纯黑省电）与 contrast（高对比）强制关闭；所有浅色主题关闭。
+ *  这是纯「界面能力」判断，设置面板不再提供用户开关。 */
+export function themeSupportsAmbient(id) {
+  const theme = THEMES.find((item) => item.id === id)
+  return Boolean(theme) && theme.scheme === 'dark' && id !== 'oled' && id !== 'contrast'
+}
+
 /** 字体栈：末尾都留一个 monospace 兜底，首选字体没装也不会退化成非等宽。
  *  标了「内置」的三款是自托管的 webfont（见 styles/fonts.css / public/fonts/），
  *  栈里刻意写成「Web 族名 → 同名的系统字体 → 系统等宽」：内置优先、跨设备一致，

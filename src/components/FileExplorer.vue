@@ -2318,9 +2318,12 @@ defineExpose({
   height: 36px;
   overflow: hidden;
   border-radius: calc(6px * var(--menu-scale));
-  background: color-mix(in srgb, var(--menu-bg) 78%, transparent);
-  box-shadow: var(--menu-shadow);
-  backdrop-filter: var(--menu-backdrop);
+  /* Z=2 浮岛：深色默认下与 --bg-raised 同色（#151518），比抽屉岛面 #111113
+     明确亮一阶；极淡内沿负责在 oled 这类同色底上仍勾出边界。 */
+  background: var(--bg-raised);
+  box-shadow:
+    var(--menu-shadow),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.055);
 }
 
 /* 高对比主题保持实面（与 .tests-float 同一条）：那边 --menu-bg 本就是实色、

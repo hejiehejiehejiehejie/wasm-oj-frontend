@@ -2871,7 +2871,10 @@ function confirmUnbind() {
           <component
             :is="row.control === 'themeGrid' || row.control === 'toggle' ? 'div' : 'label'"
             class="setting-row"
-            :class="[`setting-row--${row.control}`, { 'is-modified': isModified(row) }]"
+            :class="[
+              `setting-row--${row.control}`,
+              { 'is-modified': isModified(row) },
+            ]"
             :role="row.control === 'themeGrid' ? 'group' : undefined"
             :aria-label="row.control === 'themeGrid' ? t(row.labelKey) : undefined"
           >
@@ -4955,9 +4958,8 @@ function confirmUnbind() {
   min-width: 150px;
   padding: 6px 30px 6px 11px;
   border-radius: 6px;
-  /* 表单面统一走 --bg-field：深色比底色亮一档、比 --bg-control 暗一档，正好浮起一点点。
-     用过 --bg-input（比底色还深，像黑洞）和 --bg-control（#343434，又亮过头），两头都不对
-     —— 2026-11-09 用户两轮反馈后收敛到这个中间调 */
+  /* 表单面统一走 --bg-field：深色默认下是相对暗槽（纯黑 26%），
+     在停靠岛 / 浮层上都稳定下陷，不再出现「某一态比底色亮、某一态比底色暗」。 */
   background: var(--bg-field);
   border: 1px solid var(--border);
   font-size: 12.5px;

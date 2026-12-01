@@ -28,9 +28,9 @@ self.MonacoEnvironment = {
 
 // 卡片式布局要求编辑器内芯与卡片底色一致，否则圆角卡片的四角会露出主题自带的方角。
 // gutter / minimap 必须一起改：它们在原主题里被写死成了别的底色。
-// 这个 #141415 就是深色主题的 --bg-editor-pane（2026-11-18 07:45 去蓝后的纯中性内芯，
-// 与侧栏岛面只差 2 阶），改一边就得改另一边。坑底概念已随等高岛模型取消 ——
-// gutter / minimap 与内芯同色。
+// 这个 #111113 就是深色主题的 --bg-editor-pane 与 --bg-tab-active（2026-12-01 方案一：
+// 曜石中性黑，与激活页签本体、两只反圆角脚、代码区完全同色），改一边就得改另一边。
+// 坑底概念已随等高岛模型取消 —— gutter / minimap 与内芯同色。
 //
 // 【深色主题不覆盖任何 token 色】代码颜色就是 vs-dark 原色。之前整套按亮度压档的那版
 // （rules 里 27 条 token + 括号色 / 行号 / 缩进参考线）实机看整体偏暗，已全部回退。
@@ -39,24 +39,24 @@ monaco.editor.defineTheme('dark', {
   inherit: true,
   rules: [],
   colors: {
-    'editor.background': '#141415',
-    'editorGutter.background': '#141415',
-    'minimap.background': '#141415',
+    'editor.background': '#111113',
+    'editorGutter.background': '#111113',
+    'minimap.background': '#111113',
     // 光标所在行：整行铺底色，不要 2px 方框（Monaco 的 current-line-exact 装饰会同时画
     // 背景（lineHighlightBackground）和边框（lineHighlightBorder），两色取同一个值就只剩
-    // 一条干净的色带）。底色取深色主题的 --bg-card（#202026）：比内芯 #141415 亮约
-    // 12 阶，明显但不算跳。
+    // 一条干净的色带）。底色取深色主题的 --bg-raised（#151518）：比内芯 #111113 亮约
+    // 6 阶，明显但不算跳。
     // 注意**不能**省略 —— 省略会退回注册表默认值（背景透明 + 边框 #282828），又变回那个灰框。
     // 浅色主题同理，见下面 light 主题的注释。
-    'editor.lineHighlightBackground': '#202026',
-    'editor.lineHighlightBorder': '#202026',
+    'editor.lineHighlightBackground': '#151518',
+    'editor.lineHighlightBorder': '#151518',
     // 行号。默认值（#858585，光标那一行再自动提亮到 #c6c6c6）跟正文灰得很近，
     // 一栏数字在左边一直是「满格」的，读代码时视线容易被它拉过去。这里整体压暗一档，
     // 让行号退成参考信息：普通行取 --text-faint，光标那一行取 --text-dim（仍保留
     // Monaco 固有的「当前行行号更亮」层级，只是两档都往下走了一格）。
     // 只影响代码文件 —— .md 的行号被 lineNumbers: 'md-off' 收掉了，看不见。
-    'editorLineNumber.foreground': '#6d6d72',
-    'editorLineNumber.activeForeground': '#9b9b9b',
+    'editorLineNumber.foreground': '#7c7c82',
+    'editorLineNumber.activeForeground': '#a0a0a5',
     // 括号对的引导线：光标所在那一层的竖线 + 上下横线（见 indentGuides 的
     // .vertical / .horizontal-top / .horizontal-bottom）。这三项不配的话 Monaco 会兜底
     // 成括号色**原色**（#FFD700 / #DA70D6 / #179FFF），一整条线拉满饱和太抢眼。

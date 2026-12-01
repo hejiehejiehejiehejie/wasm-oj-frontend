@@ -11,7 +11,12 @@
  * 这里只负责「读盘 → 校验 → 运行期状态 → 落盘」这一层。迁移注释照搬自 App.vue，未改动逻辑。
  */
 import { ref, watch } from 'vue'
-import { EDITOR_SETTINGS_DEFAULTS, normalizeEditorSetting, themeScheme } from './editorOptions.js'
+import {
+  EDITOR_SETTINGS_DEFAULTS,
+  normalizeEditorSetting,
+  themeScheme,
+  themeSupportsAmbient,
+} from './editorOptions.js'
 import { setAutoSaveEnabled } from './autoSave.js'
 import { syncSystemBars } from './systemBars.js'
 
@@ -102,6 +107,17 @@ watch(
     if (chromeBar && chrome) chromeBar.setAttribute('content', chrome)
     // 状态栏图标的明暗跟着**站内主题**走（不是系统深色模式），底色用同一支 --bg-chrome
     syncSystemBars(scheme === 'dark', chrome)
+  },
+  { immediate: true },
+)
+
+// 氛围微光默认开启：主题变化时同步挂到 <html data-ambient>，让 base.css 用纯 CSS 决定
+// 「是否铺光 / 侧边栏是否微透」。不支持的主题（浅色 / oled / contrast）自动 off。
+// immediate：模块在挂载前求值，首帧就已经带上属性，避免先亮后灭的闪烁。
+watch(
+  () => editorSettings.value.theme,
+  (theme) => {
+    document.documentElement.dataset.ambient = themeSupportsAmbient(theme) ? 'on' : 'off'
   },
   { immediate: true },
 )

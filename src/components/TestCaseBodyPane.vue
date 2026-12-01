@@ -1458,11 +1458,21 @@ defineExpose({ syncHeight })
   margin-right: -2px;
 }
 
-/* ---------- 迷你 Buffer：无壳内容区（2026-11-20 行号槽全部移除） ---------- */
+/* ---------- 迷你 Buffer：无壳内容区（2026-11-20 行号槽全部移除） ----------
+   2026-12-01：正文走字段面 --bg-field（深色默认为纯黑 26% 半透明暗槽），
+   叠加一道顶部内阴影，让内容区像嵌进岛面里；侧栏微透时也只会压暗底光。 */
 .buffer {
   position: relative;
   min-height: 0;
-  background: var(--bg-panel);
+  background: var(--bg-field);
+  box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.28);
+}
+
+/* 停靠 / 悬浮两态的凹槽底由字段容器统一铺一次；buffer 若再叠同一层透明黑
+   会二次叠加成「两道黑」，所以结构化布局里让 buffer 透明。 */
+.card__body.is-workbench .buffer,
+.card__body.is-vertical .buffer {
+  background: transparent;
 }
 
 /* 2026-11-20 收尾：输入 / 期望 / 实际输出三块的行号槽全部删掉 —— 这块面板里每个框
@@ -1472,8 +1482,8 @@ defineExpose({ syncHeight })
 /* 正文里这两颗是 22×22 的小格（头栏那两颗是 24×24）——
    组件拆开后 .icon-btn 的底座仍留在 TestCaseCard 上，这里必须自带一份，
    否则正文里的按钮会退回 <button> 的 UA 默认样式（渐变底 + 边框）。
-   2026-11-20：字段级工具默认收轻（0.42），悬停所在字段抬到 0.72、悬停按钮本身才到 1 ——
-   它们不该和上方「删除 / 运行」抢右上角的注意力。 */
+   2026-12-02：静止态提到 0.85，让粘贴 / 复制 / 清空与标题文字同属一档柔和亮灰；
+   字段悬停 0.95，按钮悬停 / 按下才到全亮，层级仍清楚。 */
 .icon-btn {
   display: inline-grid;
   place-items: center;
@@ -1482,13 +1492,14 @@ defineExpose({ syncHeight })
   padding: 0;
   border-radius: 4px;
   color: var(--text-dim);
-  opacity: 0.42;
+  opacity: 0.85;
   transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
 }
 
-/* 字段级工具在悬停整块字段时先醒一半，指针落到图标上才全亮 */
-:where(html.is-hoverable) .field:hover .icon-btn:not(:disabled) {
-  opacity: 0.72;
+/* 字段悬停只抬到 0.95；用 :where 包住 .field:hover，保证按钮自身的 hover / active
+   规则能凭同等或更高优先级把透明度落到 1。 */
+:where(html.is-hoverable) :where(.field:hover) .icon-btn:not(:disabled) {
+  opacity: 0.95;
 }
 
 :where(html.is-hoverable) .icon-btn:hover:not(:disabled) {
@@ -1497,13 +1508,20 @@ defineExpose({ syncHeight })
   color: var(--text);
 }
 
-/* 触屏没有悬停：0.42 会一直停在那儿，等于弱化了唯一的两个动作入口 */
+/* 按下态：比悬停再压一档底色，同时保持前景全亮 */
+:where(html.is-hoverable) .icon-btn:active:not(:disabled) {
+  opacity: 1;
+  background: var(--bg-control);
+  color: var(--text);
+}
+
+/* 触屏没有悬停：静止态就与标题文字同档，别把动作入口压暗 */
 :where(html:not(.is-hoverable)) .icon-btn:not(:disabled) {
-  opacity: 0.8;
+  opacity: 1;
 }
 
 .icon-btn:disabled {
-  opacity: 0.28;
+  opacity: 0.3;
   cursor: default;
 }
 
@@ -1830,7 +1848,9 @@ defineExpose({ syncHeight })
   min-height: 0;
   border: 1px solid color-mix(in srgb, var(--border-soft) 72%, transparent);
   border-radius: 6px;
-  background: color-mix(in srgb, var(--code-block-bg) 60%, transparent);
+  /* 2026-12-01：评测卡片改走相对暗槽 --bg-field（纯黑 26%），
+     在停靠 / 悬浮两种岛面上都稳定下陷。 */
+  background: var(--bg-field);
   overflow: hidden;
   transition: border-color 0.14s ease;
 }
@@ -2001,9 +2021,9 @@ defineExpose({ syncHeight })
   background: var(--text-faint);
 }
 
-/* 迷你编辑器（2026-11-30 升级版方案三）：卡片正文与代码区同色（--bg-editor-pane），
-   6px 同心圆角，边界只压 4.5% 白微缝；顶部 26px 顶条只比正文亮 2.4%（--io-head-bg），
-   不再用整块标签槽色 —— 三顶「厚灰帽子」去掉后，视线落在字与行号上。 */
+/* 迷你编辑器（2026-12-01 Z 轴统一）：卡片正文走相对暗槽 --bg-field，
+   6px 同心圆角，边界只压 4.5% 白微缝；顶部 26px 顶条保持 --io-head-bg 的微亮唇边，
+   内容区由内阴影压暗 —— 停在 #111113 或 #151518 上都读成同一只凹槽。 */
 .card__body.is-mini .field {
   position: relative;
   display: flex;
@@ -2014,7 +2034,8 @@ defineExpose({ syncHeight })
   /* 圆角取 6px 而不是原型建议的 8px：仓库圆角只有 10 / 6 / 4 三档（HANDOFF §1.A），
      这是嵌在 10px 岛里的子卡片，6px 正好是「外框减内距」的同心档。 */
   border-radius: 6px;
-  background: var(--bg-editor-pane);
+  /* 2026-12-01：迷你编辑器卡片走相对暗槽，不再写死 #11151e。 */
+  background: var(--bg-field);
   overflow: hidden;
 }
 
@@ -2028,7 +2049,8 @@ defineExpose({ syncHeight })
   min-height: 0;
   border: 1px solid var(--io-card-line);
   border-radius: 6px;
-  background: var(--bg-editor-pane);
+  /* 输出对比卡同样用相对暗槽，保证期望 / 实际文本对比度。 */
+  background: var(--bg-field);
   overflow: hidden;
 }
 
@@ -2052,8 +2074,8 @@ defineExpose({ syncHeight })
   background: transparent;
 }
 
-/* 顶条 26px：只比正文亮 2.4%（--io-head-bg），底部 4.5% 微缝收口；
-   标题左对齐、11px、低对比，聚焦时由全局规则提亮到 --text。 */
+/* 顶条 26px：相对代码岛面亮 2.4%（--io-head-bg），在暗槽上方形成微亮唇边；
+   底部 4.5% 微缝收口；标题左对齐、11px、低对比，聚焦时由全局规则提亮到 --text。 */
 .card__body.is-mini .field__label,
 .card__body.is-mini .field__label--row {
   flex: 0 0 26px;
@@ -2091,18 +2113,10 @@ defineExpose({ syncHeight })
   white-space: nowrap;
 }
 
+/* 2026-12-02：容器不再额外压一层 0.45 —— 那会和 .icon-btn 的透明度相乘，
+   把标题栏右侧工具压到几乎看不见；现在只由按钮自己的 0.6 / 0.85 / 1 三档控制。 */
 .card__body.is-mini .field__actions {
   margin-right: -4px;
-  opacity: 0.45;
-  transition: opacity 0.14s ease;
-}
-
-.card__body.is-mini .field:focus-within .field__actions {
-  opacity: 1;
-}
-
-:where(html.is-hoverable) .card__body.is-mini .field:hover .field__actions {
-  opacity: 1;
 }
 
 /* ACTUAL 顶条：标题 → 状态胶囊 → 中性耗时 → 工具贴右 */

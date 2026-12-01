@@ -20,31 +20,39 @@
   --ease-motion: cubic-bezier(0.2, 0, 0, 1);
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
 
-  /* 底色层次（2026-11-18 05:54 **深色便当盒 / Dark Bento** → 06:30 四阶重校准 →
-     07:03 三阶等高岛模型 → **07:45 去蓝降饱和（本轮）**）：
-     **缝 8 / 岛 14·16（等高）/ 条 32**。大地沉到近黑（#080808），所有岛站在同一海拔：
-     编辑区内芯 --bg-editor-pane #141415 与侧栏 --bg-panel #161617 只差 2 阶（跨过 4px 深缝
-     看去是同一种材质、同一高度的岛屿），中间隔着的地面缝负责切开一切；
-     页签轨槽 --bg-panel-head #202022 是主编辑岛顶部的「未选中页签底座」，
-     与岛面拉开 10 阶，配合与内芯同色的选中页签构成「洞口」。
-     07:45 去蓝：B 通道尾数全部清掉（#141415/#161617/#202022），回归 Zinc/Neutral 纯中性碳灰
-     —— 经验法则：暗底上 B 通道比 R/G 高出 8 阶以上，肉眼就会觉得「发蓝」。
-     三阶关系：地面（最暗）→ 等高岛面（内芯 ≈ 侧栏）→ 页签轨槽（仅主编辑岛顶条）。
+  /* 底色层次（2026-12-01 **Z 轴物理平面统一 / 曜石中性黑**）：
+     **画布 07 / 停靠平面 11 / 浮层 15**，全部保持 R≈G≈B 的中性暗阶。
+     · --canvas-bg #070708：Z=0 外层画布、图标轨、岛外边距、分屏缝与微光底；
+     · --bg-panel / --bg-sidebar-solid #111113：Z=1 所有停靠岛屿的统一材质
+       （编辑器岛、激活页签、停靠态评测岛、侧边栏实底基准）；
+     · --bg-raised / --bg-card #151518：Z=2 真正悬空的浮层（悬浮评测岛 / 菜单 / 弹窗）。
+     微光为无色相月光银；字段面改为相对暗槽，不再用面板色差硬分主次。
      历史口径链：10-23 贴地 → 05:19 墙与深池 → 05:44 路由变量 → 05:54 便当盒 →
-     06:30 四阶重校准 → 07:03 三阶等高岛 → **07:45 去蓝（本轮）**。
-     岛的沿由 --island-rim 交代（现为方案二彻底归零，见变量注释）。 */
-  --bg-editor: #0d0d0f;
-  /* 地面 = **缝色**：body / .workspace / 分屏缝铺的就是它。近黑但不纯黑 ——
-     纯黑（#000000）下岛的分离全靠白沿，#080808 同时给出「黑缝 + 与内芯 13 阶差」
-     两条线索，还不与 oled（真·纯黑主题）混淆。要更狠就改 #000000，一支即可。 */
-  --bg-ground: #080808;
-  /* 岛面：侧栏 / 页签栏外壳 / 编辑区外壳 / 设置与帮助面板（11 处浮层）共用的「便当盒格子」。
-     #161617（07:45 去蓝后）：与编辑区内芯只差 2 阶（视觉等高），与地面拉开 14 阶。
-     不再靠岛面与内芯的大色差区分主次 —— 主次由岛内元素的对比度权重交代。 */
-  --bg-panel: #161617;
-  --bg-panel-head: #202022;
-  --bg-card: #202026;
-  --bg-card-head: #1c1c21;
+     06:30 四阶重校准 → 07:03 三阶等高岛 → 07:45 去蓝 → 12-01 冷石板融合 →
+     12-01 晚 曜石中性黑 → **12-01 深夜 Z 轴平面统一 + 内凹暗槽**。 */
+  --bg-editor: #111113;
+  /* 地面 = **缝色**：壳层 .workspace 的 --canvas-bg 与它同值 #070708；分屏缝与
+     图标轨透出的就是这层壳底。oled / contrast 仍为 #000000。 */
+  --bg-ground: #070708;
+  /* 壳层画布 + 氛围微光（2026-12-02）：底色交给 --canvas-bg，两层广角无模糊
+     radial-gradient 负责「哑光银白棚顶光」，由 data-ambient 自动决定（默认开启）。
+     光源从视口上下边缘中置投入，左右对称；侧边栏展开时通过纯 Alpha 透明混合透光。 */
+  --canvas-bg: #070708;
+  /* 灯芯移到视口外后，边缘实际只落到原峰值的约 75%，浓度按可见边缘补偿：
+     深色默认 10.5% / 6.5%；midnight / dusk / forest 各微抬 1.5%。 */
+  --canvas-glow-primary: color-mix(in oklab, #d8dce3 10.5%, transparent);
+  --canvas-glow-secondary: color-mix(in oklab, #a1a1aa 6.5%, transparent);
+  /* Z=1 停靠平面：与编辑器岛 #111113 同色，不再靠面板色差硬分主次。 */
+  --bg-panel: #111113;
+  /* 侧栏实底基准 / 实际侧栏底色。基准跟随本主题的 --bg-panel（深色默认即 #111113）；
+     宽屏 + data-ambient="on" 时 --bg-sidebar 会被覆写成 78% Alpha 派生；
+     data-ambient="off"、窄屏覆盖抽屉、oled / contrast / 浅色一律回到实底。 */
+  --bg-sidebar-solid: var(--bg-panel);
+  --bg-sidebar: var(--bg-sidebar-solid);
+  /* 面板头 / 页签槽回退色：取 Z=2 浮层色，作为内部顶条而不是整块停靠平面。 */
+  --bg-panel-head: #151518;
+  --bg-card: #151518;
+  --bg-card-head: #131316;
   /* 窗口装饰色：界面上**没有任何面**用它，消费方只有「宿主画的那两条系统栏」——
      一条是浏览器（装成应用后拿它画窗口标题栏 / 系统栏，由 editorSettings.js 读出来写进
      `<meta name="theme-color">`），另一条是安卓壳里的系统状态栏（`<meta>` 在 WebView 里
@@ -56,12 +64,10 @@
      现在两套主题一律「宿主那条栏 = 地面色」。⚠️ Firefox 安卓**不认**运行期改的 meta（bug 1922023，未修），
      它只读 manifest 里那个静态 `theme_color` —— 所以 public/manifest.webmanifest 与
      index.html 里那个首帧兜底 meta **必须与这支同值**，三处一起改（见 HANDOFF 第 9 节）。 */
-  --bg-chrome: #080808;
-  --bg-tab-active: #141415;
-  /* 页签悬停底色（2026-10-10 加，同日改成**提亮**）：深色里压暗会被读成「凹进去」，
-     提亮才符合「浮起来、可点」。#28282a 比条（#202022）亮一档，B 尾数已清。
-     仍然**不要复用 --bg-hover-soft** —— 贴上来几乎看不见；--bg-hover 又亮过头。 */
-  --bg-tab-hover: #28282a;
+  --bg-chrome: #070708;
+  --bg-tab-active: #111113;
+  /* 页签悬停底色：在曜石槽底上中性提亮一档（深色里提亮才读成「浮起来、可点」）。 */
+  --bg-tab-hover: #2a2a2d;
 
   /* 悬停态收口（2026-11-30 用户口径：悬停不再抢激活态的风头；2026-12-01 曲线重调）：
      - --tab-hover-face：非激活页签的悬停天幕峰值色。2026-12-01 起天幕由「0–50% 平涂
@@ -79,7 +85,7 @@
      - --tab-close / --tab-close-hover：页签 × 的两档（默认 50% 白，指针压到 × 上
        提到 80% 白）—— 上限仍低于激活签文字，保证选中格恒为顶栏最清晰的一格。 */
   --tab-hover-face: rgba(255, 255, 255, 0.072);
-  --tab-divider: rgba(255, 255, 255, 0.06);
+  --tab-divider: rgba(255, 255, 255, 0.07);
   --tab-text-hover: color-mix(in srgb, var(--text) 60%, var(--text-dim));
   --tab-close: color-mix(in srgb, var(--text) 50%, transparent);
   --tab-close-hover: color-mix(in srgb, var(--text) 80%, transparent);
@@ -178,89 +184,64 @@
      有名字的芯片不再染组色 —— 彩色留给组描边 / 底线 / 未命名小圆。两套主题同值：
      浅色条带 #f5f5f5 上这档灰仍看得出来，深色条带 #222225 上就是一颗浅胶囊。 */
   --group-chip-bg: #dadce0;
-  /* 编辑区那一块面的底色（Monaco 内芯 + 题解预览）。#141415（07:45 去蓝）：
-     比地面（#080808）亮 13 阶 —— 主编辑岛与 4px 地面缝彻底切断粘连；
-     与侧栏岛面（#161617）只差 2 阶，两座岛视觉等高、同一种材质。
-     与 monaco-setup.js 里 editor.background 必须一字不差，否则圆角卡片四角会露方角。
-     刻意与 --bg-tab-active 同色：选中的页签要看起来和代码区连成一片，中间不留接缝 */
-  --bg-editor-pane: #141415;
-  /* 浮层（popover / 抽屉）与控件 */
-  --bg-raised: #202026;
-  --bg-control: #3a3a40;
-  --bg-control-hover: #45454b;
-  --bg-input: #0b0b0e;
-  /* 卡片里那种「只离开地面一档」的字段面（2026-10-29 加，抽题卡片先吃）。
-     卡片本身不铺面（底色就是编辑区地面 --bg-editor-pane #181818），字段面只在这个地面上
-     浮起一点点。
-     ⚠️ 两套主题的方向**相反**，这是刻意的：深色里「填东西的地方」比地面浅一档（浮起来），
-     浅色里比白底深一档（微微凹）—— 与 Material / macOS 深色表单的直觉一致，两边各自
-     都是「这块面跟地面不一样」而不是同一种加减。
-     2026-10-29 第二次改（用户口径「深色模式下都改为比底色浅一点的颜色」）：深色 **#161617
-     → #202021**（比 #181818 亮 8 阶）。之前那版是压暗 2 阶（#161617），在深色地面上几乎
-     看不出来，只剩一条若隐若现的暗块。浅色仍是 #f5f5f5（白底低 10 阶），未动。
-     不用 --bg-input（#131315）：那是给「落在编辑区地面上的列表筛选行」定的，口径不同。
-     悬停 / 获焦仍交给 --bg-control，那一步跳得出去才看得出「能点」。 */
-  --bg-field: #1c1c21;
+  /* 核心工作岛（Monaco 内芯 + 题解预览 + 页签栏 + 激活页签）：#111113。
+     与辅助岛 / 停靠评测岛同属 Z=1 平面，比画布 #070708 亮 10 阶；
+     三处（编辑器容器 / 代码区 / --bg-tab-active）严格同色，激活页签与代码区零色差。
+     与 monaco-setup.js 里 editor.background 必须一字不差，否则圆角卡片四角会露方角。 */
+  --bg-editor-pane: #111113;
+  /* 浮层（popover / 抽屉 / 菜单 / 弹窗）：第 4 阶中性暗灰实底，不透明防透字。 */
+  --bg-raised: #151518;
+  --bg-control: #26262a;
+  --bg-control-hover: #303034;
+  --bg-input: #0b0b0d;
+  /* 卡片里的字段面：**相对暗槽**（纯黑半透），叠在 Z=1 的 #111113 上约 #0d0d0e，
+     叠在 Z=2 的 #151518 上约 #0f0f12 —— 停靠态与悬浮态都稳定是「嵌进岛面」，
+     不会再出现一态凹陷、另一态凸起的明暗极性倒挂。
+     oled / contrast / 浅色主题各自显式覆写为实色，绝不继承这支透明黑。 */
+  --bg-field: rgba(0, 0, 0, 0.26);
   /* 窄屏抽屉背后那层遮罩（2026-10-30 加）。它只做一件事：把「背后是背景、不能操作」
      说出来 —— 抽屉浮起来之后，右侧那条编辑区只剩视觉意义，指针落上去不该再选中 / 弹键盘。
-     深色 34%、浅色 14%（见下面浅色方案）：数值差得远，观感却是同一档 —— 深色底本来就暗，
-     权重给少了整块看不出被压下去；浅色底亮，给多了会发脏。
-     只有 App.vue 的 .drawer-scrim 一个消费者。 */
+     深色 34%、浅色 14%：数值差得远，观感却是同一档。 */
   --drawer-scrim: rgba(0, 0, 0, 0.34);
   /* 测试样例里 Input / Expected / Actual 三块代码面的底色（2026-10-24 加）。
-     卡片本身不再铺底、不描边，层次只由这三块「很弱的深色面」交代：
-     暗色在宿主底（--bg-editor #1c1c1c）上再压暗一档，浅色在 #fbfbfb 上压深约 2%（见浅色那支）。
-     透明度而不是实色：同一块面落在侧栏 / 浮层上都能跟着宿主沉下去。 */
+     ⚠️ 2026-12-01 起评测卡片改走 --bg-field（相对暗槽），这支只留给 Markdown 代码块。 */
   --code-block-bg: rgba(0, 0, 0, 0.18);
-  --bg-hover: #33333a;
+  --bg-hover: #232327;
   --bg-selection: #264f78;
   /* 拖拽落点提示：--bg-selection 的半透明版，压住的范围线/圆点仍然看得见 */
   --bg-drop: rgba(38, 79, 120, 0.55);
   /* 落点是根时的整框提示：铺满整个面板，同样的透明度会糊成一片蓝，单独调淡 */
   --bg-drop-root: rgba(38, 79, 120, 0.3);
   /* 文件树行的鼠标悬停：比 --bg-hover（选中的那一行）淡一档，免得悬停和选中看起来一样 */
-  --bg-hover-soft: #232328;
-  /* 纯图标按钮的悬停底（2026-10-24 晚加）：运行 ▶ / 垃圾桶这类没有底板的小图标，
-     悬停时只浮出一层极淡的白。它比 --bg-hover 轻得多，不会把「无框、轻盈」的
-     静息态一下子压成一块灰板。 */
+  --bg-hover-soft: #18181b;
+  /* 纯图标按钮的悬停底：极淡纯白，避免把「无框、轻盈」的静息态压成灰板。 */
   --icon-hover-bg: rgba(255, 255, 255, 0.08);
 
-  --border: #3c3c43;
-  --border-soft: #2c2c33;
-  /* 评测栏「迷你编辑器」（2026-11-30 升级版方案三）：正文与编辑区同色；顶条只比正文
-     亮 2.4%（不再用整块标签槽色，避免「厚灰帽子」）；边界一条 4.5% 白微缝；
-     行号槽 20% 白；WA 只染错行（浅红底 + 行首 2px 指示条），不再整段染字色。 */
+  /* 内部描边统一纯中性白：只用于卡片 / 列表 / 控件的内部分隔，绝不给岛屿外圈线。 */
+  --border: rgba(255, 255, 255, 0.16);
+  --border-soft: rgba(255, 255, 255, 0.08);
+  /* 评测栏「迷你编辑器」：顶条只比正文亮 2.4%；边界一条 4.5% 白微缝；
+     行号槽 20% 白；WA 只染错行（浅红底 + 行首 2px 指示条）。 */
   --io-head-bg: color-mix(in srgb, #fff 2.4%, var(--bg-editor-pane));
   --io-card-line: rgba(255, 255, 255, 0.045);
   --io-gutter: rgba(255, 255, 255, 0.2);
-  /* 空输出提示的前景（2026-11-30）：25% 白，和真实等宽输出明显分层 */
+  /* 空输出提示的前景：25% 白，和真实等宽输出明显分层 */
   --io-empty: rgba(255, 255, 255, 0.25);
   --diff-line-bg: rgba(239, 68, 68, 0.13);
   --diff-line-bar: rgba(239, 68, 68, 0.75);
-  /* 卡片描边再淡一档：只给「常显且没有第二条线作伴」的那处用 —— 折叠态图标栏
-     （ActivityBar）是整个界面上唯一在场的卡片边界，用它那条 1px 走 --border-soft
-     会比展开时亮一档、跳出来。与 --border-soft 的差距保持「看得见是张卡、
-     看不出是一条线」的量级。 */
-  --border-faint: #242429;
-  /* 设置页「沉浸式」布局的行分割线（2026-10-24）：行直接落在编辑区底色上，
-     不需要卡片边框那么强的存在感，只留一条 5% 白的分隔。 */
-  --border-divider: rgba(255, 255, 255, 0.05);
-  /* 极低对比的发丝线，2026-10-23 加：评测面板用它勾勒 Input / Expected / Actual 三个框、
-     「添加测试样例」那条虚线，以及页脚两颗幽灵按钮 —— 用户要求「用极细、对比度极低的
-     颜色（如 rgba(255,255,255,0.1)）来勾勒外框，而不是用实色块去填充背景」。
-     ⚠️ 别拿它替 --border-soft：那支是常规控件描边，这支只负责「几乎看不见、只交代边界」。 */
+  /* 卡片描边再淡一档：只给「常显且没有第二条线作伴」的那处用。 */
+  --border-faint: rgba(255, 255, 255, 0.06);
+  /* 设置页「沉浸式」布局的行分割线：只留一条 6% 白的分隔。 */
+  --border-divider: rgba(255, 255, 255, 0.06);
+  /* 极低对比的发丝线：评测面板用它勾勒 Input / Expected / Actual 三个框、
+     「添加测试样例」那条虚线，以及页脚两颗幽灵按钮 —— 只交代边界，不填色块。
+     ⚠️ 别拿它替 --border-soft：那支是常规控件描边，这支只负责「几乎看不见」。 */
   --border-hairline: rgba(255, 255, 255, 0.1);
 
-  /* （岛沿的历史：同日走过「15% 黑沿 → 撤沿 → 6% 白沿 → 撤沿」四代；05:54 便当盒定稿
-     为全包 inset 环；当晚先「方案一」顶光刃、再切「方案二」彻底归零。） */
-  /* 岛沿 --island-rim（2026-11-18 深夜「去线框化」**方案二：Zero-Border 彻底归零**）：
-     `none` —— 连顶部 1px 高光都不要的绝对扁平无框（Arc / Linear 口径）。依据：
-     深色系页签栏（--bg-panel-head）是主编辑岛顶部最亮的部分，与上方地面缝相差
-     20+ 色阶，去线后边界依然像刀切；岛与地的分离完全交给「地面压深 + 色阶硬切」。
-     画法控制权收进变量：三处 ::after（编辑区单窗格 / 分屏窗格 / 侧栏）统一读
-     `var(--island-rim)`，别在伪元素里写死几何 —— 几何属于主题。
-     方案一（顶部 1px 迎光刃，深 0.05~0.07 / 浅 0.70~0.85）的完整参数在 git 历史
-     11ca677，想切回单向顶光直接照抄回各主题块即可。
+  /* 岛沿 --island-rim（2026-11-18 深夜「去线框化」方案二：Zero-Border 彻底归零）：
+     `none` —— 不给岛屿外圈加线，也不加顶边 inset 高光。分离完全交给
+     「画布压深 + 曜石明度阶梯硬切」；侧边栏微透时也只靠 Alpha 透光，不描边。
+     三处 ::after（编辑区单窗格 / 分屏窗格 / 侧栏）统一读 `var(--island-rim)`。
      ⚠️ contrast 那套四层全黑、无色阶可依，在它的主题块里保留四边全环 ——
      那是十套里唯一「必须画线」的主题。 */
   --island-rim: none;
@@ -330,18 +311,16 @@
   --sp-neutral: rgba(255, 255, 255, 0.28);
 
   /* 文件树的目录范围线：刻意比 --border-soft 更淡，常显也不扎眼 */
-  --tree-guide: rgba(255, 255, 255, 0.10);
-  /* 拖拽落点那个文件夹的范围线：同一支白笔，只是按到底 —— 亮起但不换颜色。
-     不取纯白：1px 的线用纯白在深色底上有点「烧」，留些背景透出来更像同一支笔。 */
+  --tree-guide: rgba(255, 255, 255, 0.1);
+  /* 拖拽落点那个文件夹的范围线：同一支白笔，只是按到底 —— 亮起但不换颜色。 */
   --tree-guide-strong: rgba(255, 255, 255, 0.45);
 
-  --text: #d4d4d4;
-  --text-dim: #9b9b9b;
-  /* 「选中」这一档：夹在 --text-dim 与 --text 之间，只给折叠图标栏选中的那几格用
-     （2026-10-22 用户要求减弱选中后的加亮 —— 直接跳到 --text 太抢眼，
-     因为折叠态下「组件 / 设置」一开就是常驻状态）。约从 dim 往 text 走 45%。 */
-  --text-active: #b5b5b5;
-  --text-faint: #6d6d72;
+  --text: #d7d7da;
+  --text-dim: #a0a0a5;
+  /* 「选中」这一档：夹在 --text-dim 与 --text 之间，只给折叠图标栏选中的那几格用。 */
+  --text-active: #bcbcc1;
+  /* 行号 / 元信息档：曜石底上比旧 #6d6d72 提亮一档，避免发暗隐身。 */
+  --text-faint: #7c7c82;
   --text-on-accent: #f1f7f4;
   --statusbar-text: #cfe3f2;
   /* 编辑器底部状态栏的底色。它是全界面唯一一整条铺满的彩色面，用 --accent 那种饱和蓝
@@ -443,8 +422,8 @@
      才有「一层玻璃」而不是「一块灰板」。悬停仍比静置抬一档（对应原型 rgba(40,40,40,.8)）。
      投影两套主题都要给：toast 是浮在内容上的，深色里 --card-shadow 是 none、
      靠它分不了层，所以单独开一支。 */
-  --toast-bg: rgba(30, 30, 32, 0.62);
-  --toast-bg-hover: rgba(41, 41, 44, 0.72);
+  --toast-bg: rgba(21, 21, 24, 0.62);
+  --toast-bg-hover: rgba(28, 28, 31, 0.72);
   --toast-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
 
   /* 悬浮倒计时卡（components/CountdownCard.vue，唯一消费者）。
@@ -453,7 +432,7 @@
      2026-10-24 凌晨用户又要求「提高倒计时组件窗口的透明度」，并选定「半透明 + 背景模糊」：
      底色回到 70% 不透明，背后的代码由组件里 .cd-card 的 backdrop-filter 糊掉再透上来
      （模糊半径写在组件里，不在这支色值里）。锁定态不读这支（整卡透明，见 .cd-card.is-locked）。 */
-  --cd-bg: rgba(30, 30, 32, 0.7);
+  --cd-bg: rgba(21, 21, 24, 0.7);
 
   /* 倒计时卡内部控件（2026-10-24 重做视觉，唯一消费者 CountdownCard.vue）：
      输入框不用描边，也不给色块 —— 深色下数字直接浮在卡面上；预设改无边框圆角矩形
@@ -479,14 +458,14 @@
      取 0.94 是「看得出是块玻璃、又读得清代码」的那一档。
      光束取 --focus 那支蓝：与手柄圆点同色系，读起来是「同一个手势的两件东西」。
      投影两套主题都给 —— 与 toast 同理，深色里 --card-shadow 是 none，靠它分不了层。 */
-  --probe-bg: rgba(24, 24, 24, 0.94);
+  --probe-bg: rgba(17, 17, 19, 0.94);
   --probe-border: rgba(255, 255, 255, 0.14);
   --probe-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
   --probe-beam: rgba(0, 122, 204, 0.5);
 
   /* 用例卡片 */
-  --case-border: #45454a;
-  --case-chip-bg: #303034;
+  --case-border: rgba(255, 255, 255, 0.13);
+  --case-chip-bg: #1c1c20;
 
   /* AC 的庆祝纸屑（唯一消费者 services/confetti.js，2026-10-23 加）。
      这是**节日色、不是状态色**：不复用 --ok 那支绿 —— 「通过」的语义色与「庆祝」的糖果色
@@ -569,21 +548,18 @@
      并同时把 transform-origin 换到下半边 —— 详见 usePopoverLayer 里 `flipped` 那段：
      贴底齿轮弹菜单时浮层被匣到锚点**上方**，origin 若还钉在 top，就会「向上展开却往下掉」。 */
   --menu-enter-y: calc(-4px * var(--menu-scale));
-  /* 微毛玻璃。saturate 提一档是为了玻璃后面的颜色不发灰（纯 blur 会把底图洗淡）。
-     ⚠️ 组件里只写 `backdrop-filter: var(--menu-backdrop)`，**不要补 `-webkit-` 前缀**：
-     构建期 Lightning CSS 见到「标准 + 前缀」成对出现只留前缀那条，而 Chrome 141 起已移除
-     `-webkit-backdrop-filter` 别名 —— 产物里整条失效（同 CountdownCard 2026-10-26 那条）。 */
-  --menu-backdrop: blur(16px) saturate(140%);
+  /* 2026-12-01 路线二：深色浮层全部改**实底、零模糊**（菜单 / 弹窗 / 迷你评测岛），
+     避免滚动时 backdrop-filter 掉帧，也避免半透明面料透出背后文字。
+     浅色主题仍保留原来的毛玻璃（见浅色块里的 --menu-backdrop 覆写）。 */
+  --menu-backdrop: none;
 
-  --menu-bg: rgba(37, 37, 38, 0.72);
+  --menu-bg: #151518;
   /* ⚠️ 这**不是**菜单容器的边框（容器早已 `border: none`，边缘由 --menu-shadow 收）。
-     它只画菜单内部两个控件：设置菜单的主题芯片（`.settings-menu__theme-chip`，背景透明，
-     全靠这条线成形）与复制按钮（`.settings-menu__copy`）。**别把它设成 transparent** ——
-     芯片会散进面料、整片主题格看起来像不能点。 */
-  --menu-border: #454545;
-  --menu-text: #cccccc;
+     它只画菜单内部两个控件：设置菜单的主题芯片与复制按钮。**别把它设成 transparent**。 */
+  --menu-border: rgba(255, 255, 255, 0.13);
+  --menu-text: #d7d7da;
   /* 快捷键那一列（11px）比主文字暗一档；与 --text-faint 无关，别合并 */
-  --menu-muted: #858585;
+  --menu-muted: #8f8f95;
   /* 悬停胶囊：**半透明**（2026-11-18），让面转玻璃之后悬停块也透同一层底 —— 实色块会把
      那一小块底图整个切断，鼠标扫过一排条目时像一块块贴纸浮在玻璃上。
      alpha 按明暗分两档，判据是「白字对比度掉多少」：深色 .8 时 11.9 → 12.6:1（几乎无损）；
@@ -598,7 +574,7 @@
   /* 组件菜单里图标方块自己的静态底色：菜单面上中性提亮一档。
      绝不能复用 --menu-hover-bg —— 那是蓝色的列表选中色，铺成静态色块后浅色主题下会是一块亮蓝。 */
   --menu-tile-bg: rgba(255, 255, 255, 0.06);
-  --menu-separator: #454545;
+  --menu-separator: rgba(255, 255, 255, 0.13);
   /* 设置菜单开关的滑块：**必须不透明** —— 它是压在 --accent 轨道上的实体旋钮，
      跟着 --menu-bg 变半透明会把轨道那抹蓝透上来（浅色主题下白旋钮会变成淡蓝）。 */
   --menu-knob-bg: #252526;
@@ -677,8 +653,8 @@
   /* 滚动条滑块：2026-10-13 往面板底色（--bg-panel #1d1d1e）靠了一档（原 #424247 / #525258）
      —— 按要求「与背景色差更小」。两支都压在「看得见但不跳出来」的量级：滑块对面板的对比度
      约 1.3（改前 1.7）。浅色那支同一天往反方向调了同样的量，两套主题保持同构 */
-  --scrollbar-thumb: #333338;
-  --scrollbar-thumb-hover: #43434a;
+  --scrollbar-thumb: #35353a;
+  --scrollbar-thumb-hover: #45454b;
 
   --ui-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
@@ -715,6 +691,11 @@
      → 条次深（#eff1f5 浅灰卡槽）。内芯-地面 Δ33 / 岛面-地面 Δ24 —— 岛与地之间由 4px
      地面缝做绝对分割，岛内不再靠大色差分层。 */
   --bg-ground: #dcdfe4;
+  /* 壳层画布：浅色系不叠加彩色微光，画布退回地面色；三支 glow 显式透明，
+     防止继承 :root 的深色定义。 */
+  --canvas-bg: var(--bg-ground);
+  --canvas-glow-primary: transparent;
+  --canvas-glow-secondary: transparent;
   /* （侧栏路由变量与墙影 05:48 已删，见深色那支的说明。） */
   /* （坑口内阴影 --pit-shadow 已删：浅色曾恒 none，深色那支 06:12 一并撤。） */
   /* 面板（编辑器那张卡 / 设置与帮助的容器）：07:03 等高岛模型取 #fcfcfd ——
@@ -995,6 +976,8 @@
      代码透得太明显）；投影整体压淡一档，结构跟深色那支一致（两圈收束影 + 双层投影）。
      浅色是方案 2 最容易「糊」的一档：白面与浅灰底只差 ~10 个色阶，全靠那两圈收束影
      把轮廓收住 —— 所以它们不能省、也别调成完全透明（提 --menu-bg 在这里无效，面已 254 饱和）。 */
+  /* 浅色浮层保留原来的毛玻璃；深色默认已在 :root 关掉 backdrop-filter。 */
+  --menu-backdrop: blur(16px) saturate(140%);
   --menu-bg: rgba(255, 255, 255, 0.80);
   --menu-border: #cecece;
   --menu-text: #616161;
@@ -1068,7 +1051,13 @@
      岛面 #15171b 与内芯 #131518 只差 2~3 阶（视觉等高），与地面拉开 13 阶。
      B 通道差值从 +23 压到 +5~+8：削掉约 65% 蓝饱和，只留一丝冷钢灰质感，不再发蓝发亮。 */
   --bg-ground: #08090b;
-  --bg-panel: #15171b;
+  /* 壳层画布 + 冷钢蓝微光：跟随本主题地面色，浓度略低于上一轮，
+     透过 78% 不透明度侧边栏时保持柔和。 */
+  --canvas-bg: var(--bg-ground);
+  --canvas-glow-primary: color-mix(in oklab, #38bdf8 14.5%, transparent);
+  --canvas-glow-secondary: color-mix(in oklab, #6366f1 12.5%, transparent);
+  /* Z=1 停靠平面：与编辑器岛同色，侧栏 / 停靠评测岛不再比代码区浅一阶。 */
+  --bg-panel: #131518;
   --bg-panel-head: #1f2127;
   --bg-card: #1c1f2b;
   --bg-card-head: #1b1e29;
@@ -1084,7 +1073,8 @@
   --bg-control: #2a2f42;
   --bg-control-hover: #333a4f;
   --bg-input: #0c0e14;
-  --bg-field: #191c27;
+  /* 相对暗槽：叠在冷蓝停靠岛上保留同色系，停靠 / 悬浮两态都不倒挂。 */
+  --bg-field: rgba(0, 0, 0, 0.26);
   --bg-hover: #2a3145;
   --bg-hover-soft: #1b1e29;
   --bg-selection: #23507a;
@@ -1138,7 +1128,7 @@
 
   /* 菜单面跟主题同色相的半透明（2026-11-18，与深色那支同一条玻璃口径）；
      描边 / 投影 / 滑块沿用深色方案 —— 它们只是「材质」，不带色相 */
-  --menu-bg: rgba(26, 29, 40, 0.72);
+  --menu-bg: var(--bg-raised);
   --menu-border: #3a4154;
   --menu-text: #ccd3e1;
   --menu-muted: #8892a6;
@@ -1157,6 +1147,10 @@
      两座同为石墨黑（内芯 #0c0c0c / 岛面 #0e0e0e，互差 2~3 阶，B 尾数已清）的悬浮岛
      浮在黑缝上，分离主要靠内芯/岛面与顶条的色阶（方案二彻底归零，--island-rim: none）。 */
   --bg-ground: #000000;
+  /* 纯黑省电主题：画布与三支 glow 全部归零，侧边栏保持实底。 */
+  --canvas-bg: #000000;
+  --canvas-glow-primary: transparent;
+  --canvas-glow-secondary: transparent;
   --bg-panel: #0e0e0e;
   --bg-panel-head: #181819;
   --bg-card: #101010;
@@ -1442,9 +1436,14 @@
      岛面 #242329 与内芯 #212026 只差 3 阶（等高岛），与地面拉开 14~15 阶。
      内芯 R33/G32/B38：红略高于绿、蓝仅高 5 阶 —— 烟熏暮紫灰而非 235° 的蓝靛色。 */
   --bg-ground: #131216;
+  /* 壳层画布 + 暮紫微光：浓度略降，侧边栏微透时保持 dusk 的紫粉性格但不刺眼。 */
+  --canvas-bg: var(--bg-ground);
+  --canvas-glow-primary: color-mix(in oklab, #8b5cf6 14.5%, transparent);
+  --canvas-glow-secondary: color-mix(in oklab, #ec4899 9.5%, transparent);
   /* 墙（2026-11-18 Z 轴翻转）：侧栏 / 页签栏。等高岛模型下侧栏与内芯同海拔，
      保住「立在地面之上」的读法，暮紫调不变。 */
-  --bg-panel: #242329;
+  /* Z=1 停靠平面：与编辑器岛 #212026 对齐。 */
+  --bg-panel: #212026;
   --bg-panel-head: #2f2d35;
   --bg-card: #454a63;
   --bg-card-head: #40445a;
@@ -1459,7 +1458,8 @@
   --bg-control: #44475a;
   --bg-control-hover: #52556b;
   --bg-input: #21232e;
-  --bg-field: #2b2d3a;
+  /* 相对暗槽：暮紫底上压出同色系阴影，不改成死灰实块。 */
+  --bg-field: rgba(0, 0, 0, 0.26);
   --bg-hover: #3b3e52;
   --bg-hover-soft: #2d2f3d;
   --bg-selection: #554a8b;
@@ -1512,7 +1512,7 @@
 
   --splitter-line: #a78bfa;
 
-  --menu-bg: rgba(35, 37, 47, 0.72);
+  --menu-bg: var(--bg-raised);
   --menu-border: #44475a;
   --menu-text: #e4e4ee;
   --menu-muted: #9698b0;
@@ -1531,7 +1531,12 @@
   /* 地面 = 缝色（07:03 等高岛模型，见 :root 那支）：近黑带绿 → #080c09；
      岛面 #151e18 与内芯 #131b16 只差 3 阶，统一为深松针绿岛面，顶条 #1f2b23 提亮抠出页签洞口。 */
   --bg-ground: #080c09;
-  --bg-panel: #151e18;
+  /* 壳层画布 + 翡翠绿微光：浓度略降，侧边栏微透时与 forest 的低明度绿灰同族。 */
+  --canvas-bg: var(--bg-ground);
+  --canvas-glow-primary: color-mix(in oklab, #22c55e 12.5%, transparent);
+  --canvas-glow-secondary: color-mix(in oklab, #14b8a6 11.5%, transparent);
+  /* Z=1 停靠平面：与编辑器岛 #131b16 对齐。 */
+  --bg-panel: #131b16;
   --bg-panel-head: #1f2b23;
   --bg-card: #1d2620;
   --bg-card-head: #19201b;
@@ -1546,7 +1551,8 @@
   --bg-control: #2a382f;
   --bg-control-hover: #35463b;
   --bg-input: #0e1310;
-  --bg-field: #1a231d;
+  /* 相对暗槽：绿灰底上半透明压暗，保留森林色相。 */
+  --bg-field: rgba(0, 0, 0, 0.26);
   --bg-hover: #223029;
   --bg-hover-soft: #18201a;
   --bg-selection: #2c5540;
@@ -1599,7 +1605,7 @@
 
   --splitter-line: #34a06c;
 
-  --menu-bg: rgba(22, 29, 25, 0.72);
+  --menu-bg: var(--bg-raised);
   --menu-border: #3a4d41;
   --menu-text: #cdd9d1;
   --menu-muted: #8b9a90;
@@ -1618,6 +1624,10 @@
   /* 四层底色全是黑，地面没有「再压深」的余地：这一套的岛边界完全交给 --island-rim
      （等高岛模型下三阶退化为两阶：纯黑地面与全岛同色 + 高对比灰环切轮廓）。 */
   --bg-ground: #000000;
+  /* 高对比主题：零微光、纯黑画布；--island-rim 的高对比全环保留。 */
+  --canvas-bg: #000000;
+  --canvas-glow-primary: transparent;
+  --canvas-glow-secondary: transparent;
   --bg-panel: #000000;
   --bg-panel-head: #0e0e0e;
   --bg-card: #0a0a0a;
@@ -1865,11 +1875,11 @@ body,
    2026-11-18 起铺的是 --bg-ground（悬浮岛的地面），不是 --bg-editor —— 岛的边界就靠
    「地面比卡面低一档」交代，画布必须与 .workspace 同一个值，否则四周会多出一圈浅色边。 */
 html {
-  background: var(--bg-ground);
+  background: var(--canvas-bg, var(--bg-ground));
 }
 
 body {
-  background: var(--bg-ground);
+  background: var(--canvas-bg, var(--bg-ground));
   color: var(--text);
   font-family: var(--ui-font);
   font-size: 13px;
@@ -1879,6 +1889,35 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   font-variant-numeric: tabular-nums;
+}
+
+/* 不支持微光的主题（浅色 / oled / contrast）自动关闭：
+   两支 glow 全部透明，只剩曜石中性实底。
+   侧边栏也跟着回退到 --bg-sidebar-solid（100% 实底），不残留任何半透明。 */
+html[data-ambient='off'] {
+  --canvas-glow-primary: transparent;
+  --canvas-glow-secondary: transparent;
+}
+
+/* 桌面 / 宽屏停靠态 + 微光开启：侧边栏只做纯 Alpha 透明混合（78%），
+   比 74% 略实 4%，保证暗角处不会比右侧编辑器岛明显发暗；
+   左上 / 左下仍能柔和透出月光银微光。
+   窄屏覆盖抽屉（html.is-narrow）与折叠态不在范围内，保持 --bg-sidebar-solid 实底。 */
+html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
+  --bg-sidebar: color-mix(in srgb, var(--bg-sidebar-solid) 78%, transparent);
+}
+
+/* 系统「降低透明度」兜底：强制关闭微光，侧边栏回到 100% 实底。
+   prefers-reduced-transparency 不支持的浏览器会自动忽略整块。 */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-ambient='on'] {
+    --canvas-glow-primary: transparent;
+    --canvas-glow-secondary: transparent;
+  }
+
+  html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
+    --bg-sidebar: var(--bg-sidebar-solid);
+  }
 }
 
 button {
@@ -2000,7 +2039,7 @@ textarea {
 .monaco-editor .monaco-hover {
   /* 4px 取自 HANDOFF 第 1.A 条那三档圆角（10 / 6 / 4）里最小的一档 */
   --vscode-cornerRadius-large: 4px;
-  --vscode-editorHoverWidget-background: var(--bg-field);
+  --vscode-editorHoverWidget-background: var(--bg-raised);
   --vscode-editorHoverWidget-border: var(--border-soft);
   --vscode-shadow-lg: 0 2px 8px rgba(0, 0, 0, 0.32);
 }

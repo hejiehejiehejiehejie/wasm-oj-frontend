@@ -585,6 +585,12 @@ onBeforeUnmount(() => railObserver?.disconnect())
   background: transparent;
 }
 
+/* 悬浮态：外壳 .tests-float 已经铺了 --bg-raised 实底（2026-12-01 路线二），
+   这里留透明，避免再用 --bg-panel 把浮层压回侧栏暗阶。 */
+.tests-pane.is-floating {
+  background: transparent;
+}
+
 /* 悬浮迷你岛实例（2026-11-21 用户方案）：外壳（EditorPaneGrid 的 .tests-float）
    负责边框 / 底 / 影，这里只留排布；窄条自身的岛面与圆角收掉，避免双层材质。 */
 .tests-pane.is-floating {

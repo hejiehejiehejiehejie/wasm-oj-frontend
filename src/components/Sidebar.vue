@@ -450,10 +450,10 @@ defineExpose({
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  /* 岛面（--bg-panel，05:54 便当盒模型）：侧栏是一座岛，外层 .pane--tests 同铺
-     --bg-panel + 微光沿；折叠态那条图标栏见 ActivityBar 的 .activity-bar，
-     两处必须同值，别只改一处。 */
-  background: var(--bg-panel);
+  /* 2026-12-01 路线二：侧栏底色统一由外层 .pane--tests 的 --bg-sidebar 决定，
+     这里留 transparent —— 宽屏开微光时那层是 74% Alpha，内层再铺一遍实底就会
+     把光完全盖住。窄屏覆盖抽屉仍由 .pane--tests 的 --bg-sidebar-solid 保证 100% 实底。 */
+  background: transparent;
 }
 
 /* ---------------------------------------------------------------- 页头

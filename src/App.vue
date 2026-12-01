@@ -2533,7 +2533,30 @@ onBeforeUnmount(() => {
      又退回 4（本注释此前一直停在「4 → 8」，与实际不符，2026-11-29 一并订正）；
      地面也从 --bg-editor 换成 --bg-ground（更暗一档）—— 岛要浮起来，脚下的地必须先沉下去。 */
   padding: var(--workspace-pad);
-  background: var(--bg-ground);
+  /* 壳层 = 曜石中性黑底 + 两层无模糊广角环境微光（2026-12-02）。
+     光源圆心藏在视口上下边缘之外，左右对称：顶部的「天光」横扫整个壳层，
+     底部的「托光」承接图标轨与操作栏；侧边栏在左 / 在右、展开 / 折叠都不跳变。
+     侧边栏展开时通过纯 Alpha 透明混合透出这层静态渐变；不使用 backdrop-filter，
+     也不跑任何常驻动画。 */
+  background-color: var(--canvas-bg);
+  background-image:
+    /* 1. 正顶广角主天光：灯芯藏在顶边外 -26%，135% 宽幅均匀横扫顶部与两侧 */
+    radial-gradient(
+      ellipse 135% 78% at 50% -26%,
+      var(--canvas-glow-primary) 0%,
+      color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
+      color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
+      color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
+      transparent 100%
+    ),
+    /* 2. 正底远景托光：灯芯藏在底边外 118%，柔和承接底部图标与操作栏 */
+    radial-gradient(
+      ellipse 115% 68% at 50% 118%,
+      var(--canvas-glow-secondary) 0%,
+      color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
+      color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
+      transparent 100%
+    );
   /* 统一侧边栏（原评测面板所在的「测试栏」）最低宽度的三个参数。JS 的拖拽上限
      （measureLimits）读的就是这三个变量，同一个数字不在样式和脚本里各写一份。
      变量名保留 --tests-* 是历史沿革，现在约束的就是这个统一侧边栏。
@@ -2612,9 +2635,10 @@ onBeforeUnmount(() => {
   position: relative;
   view-transition-name: pane-editor;
   /* 编辑区 = **便当盒里装着坑的那座岛**（2026-11-18 05:54，口径见 base.css）：
-     外壳透明、无外影 —— 岛面由内部的页签栏（--bg-panel）铺出来，坑由 EditorPane 的
-     --bg-editor-pane（#0d0d0f）铺出来（stage 的坑口内阴影 --pit-shadow 已于 06:12
-     随「页签栏与编辑区之间不要影」一并删掉）；岛沿走下面 `::after` 的
+     外壳透明、无外影 —— 岛面由内部的页签栏（--tabs-bar-bg = --bg-editor-pane）
+     铺出来，坑由 EditorPane 的 --bg-editor-pane（#111113）铺出来
+     （stage 的坑口内阴影 --pit-shadow 已于 06:12 随「页签栏与编辑区之间不要影」
+     一并删掉）；岛沿走下面 `::after` 的
      `var(--island-rim)` 岛沿（「去线框化」方案二：十套归零，几何由主题变量接管）。
      历史上这栏加过三代「岛」的折腾（15% 黑沿 → 6% 白沿 → 五档阴影），全部回滚；
      便当盒里它的身份是「一座岛 + 岛内挖坑」，不向外交影。
@@ -2676,13 +2700,16 @@ onBeforeUnmount(() => {
      路由变量 → 05:48 实心背板 → 05:54 便当盒 → 本版（口径见 base.css 顶部注释）。
      地面（--bg-ground 近黑 / 浅色 #e3e5e8）从缝里流过它和编辑区之间 —— 分割交给缝，
      不交给墙或影。侧栏与编辑区内芯是等高岛（等高岛模型，口径见 base.css 顶部注释）。
-     内部 .sidebar / 折叠图标栏（ActivityBar）同铺 --bg-panel，三处一体，别只改一处。
+     内部 .sidebar / 折叠图标栏（ActivityBar）都留 transparent，只由这条盒子铺
+     --bg-sidebar（宽屏开微光时 78% Alpha，其余实底），别在内层再铺一层。
      这条盒子同时是窄屏抽屉的定位基准（见下面窄屏展开态），动背景前先看那里。
-     用伪元素而不是 inset box-shadow：后者画在子内容**下面**，Sidebar 一铺 --bg-panel
+     用伪元素而不是 inset box-shadow：后者画在子内容**下面**，Sidebar 一铺底色
      就盖没了（编辑区同款踩坑，见 `.pane--editor:not(.is-split)::after`）。 */
   position: relative;
   border: none;
-  background: var(--bg-panel);
+  /* 侧栏底色走 --bg-sidebar：宽屏 + 微光开启时是 78% Alpha 派生，透出壳层渐变；
+     其余情况（关闭微光 / 窄屏覆盖抽屉 / oled / contrast / 浅色）回落实底。 */
+  background: var(--bg-sidebar);
   /* 岛外影：方案三微重力槽（浅色系生效，深色 none），与编辑区同口径 */
   box-shadow: var(--island-ambient, none);
   /* 统一侧边栏的最低宽度随视口收缩（参数见 .workspace）：宽屏恒为 240px；
@@ -2724,8 +2751,8 @@ onBeforeUnmount(() => {
    - border-width 归 0：border-box 的边框盒最小就是 2px，不收掉会留一条常驻竖线。
    2026-11-18 便当盒补两条（用户报「折叠之后旁边一条细线」）：05:54 改版给 .pane--tests
    新增了两个**会画墨迹**的属性，它们不归 border 管、上面三条收不掉 ——
-     - background: var(--bg-panel)：1px 缝自己就铺着岛面色（现 #161617），压在近黑地面
-       （现 #080808）上是一条亮缝；
+     - background: var(--bg-panel)：1px 缝自己就铺着停靠平面色（现 #111113），压在画布
+       （现 #070708）上是一条亮缝；
      - box-shadow / 岛沿环（07:05 起是上面 ::after 的 inset 环，之前是盒外
        `0 0 0 1px`）：1px 沿立在缝边上，缝的两侧各多 1px 墨迹。
    合计 ≈3px 墨迹立在图标栏旁边。改版前地面 / 面板色差小看不出来，地面压黑后显形。
@@ -2806,10 +2833,9 @@ onBeforeUnmount(() => {
   left: var(--workspace-pad);
   z-index: 30;
   width: min(86%, 420px);
-  /* 抽屉是绝对定位浮层的**岛**：宽屏那版虽然也是 --bg-panel，但浮层必须有自己
-     「浮在坑上方」的投影。2026-11-20 用户要求去掉外面那一圈线：
-     不再画 1px 的 --border-divider 描边环，边界只靠投影交代。 */
-  background: var(--bg-panel);
+  /* 窄屏抽屉是覆盖在代码上方的浮层：必须 100% 实底，禁止半透明透出背后代码。
+     2026-11-20 用户要求去掉外面那一圈线：边界只靠投影交代。 */
+  background: var(--bg-sidebar-solid);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
 

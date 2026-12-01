@@ -385,9 +385,10 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
   /* 岛屿圆角读全局 token（与 .pane / 分屏窗格同源）；侧栏收起时这张卡会顶到编辑器左边，
      不同值会在折叠 / 展开之间露出两种圆角 */
   border-radius: var(--island-radius);
-  /* 地面色（--bg-ground，2026-11-18 06:08 定稿，沿革见上）：折叠态贴回背景底色。
-     十套主题各自路由到自己的地面色（oled / contrast 为纯黑），不用另配。 */
-  background: var(--bg-ground);
+  /* 2026-12-01 路线二：**必须是 transparent**。壳层 .workspace 已经铺好
+     --canvas-bg + 两层广角静态微光，图标轨若再铺一层地面色就会切出不透明竖带，
+     挡住缝里的底色。这条栏是「地面让出的一列图标」，不描边、不铺面。 */
+  background: transparent;
   /* 方块在栏内的左边距（**值是「贴窗口外缘」那一档**，理由与算式见 .activity-bar__item
      里那段 2026-11-19 的注释）。左停靠时窗口外缘就在左边 ⇒ 0，方块左缘与栏左缘齐；
      停靠在右时由下一条镜像成 4（44 − 40）。

@@ -1062,12 +1062,14 @@ defineExpose({
    05:57 再撤一档「谷影」（分割条上的渐变，--pane-gutter-trench 已删）：实测中缝边缘
    dc、而活动栏 ↔ 编辑区那道缝全程纯地面 f1 —— 同屏两种空隙两种画法（用户：「阴影
    不匹配」），且方形渐变带撞上窗格 10px 圆角就生硬截断（「圆角不匹配」）。静置时
-   **全应用所有空隙统一：纯地面、无影**，岛与地的分界只靠内芯色阶（contrast 靠岛沿环）。
+   **全应用所有空隙统一：透出壳层地面、无影**，岛与地的分界以内外色阶为主
+   （深色默认是 07 / 0d / 11 / 15 曜石中性阶梯，contrast 靠岛沿环）。
    之前给窗格投 box-shadow 的三代方案也全都有结构性毛病（border-box 在缝心相接，
    影叠在正中成深色核），别再回去。 */
 .editor-grid.is-split {
   margin: calc(var(--pane-gap) / -2);
-  background: var(--bg-ground);
+  /* 缝底留 transparent，让 .workspace 的 --canvas-bg + 微光从缝里透出来。 */
+  background: transparent;
 }
 
 /* 每片窗格绝对定位 —— 单叶时就是 inset: 0，与改造前同一个盒模型 */
@@ -1099,9 +1101,10 @@ defineExpose({
 }
 
 /* 悬浮评测迷你岛（2026-11-21 用户方案）：浮在整块编辑网格上，位置由脚本的
-   edge + ratio 算成 left/top。材质对齐右键菜单（2026-11-21 用户要求）：
-   --menu-bg 半透明面 + --menu-backdrop 微毛玻璃 + --menu-shadow 多层落影，
-   不画描边 —— 轮廓交给首层虚化发丝影，12 套主题随 --menu-* 自动换。 */
+   edge + ratio 算成 left/top。
+   2026-12-01 路线二：改成**实底 + 零模糊**，不再叠半透明面 / backdrop-filter，
+   避免浮层压在代码上时透出背后文字，也避免拖拽时触发 blur 掉帧。
+   轮廓交给 --menu-shadow 多层落影，不画描边。 */
 .tests-float {
   position: absolute;
   /* 位置全部由 transform 表达（2026-12-01）：left/top 固定 0，位移走 translate3d，
@@ -1116,9 +1119,12 @@ defineExpose({
   overflow: hidden;
   border: none;
   border-radius: calc(6px * var(--menu-scale));
-  background: color-mix(in srgb, var(--menu-bg) 78%, transparent);
-  box-shadow: var(--menu-shadow);
-  backdrop-filter: var(--menu-backdrop);
+  background: var(--bg-raised);
+  /* Z=2 浮岛：多层落影负责「离开代码区」，极淡内沿只勾住边缘；
+     内沿只属于悬浮层，停靠岛保持无描边。 */
+  box-shadow:
+    var(--menu-shadow),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.055);
   touch-action: none;
   user-select: none;
   cursor: grab;
