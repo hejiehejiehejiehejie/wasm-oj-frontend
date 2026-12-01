@@ -2413,8 +2413,11 @@ function onTabEnter(el, done) {
    - 必须写在 .editor-tabs__item--active 那组**之前**，靠顺序让选中色胜出。
    - 高光块 2026-12-01 起左右各内缩 2px、圆角 7px（见下一条），不再与选中签等宽同构；
      盒自身的圆角仍需归零，免得盒上挂一个会过渡的 8px、与 ::before 错拍（激活签由
-     `--active:hover` 同特异性写回，见下面选中段）。 */
-:where(html.is-hoverable) .editor-tabs__item:hover {
+     `--active:hover` 同特异性写回，见下面选中段）。
+   - **拖动态排除**（2026-12-01 用户报「拖拽标签页的时候，标签页右侧的圆角消失」）：
+     被拖页签一直跟着指针、天然 :hover，而天幕 ::before 在拖动态本就被排除 —— 只剩
+     这条把盒圆角归零，被拖页签直接变成方顶角。拖动态不画悬停高光，这条整体不该生效。 */
+:where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--dragging) {
   /* 底色交给下一条的 ::before；自身透明，否则整盒又铺一层实色、把底部那段渐变盖死。 */
   background: transparent;
   /* 文字不提到 --text（≈激活纯白）—— 落未选中与激活之间（2026-11-30 前景收口）。 */
@@ -2583,15 +2586,19 @@ function onTabEnter(el, done) {
    实拍抓到的正是「鼠标放到激活签上 → 右脚消失」）；is-strip-last 那条还连带违反
    2026-10-20 口径「选中态条带末位页签的右脚不要关」。所以：条带末位、右邻是激活签、
    自身悬停、右邻悬停四条分支全部带 :not(--active)。
-   按压 / 就绪 / 拖动三条**不带**排除：那是整盒反馈态（底色整块换走），脚留着就是
-   两块挂在页签下面的补丁（见下面按压段的原版口径），激活签同样该藏。 */
+   按压 / 就绪两条**不带**排除：那是整盒反馈态（底色整块换走成 --bg-hover），脚留着就是
+   两块挂在页签下面的补丁（见下面按压段的原版口径），激活签同样该藏。
+   **拖动要排除激活签**（2026-12-01 用户报「拖拽标签页的时候，标签页右侧的圆角消失」）：
+   拖动态不换底色 —— 激活签仍是 --bg-tab-active，右脚与盒身同色、跟着它一起浮起，
+   没有补丁问题；一刀切会只砍掉右边那只脚（左脚没被杀，左右还不对称）。
+   非激活签的 ::after 是分隔竖线，拖动中照旧隐没。 */
 .editor-tabs__item:not(.editor-tabs__item--active).is-strip-last::after,
 .editor-tabs__item:has(+ .editor-tabs__item--active)::after,
 :where(html.is-hoverable) .editor-tabs__item:hover:not(.editor-tabs__item--active)::after,
 :where(html.is-hoverable) .editor-tabs__item:not(.editor-tabs__item--active):has(+ :hover)::after,
 .editor-tabs__item--pressing::after,
 .editor-tabs__item--armed::after,
-.editor-tabs__item--dragging::after {
+.editor-tabs__item--dragging:not(.editor-tabs__item--active)::after {
   display: none;
 }
 
