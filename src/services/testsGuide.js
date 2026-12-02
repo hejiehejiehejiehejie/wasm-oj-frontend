@@ -4,7 +4,8 @@
  * 【为什么从「冷启动全屏」改成「邀请」】第一、二版都是页面加载 900ms 后直接压暗全屏、
  * 顺手把布局摆成考题，用户还没看清编辑器长什么样就被塞进一场手势考试 —— 在 IDE 这类
  * 「先上手看」的工具里，这等于夺走控制权。第三版起只有**用户自己点了**「15 秒试一下」
- * 才进全屏演练，平时只留一条不压暗的邀请条（`testsGuide.invite`）。
+ * 才进全屏演练，平时只在通知中心里留一条常驻邀请（2026-12-02 起走全站通知系统
+ * `notify()`，不再自绘弹窗 —— 位置、层叠、退场动画都交给 NotificationCenter）。
  *
  * 【为什么三步】五个动作里，`resize`（拖分隔条）是通用 IDE 直觉 + 有拖拽条悬停反馈，
  * 不教也能自发现；`float`（拖浮岛换边）和第二步 `move` 是**同一种手势**（抓页头拖到边），
@@ -21,6 +22,8 @@
  * 只存一个「看过没有」的布尔值（`cp.testsGuideSeen`），不存进度。
  */
 import { reactive } from 'vue'
+import { t } from '../i18n/index.js'
+import { dismissByTag, notify } from './notifications.js'
 import {
   closeTestsPane,
   collapseTestsPane,
@@ -46,8 +49,6 @@ function readSeen() {
 export const testsGuide = reactive({
   /** 全屏演练开着 */
   open: false,
-  /** 右下角邀请条是否可见（用户点了才进 open） */
-  invite: false,
   /** 最后一步已完成、正在显示收尾卡（仍在 open 内，场景不再变） */
   finished: false,
   step: 0,
@@ -105,30 +106,50 @@ function markSeen() {
 let restore = null
 
 /**
- * 首次启动时递一条邀请，**不压暗、不动布局**。
+ * 邀请的归属标识：通知中心里同时只留一条，岛一开 / 用户自己拖出岛就整条收掉
+ * （配 `dismissByTag`，见 notifications.js 文件头 `tag` 那条）。
+ */
+const INVITE_TAG = 'tests-guide:invite'
+
+/** 本次页面生命周期里是否已经递过邀请（EditorPaneGrid 重挂时不重复发） */
+let invitedThisLoad = false
+
+/**
+ * 首次启动时递一条邀请（走全站通知系统），**不压暗、不动布局**。
  * 已看过 / 已经在跑 / 已经邀请过就不重复打扰。
  */
 export function inviteTestsGuide() {
-  if (testsGuide.seen || testsGuide.open || testsGuide.invite) return
+  if (invitedThisLoad || testsGuide.seen || testsGuide.open) return
   // 岛已经在场上（老用户 / 存档里就停靠着）：他要的东西已经到手，不必再被邀请，
-  // 直接记看过 —— 否则这条邀请会一直在右下角挂着问「要不要试一下」。
+  // 直接记看过 —— 否则这条邀请会一直挂在通知中心里问「要不要试一下」。
   if (testsLeaf() || testsRail.floating) {
     markSeen()
     return
   }
-  testsGuide.invite = true
+  invitedThisLoad = true
+  notify({
+    type: 'info',
+    title: t('tests.guide.inviteTitle'),
+    message: t('tests.guide.inviteText'),
+    // 常驻：两颗按钮都要用户自己选，替他关掉没有道理
+    duration: 0,
+    tag: INVITE_TAG,
+    // 主按钮在前，与通知中心其余带按钮的引导（installGuides）同一顺序
+    actions: [
+      { label: t('tests.guide.inviteGo'), run: () => openTestsGuide() },
+      { label: t('tests.guide.inviteLater'), run: () => dismissTestsGuideInvite() },
+    ],
+  })
 }
 
-/** 用户点了「知道了」：收起邀请并记为看过，以后只在帮助面板里出现 */
+/**
+ * 用户点了「知道了」/ 自己把岛拖了出来：收起邀请并记为看过，以后只在帮助面板里出现。
+ * （通知右上角的 × 只是关掉这一次，不记看过 —— 下次启动还会再递一次，理由同
+ * 「知道了」与「关掉」在用户心里不是一回事。）
+ */
 export function dismissTestsGuideInvite() {
-  testsGuide.invite = false
+  dismissByTag(INVITE_TAG)
   markSeen()
-}
-
-/** 邀请条上的「15 秒试一下」：邀请收走，进全屏演练 */
-export function startTestsGuide() {
-  testsGuide.invite = false
-  openTestsGuide()
 }
 
 export function openTestsGuide() {
@@ -146,7 +167,8 @@ export function openTestsGuide() {
   prepareTestsGuideScene('detach')
   testsGuide.step = 0
   testsGuide.finished = false
-  testsGuide.invite = false
+  // 从通知里的「15 秒试一下」或帮助面板进来：挂在通知中心的邀请一并收走
+  dismissByTag(INVITE_TAG)
   testsGuide.open = true
   testsGuide.runId += 1
 }
@@ -216,7 +238,6 @@ export function closeTestsGuide(options = {}) {
   const keepScene = options?.keepScene === true
   testsGuide.open = false
   testsGuide.finished = false
-  testsGuide.invite = false
   const snapshot = restore
   restore = null
   if (snapshot && !keepScene) {

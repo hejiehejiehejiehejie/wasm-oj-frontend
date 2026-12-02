@@ -844,9 +844,10 @@ function onSplitterDblClick(splitter) {
 watch(() => testsRail.floating, clearToggleHint)
 
 /* ------------------------------------------------------------ 新手引导
-   首次启动静置 1.2s 后递一条**邀请条**（不压暗、不动布局）；用户点了「15 秒试一下」
-   才进全屏演练（见 services/testsGuide.js 文件头）。第二版是 900ms 直接盖全屏，
-   在还没看清界面时就把人塞进手势考试，冷启动那一下最容易招致直接退出。 */
+   首次启动静置 1.2s 后往通知中心递一条**邀请通知**（不压暗、不动布局）；用户点了
+   「15 秒试一下」才进全屏演练（见 services/testsGuide.js 的 inviteTestsGuide）。
+   第二版是 900ms 直接盖全屏，在还没看清界面时就把人塞进手势考试，
+   冷启动那一下最容易招致直接退出。 */
 let guideTimer = 0
 
 onMounted(() => {

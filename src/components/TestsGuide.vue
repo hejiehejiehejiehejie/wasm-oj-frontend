@@ -2,9 +2,9 @@
 /**
  * TestsGuide —— 评测岛新手引导（2026-11-29 第三版：邀请式 + 三步）。
  *
- * 全部由用户主动进入：平时只有右下角一条不压暗的邀请条（`testsGuide.invite`），
- * 点了「15 秒试一下」才进全屏演练。每一步仍是真机任务：固定场景 → 用户自己做手势
- * → 状态一变就亮绿灯。
+ * 全部由用户主动进入：平时只在通知中心里留一条常驻邀请（2026-12-02 起走全站通知系统，
+ * 不再自绘弹窗，见 services/testsGuide.js 的 `inviteTestsGuide`），点了「15 秒试一下」
+ * 才进全屏演练。每一步仍是真机任务：固定场景 → 用户自己做手势 → 状态一变就亮绿灯。
  *
  * 宽屏三步：① 从侧栏分出岛 → ② 拖页头换边 → ③ 双击页头空白折叠成浮岛；
  * 窄屏两步（岛固定停底部，不教换边）：① 从图标栏拖出 → ② 折叠。
@@ -36,7 +36,6 @@ import {
   finishTestsGuide,
   guideSteps,
   prepareTestsGuideScene,
-  startTestsGuide,
   testsGuide,
 } from '../services/testsGuide.js'
 import { expandTestsPane, testsLeaf, testsPaneSide, testsRail } from '../services/editorPanes.js'
@@ -327,14 +326,15 @@ watch(
 )
 
 /**
- * 邀请条挂着的时候，用户**自己**把岛拖出来了（没点「试一下」）：他要的东西已经到手，
- * 这条邀请立刻收走并记看过。服务层的 `inviteTestsGuide` 只挡「递之前就开着」这一种，
- * 递出来之后自己动手的必须在这里收 —— 否则邀请会一直挂在右下角问「要不要试一下」。
+ * 岛只要出现在场上（用户自己拖出来 / 从侧栏打开）就说明他要的东西已经到手：
+ * 把通知中心里那条邀请收走并记看过 —— 否则它会一直问「要不要试一下」。
+ * 服务层的 `inviteTestsGuide` 只挡「递之前就开着」这一种，递出来之后自己动手的
+ * 必须在这里收。
  */
 watch(
   () => Boolean(testsLeaf()) || testsRail.floating,
   (open) => {
-    if (open && testsGuide.invite) dismissTestsGuideInvite()
+    if (open) dismissTestsGuideInvite()
   },
 )
 
@@ -378,21 +378,6 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <!-- 邀请条：不压暗、不动布局，用户自己点进来才进演练 -->
-    <div v-if="testsGuide.invite" class="tests-guide__invite" role="dialog" aria-live="polite">
-      <p class="tests-guide__title">{{ t('tests.guide.inviteTitle') }}</p>
-      <p class="tests-guide__text">{{ t('tests.guide.inviteText') }}</p>
-      <div class="tests-guide__actions">
-        <button type="button" class="tests-guide__ghost" @click="dismissTestsGuideInvite">
-          {{ t('tests.guide.inviteLater') }}
-        </button>
-        <span class="tests-guide__spacer"></span>
-        <button type="button" class="tests-guide__primary" @click="startTestsGuide">
-          {{ t('tests.guide.inviteGo') }}
-        </button>
-      </div>
-    </div>
-
     <div
       v-if="testsGuide.open"
       class="tests-guide"
@@ -486,48 +471,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* ---------------------------------------------------------------- 邀请条
-   与引导卡同一套菜单语言，但不压暗、不拦整屏：右下角一条，用户自己决定要不要进来。 */
-.tests-guide__invite {
-  position: fixed;
-  right: 14px;
-  bottom: 14px;
-  z-index: 8900;
-  box-sizing: border-box;
-  width: min(304px, calc(100vw - 28px));
-  padding: calc(6px * var(--menu-scale) * 2)
-    calc((var(--menu-item-pad-x) + var(--menu-pad-x)) * var(--menu-scale));
-  border: none;
-  border-radius: calc(6px * var(--menu-scale));
-  background: var(--menu-bg);
-  backdrop-filter: var(--menu-backdrop);
-  box-shadow: var(--menu-shadow);
-  color: var(--menu-text);
-  font-family: var(--ui-font);
-  animation: tests-guide-invite-in 0.18s ease-out;
-}
-
-@keyframes tests-guide-invite-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* 窄屏的「底部」不是空的：侧栏收成了底部那条切换栏（`.sidebar__switcher`，39px）。
-   卡片压上去虽然在上层，但 `--menu-bg` 是半透明的，栏里的图标会从字底下透出来 ——
-   把卡片抬到那条栏上面（39 + 14 + 8）。`html.is-narrow` 由 isNarrowLayout() 挂。
-   ⚠️ 整条选择器都要在 `:global()` 里面：写成 `:global(html.is-narrow) .tests-guide__invite`
-   会被 scoped 编译丢掉后代，整条规则不进产物（本仓库踩过第二次，见
-   EditorPaneGrid 那条 `body.is-tests-guide` 的注释）。 */
-:global(html.is-narrow .tests-guide__invite) {
-  bottom: calc(env(safe-area-inset-bottom, 0px) + 61px);
-}
-
 .tests-guide {
   position: fixed;
   inset: 0;
@@ -786,7 +729,7 @@ onBeforeUnmount(() => {
   background: var(--menu-hover-bg);
 }
 
-/* 主按钮（邀请条的「试一下」/ 收尾卡的「展开评测区」）：菜单里被高亮的那一条 */
+/* 主按钮（收尾卡的「展开评测区」）：菜单里被高亮的那一条 */
 .tests-guide__primary {
   height: 24px;
   padding: 0 calc(8px * var(--menu-scale));
@@ -811,8 +754,7 @@ onBeforeUnmount(() => {
 
 @media (prefers-reduced-motion: reduce) {
   .tests-guide__ring,
-  .tests-guide__signal,
-  .tests-guide__invite {
+  .tests-guide__signal {
     animation: none;
   }
 }
