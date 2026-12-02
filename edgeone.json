@@ -3,6 +3,9 @@
   "installCommand": "npm install",
   "outputDirectory": "dist",
   "nodeVersion": "22.17.1",
+  "redirects": [
+    { "source": "$host", "destination": "$wwwhost", "statusCode": 301 }
+  ],
   "headers": [
     {
       "source": "/*",
