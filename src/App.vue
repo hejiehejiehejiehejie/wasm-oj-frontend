@@ -2517,7 +2517,8 @@ onBeforeUnmount(() => {
      · 顶部优先吃安卓壳注入的 --status-bar-inset（原生 WindowInsets 实测值，横竖屏
        都会重发），取不到时回退 env(safe-area-inset-top) —— WebView 的系统栏不含在
        safe-area 里，只靠 env 会让内容钻到状态栏底下；
-     · 右 / 左 / 底仍走安全区；浏览器里这些值都是 0，桌面端布局不受影响 */
+     · 右 / 左 / 底仍走安全区；浏览器里这些值都是 0，桌面端布局不受影响。
+       横屏全屏下的左右例外见下面「横屏全屏：挖孔不再单占一列」（2026-12-03） */
   padding: max(env(safe-area-inset-top, 0px), var(--status-bar-inset, 0px))
     env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
@@ -2590,6 +2591,47 @@ onBeforeUnmount(() => {
         color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
         transparent 100%
       );
+  }
+}
+
+/* 横屏全屏：挖孔不再单占一列（2026-12-03）。
+   挖孔在屏幕短边，横屏时短边转到左右，孔正好落在屏幕**竖向中段**。原先 `.app` 把
+   整条 env(safe-area-inset-left/right) 都让成空列，屏幕上就多出一条「专供摄像头」的
+   竖带，界面整体被推离屏幕边缘。这里改成：横向安全区不再由壳层整条让出，而是由最外
+   那一列界面自己顶到屏幕边、把安全区吸成内衬 —— 孔落在图标栏中段的空白里 / 侧栏与
+   代码区的内衬上，既不再单占一列，也仍然盖不到任何文字与图标。
+   · 折叠态图标栏不用任何内缩：它的图标分居上下两簇，竖向中段本来就是空的（不缩这
+     一条，挖孔才真的是「嵌进界面里」而不是又躲进另一条留白）。
+   · 侧栏展开、贴在挖孔那一侧时，只缩内容区（.sidebar__body），页头在屏幕顶部、离
+     挖孔很远，不跟着缩；缩在 body 而不是 .pane--tests 上，是为了不动 pinSidebarWidth
+     用 borderLeft/RightWidth 反算出来的那层定宽壳。
+   · 编辑区在挖孔那一侧（侧栏停靠在另一侧）时，只缩代码舞台：页签栏在顶部、状态栏
+     在底部，都碰不到竖向中段的孔；舞台让出来的一条露出 .editor-pane 自己的底色，
+     不会变成地面色。
+   只认 (display-mode: fullscreen)：浏览器标签页仍走上面的整条让出规则；iOS 独立模式
+   的左右 inset 是圆角、不是挖孔，也不能套这套（会顶进屏幕圆角里）。 */
+@media (display-mode: fullscreen) and (orientation: landscape) {
+  .app {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /* 侧栏展开、贴在挖孔那一侧：岛面铺到屏幕边，列表内容内缩一个安全区 */
+  .workspace.is-left:not(.is-collapsed) > .pane--tests :deep(.sidebar__body) {
+    padding-left: env(safe-area-inset-left, 0px);
+  }
+
+  .workspace.is-right:not(.is-collapsed) > .pane--tests :deep(.sidebar__body) {
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+
+  /* 编辑区贴在挖孔那一侧：只让代码舞台内缩（页签栏 / 状态栏在上下两端，碰不到孔） */
+  .workspace.is-left > .pane--editor:not(.is-split) :deep(.editor-pane__stage) {
+    margin-right: env(safe-area-inset-right, 0px);
+  }
+
+  .workspace.is-right > .pane--editor:not(.is-split) :deep(.editor-pane__stage) {
+    margin-left: env(safe-area-inset-left, 0px);
   }
 }
 
