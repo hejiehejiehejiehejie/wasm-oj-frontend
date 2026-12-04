@@ -88,6 +88,14 @@ import {
   settingsTab,
 } from './services/editorViews.js'
 import { confirmCloudEntry } from './services/cloudEntry.js'
+import {
+  autoCheckIncomingMigration,
+  confirmIncomingMigration,
+  discardIncomingMigration,
+  dismissIncomingMigration,
+  incomingMigration,
+} from './services/extensionMigration.js'
+import { exportLocalBackup } from './services/localBackup.js'
 import { celebrateAllPassed } from './services/confetti.js'
 import {
   dismissByTag,
@@ -2102,8 +2110,69 @@ const { active: dropActive } = usePageDrop({ onFiles: importDroppedFiles })
 watch(dropActive, previewDropTargetLayout)
 
 // 空态提示要按「插件装没装」分岔：attach 是幂等的，这里只为读全局状态
-const { extensionInfo, checking: extensionChecking, probed: extensionProbed, canSubmitCode } =
-  useCompanionBridge()
+const {
+  extensionInfo,
+  checking: extensionChecking,
+  probed: extensionProbed,
+  canSubmitCode,
+  canMigrateData,
+} = useCompanionBridge()
+
+// 扩展装了就自动问一次「另一个域名有没有留下快照」。只查一次：
+// 有就弹确认卡，没有就安静收场；设置页里仍可手动重试。
+// 另一道闸是 workspaceReady：VFS 没就绪时弹出来，用户点确认会直接导入失败。
+const workspaceReady = ref(false)
+watch(
+  [canMigrateData, workspaceReady],
+  ([can, ready]) => {
+    if (can && ready) void autoCheckIncomingMigration()
+  },
+  { immediate: true },
+)
+
+const migrationError = ref('')
+const migrationExporting = ref(false)
+
+async function confirmExtensionMigration() {
+  migrationError.value = ''
+  try {
+    await confirmIncomingMigration()
+  } catch (error) {
+    migrationError.value =
+      error?.code === 'unsupported-version'
+        ? t('settings.app.migrate.incomingVersion')
+        : t('settings.app.migrate.incomingFailed')
+  }
+}
+
+/** 关闭 / Esc：只记下「本会话先不自动弹」，快照保留（重新打开设置页还能手动导入） */
+function dismissExtensionMigration() {
+  migrationError.value = ''
+  dismissIncomingMigration()
+}
+
+/** 明确「忽略并清除」：真的删扩展里的快照 */
+function discardExtensionMigration() {
+  migrationError.value = ''
+  void discardIncomingMigration()
+}
+
+/** 覆盖之前先让用户把当前工作区导出来，后悔时还能导回去 */
+async function exportBeforeMigrationImport() {
+  if (migrationExporting.value) return
+  migrationExporting.value = true
+  try {
+    await exportLocalBackup()
+  } catch {
+    notify({
+      type: 'error',
+      title: t('settings.app.migrate.exportFailed'),
+      duration: 6000,
+    })
+  } finally {
+    migrationExporting.value = false
+  }
+}
 
 // 安装引导（装成应用 / 装插件）的开机自动弹一次：不画东西，只在这里挂上计时与监听。
 // 放在这一行下面是有意的 —— 它要读的就是上面那份插件状态，早于 attach 评估会读到「没装」。
@@ -2189,6 +2258,7 @@ onMounted(async () => {
   try {
     await initWorkspace()
     await initWorkspaceStore()
+    workspaceReady.value = true
   } catch {
     /* 存储不可用时静默；界面仍可使用 */
   }
@@ -2429,6 +2499,77 @@ onBeforeUnmount(() => {
     <!-- 反馈卡：入口在组件菜单底部那一行。挂在这里而不是菜单里 ——
          菜单点完就收、整棵卸载，弹窗得比它活得久一些（开关见 services/feedback.js）。 -->
     <FeedbackDialog />
+
+    <!-- 插件迁移：另一个域名把快照交给扩展后，这一页打开时先只取几百字节的 meta。
+         导入会重写整个工作区，所以不静默执行，先在这里确认；正文要等用户点「导入并覆盖」
+         才跨进程取回。关闭 / Esc 只是本会话稍后再说，快照仍留在扩展里；只有「忽略并清除」才删。 -->
+    <AppDialog
+      v-if="incomingMigration"
+      role="alertdialog"
+      icon="download"
+      tone="warn"
+      size="sm"
+      describedby="extension-migration-desc"
+      :initial-focus="incomingMigration.unsupportedVersion ? '.js-primary' : '.js-cancel'"
+      :title="
+        incomingMigration.unsupportedVersion
+          ? t('settings.app.migrate.incomingVersionTitle')
+          : t('settings.app.migrate.incomingTitle')
+      "
+      @close="dismissExtensionMigration"
+    >
+      <p v-if="incomingMigration.unsupportedVersion" id="extension-migration-desc" class="confirm-desc">
+        {{ t('settings.app.migrate.incomingVersion') }}
+      </p>
+      <template v-else>
+        <p id="extension-migration-desc" class="confirm-desc">
+          {{
+            t('settings.app.migrate.incomingDesc', {
+              origin: incomingMigration.origin,
+              files: incomingMigration.stats.files,
+              settings: incomingMigration.stats.settings,
+            })
+          }}
+        </p>
+        <p v-if="incomingMigration.targetFiles > 0" class="confirm-desc">
+          {{ t('settings.app.migrate.incomingTargetFiles', { files: incomingMigration.targetFiles }) }}
+        </p>
+        <p v-if="migrationError" class="confirm-desc confirm-desc--warn">{{ migrationError }}</p>
+      </template>
+
+      <template #footer>
+        <template v-if="incomingMigration.unsupportedVersion">
+          <button
+            type="button"
+            class="app-dialog__btn app-dialog__btn--primary js-primary"
+            @click="dismissExtensionMigration"
+          >
+            {{ t('settings.app.migrate.incomingDismiss') }}
+          </button>
+        </template>
+        <template v-else>
+          <button
+            type="button"
+            class="app-dialog__btn migration-export"
+            :disabled="migrationExporting"
+            :title="t('settings.app.migrate.incomingExportFirstTitle')"
+            @click="exportBeforeMigrationImport"
+          >
+            {{ t('settings.app.migrate.incomingExportFirst') }}
+          </button>
+          <button type="button" class="app-dialog__btn js-cancel" @click="discardExtensionMigration">
+            {{ t('settings.app.migrate.incomingDiscard') }}
+          </button>
+          <button
+            type="button"
+            class="app-dialog__btn app-dialog__btn--danger js-primary"
+            @click="confirmExtensionMigration"
+          >
+            {{ t('settings.app.migrate.incomingConfirm') }}
+          </button>
+        </template>
+      </template>
+    </AppDialog>
 
     <!-- 提交确认：点页脚那颗提交 / 按 Mod+Shift+Enter 都先停在这里，点「确认提交」
          才真的发。外壳走 AppDialog，点遮罩 / Esc = 取消。
@@ -3248,6 +3389,24 @@ onBeforeUnmount(() => {
 .submit-confirm-desc {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+/* 插件迁移确认卡：多段说明之间留一点气口；导出按钮靠左，与右侧的取消 / 确认分开 */
+.confirm-desc {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.confirm-desc + .confirm-desc {
+  margin-top: 8px;
+}
+
+.confirm-desc--warn {
+  color: var(--danger-text);
+}
+
+.migration-export {
+  margin-right: auto;
 }
 </style>
 
