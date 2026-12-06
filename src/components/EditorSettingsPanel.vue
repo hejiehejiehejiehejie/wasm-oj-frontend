@@ -113,22 +113,6 @@ import {
 } from '../services/cloudSession.js'
 import { fetchCloudProfile } from '../services/cloudProfile.js'
 import {
-  applyLocalBackup,
-  exportLocalBackup,
-  MAX_BACKUP_BYTES,
-  parseLocalBackup,
-} from '../services/localBackup.js'
-import { pickFromDisk } from '../services/fileTransfer.js'
-import {
-  checkIncomingMigration,
-  otherSiteUrl,
-  refreshStashedMigration,
-  sendBackupToExtension,
-  stashedMigration,
-  withdrawStashedMigration,
-} from '../services/extensionMigration.js'
-import { notifyAfterReload } from '../services/notifications.js'
-import {
   CASE_VIEWS,
   caseView,
   isNarrowLayout,
@@ -1682,13 +1666,8 @@ const EXTENSION_COMMAND_KEYS = {
   _execute_action: 'settings.extension.commandParsePage',
 }
 
-const {
-  extensionInfo,
-  checking: extensionChecking,
-  refresh: refreshExtension,
-  setExtensionConfig,
-  canMigrateData,
-} = useCompanionBridge()
+const { extensionInfo, checking: extensionChecking, refresh: refreshExtension, setExtensionConfig } =
+  useCompanionBridge()
 
 // 原来这里还有 `extensionDotClass` / `extensionStatusLabel` 两个给「安装状态」那一行用的
 // computed（检测中 / 已安装并运行中 / 未检测到），2026-11-10 那一行删掉后它们没有消费者了，
@@ -2564,184 +2543,6 @@ async function runCloud(action, fn) {
   }
 }
 
-// ------------------------------------------------------------ 跨域名迁移（手动导出 / 导入）
-/**
- * 两个域名是独立 origin，本地存储不互通；这一组只做一次性搬家。
- * 备份内容与排除项见 services/localBackup.js，这里只负责触发下载 / 选文件与确认。
- */
-const backupPending = ref('')
-const backupError = ref('')
-const backupNotice = ref('')
-/** 已解析、等用户点头的备份：`{ data, name }`；null = 没有待确认的导入。
- *  必须用 shallowRef：备份里的节点数组要原样交给 IndexedDB，
- *  被 Vue 包成 reactive Proxy 后 structured clone 会直接抛 DataCloneError。 */
-const pendingBackup = shallowRef(null)
-
-const backupLimit = `${Math.round(MAX_BACKUP_BYTES / (1024 * 1024))} MB`
-
-function clearBackupFeedback() {
-  backupError.value = ''
-  backupNotice.value = ''
-}
-
-async function exportBackup() {
-  if (backupPending.value) return
-  clearBackupFeedback()
-  backupPending.value = 'export'
-  try {
-    const stats = await exportLocalBackup()
-    backupNotice.value = t('settings.app.migrate.exported', {
-      files: stats.files,
-      settings: stats.settings,
-    })
-  } catch {
-    backupError.value = t('settings.app.migrate.exportFailed')
-  } finally {
-    backupPending.value = ''
-  }
-}
-
-async function chooseBackupFile() {
-  if (backupPending.value) return
-  clearBackupFeedback()
-  // pickFromDisk 必须由用户手势直接调用（见 fileTransfer.js）
-  const files = await pickFromDisk()
-  const file = files[0]
-  if (!file) return
-  if (file.size > MAX_BACKUP_BYTES) {
-    backupError.value = t('settings.app.migrate.importTooLarge', { limit: backupLimit })
-    return
-  }
-  backupPending.value = 'read'
-  try {
-    pendingBackup.value = { data: parseLocalBackup(await file.text()), name: file.name }
-  } catch (error) {
-    const key =
-      error?.code === 'tooLarge'
-        ? 'settings.app.migrate.importTooLarge'
-        : error?.code === 'unsupported-version'
-          ? 'settings.app.migrate.importUnsupportedVersion'
-          : 'settings.app.migrate.importInvalid'
-    backupError.value = t(key, { limit: backupLimit })
-  } finally {
-    backupPending.value = ''
-  }
-}
-
-async function confirmBackupImport() {
-  const pending = pendingBackup.value
-  if (!pending || backupPending.value) return
-  backupPending.value = 'import'
-  clearBackupFeedback()
-  try {
-    await applyLocalBackup(pending.data)
-    pendingBackup.value = null
-    // 刷新前先寄存，否则这条通知跟着页面一起消失（见 notifications.js）
-    notifyAfterReload({
-      type: 'success',
-      title: t('settings.app.migrate.importedTitle'),
-      message: t('settings.app.migrate.importedBody'),
-      duration: 6000,
-    })
-    window.location.reload()
-  } catch {
-    pendingBackup.value = null
-    backupPending.value = ''
-    backupError.value = t('settings.app.migrate.importFailed')
-  }
-}
-
-function cancelBackupImport() {
-  if (backupPending.value === 'import') return
-  pendingBackup.value = null
-}
-
-/** 插件迁移失败的 reason → 一句人话；未知原因一律落到「没响应」 */
-function extensionMigrationError(reason) {
-  if (reason === 'too-large') return t('settings.app.migrate.extensionTooLarge')
-  if (reason === 'invalid') return t('settings.app.migrate.extensionInvalid')
-  if (reason === 'stale') return t('settings.app.migrate.extensionStale')
-  if (reason === 'unsupported-version') return t('settings.app.migrate.incomingVersion')
-  return t('settings.app.migrate.extensionFailed')
-}
-
-async function sendBackupViaExtension() {
-  if (backupPending.value) return
-  clearBackupFeedback()
-  backupPending.value = 'ext-send'
-  try {
-    const result = await sendBackupToExtension()
-    if (!result.ok) {
-      backupError.value = extensionMigrationError(result.reason)
-      return
-    }
-    backupNotice.value = result.otherUrl
-      ? t('settings.app.migrate.extensionSent', { url: result.otherUrl })
-      : t('settings.app.migrate.extensionSentNoUrl')
-  } catch {
-    backupError.value = t('settings.app.migrate.extensionFailed')
-  } finally {
-    backupPending.value = ''
-  }
-}
-
-async function pullBackupViaExtension() {
-  if (backupPending.value) return
-  clearBackupFeedback()
-  backupPending.value = 'ext-pull'
-  try {
-    const result = await checkIncomingMigration()
-    if (result.ok) {
-      backupNotice.value = t('settings.app.migrate.extensionFound')
-    } else if (result.reason === 'empty') {
-      backupNotice.value = t('settings.app.migrate.extensionEmpty')
-    } else if (result.reason === 'same-origin') {
-      backupNotice.value = t('settings.app.migrate.extensionSameOrigin')
-    } else if (result.reason !== 'busy') {
-      backupError.value = extensionMigrationError(result.reason)
-    }
-  } finally {
-    backupPending.value = ''
-  }
-}
-
-/** 源域名设置页：插件里还暂存着本域名推过去的快照时，显示「多少分钟前」 */
-const stashedAgeText = computed(() => {
-  const createdAt = stashedMigration.value?.createdAt ?? 0
-  if (!createdAt) return ''
-  const minutes = Math.max(0, Math.floor((Date.now() - createdAt) / 60000))
-  return minutes < 1
-    ? t('settings.app.migrate.extensionStashedJustNow')
-    : t('settings.app.migrate.extensionStashed', { minutes })
-})
-
-async function withdrawStashedBackup() {
-  if (backupPending.value) return
-  clearBackupFeedback()
-  backupPending.value = 'ext-withdraw'
-  try {
-    const result = await withdrawStashedMigration()
-    if (result.ok) backupNotice.value = t('settings.app.migrate.extensionStashWithdrawn')
-    else backupError.value = t('settings.app.migrate.extensionStashWithdrawFailed')
-  } finally {
-    backupPending.value = ''
-  }
-}
-
-function goToOtherSite() {
-  const url = otherSiteUrl()
-  if (url) window.open(url, '_blank', 'noopener')
-}
-
-// 每次切到「应用」这一栏都问一次：源域名据此显示「已暂存」，目标域名也能手动带出待导入入口
-watch(
-  [() => props.active, activeSection, canMigrateData],
-  ([active, section, can]) => {
-    if (active && section === 'app' && can) void refreshStashedMigration()
-  },
-  { immediate: true },
-)
-
 /**
  * 用户名输入框的回车。中文输入法里「回车」常常是「确认候选词」而不是「提交」，
  * 组字期间敲下去会把半截拼音直接拿去登录 —— 和全局快捷键同一条规矩（见 App.vue 的 onKeydown）：
@@ -2798,14 +2599,11 @@ watch(
 // 套用 / 缺配置这两张卡的默认焦点都由 AppDialog 的 initial-focus 决定。
 
 // 关掉设置页签就等于「这次不套用」：这条链接带来的询问只该当面提一次，
-// 用户下次自己打开设置页时不该再冒出来。迁移确认卡同理 —— 关掉设置页就收掉。
+// 用户下次自己打开设置页时不该再冒出来。
 watch(
   () => props.active,
   (active) => {
-    if (!active) {
-      cancelCloudApply()
-      cancelBackupImport()
-    }
+    if (!active) cancelCloudApply()
   },
 )
 
@@ -2907,11 +2705,9 @@ function cancelUnbind() {
  */
 const stopBackUnbind = watchBackLayer(() => pendingUnbind.value, cancelUnbind)
 const stopBackCloudApply = watchBackLayer(() => Boolean(cloudApplyHandle.value), cancelCloudApply)
-const stopBackBackupImport = watchBackLayer(() => Boolean(pendingBackup.value), cancelBackupImport)
 onBeforeUnmount(() => {
   stopBackUnbind()
   stopBackCloudApply()
-  stopBackBackupImport()
 })
 
 /**
@@ -3863,127 +3659,6 @@ function confirmUnbind() {
           </div>
         </div>
 
-        <!-- 跨域名迁移（手动）：.best 与 .cn 是两个独立 origin，localStorage / IndexedDB
-             天然不互通。这里把全部可迁移的本机数据打成一个 JSON，用户带到另一个域名再导入一次。
-             **刻意不走云端**：工作区文件属于私有内容，而现有的云端配置接口是公开可读的。 -->
-        <p class="setting-subtitle">{{ t('settings.app.migrate.title') }}</p>
-        <p class="setting-group__note">{{ t('settings.app.migrate.note') }}</p>
-
-        <div class="setting-rows">
-          <!-- 装了支持 data-migrate-v2 的插件才出现：不用下载文件，交给插件后到另一个域名自动提示导入 -->
-          <template v-if="canMigrateData">
-            <div class="setting-row setting-row--action">
-              <span class="setting-row__main">
-                <span class="setting-row__label">{{ t('settings.app.migrate.extension') }}</span>
-                <span class="setting-row__hint">{{ t('settings.app.migrate.extensionHint') }}</span>
-              </span>
-              <span class="setting-row__control setting-row__control--pair">
-                <button
-                  type="button"
-                  class="download-button"
-                  :disabled="!!backupPending"
-                  :title="t('settings.app.migrate.extensionSendTitle')"
-                  @click="sendBackupViaExtension"
-                >
-                  <LoadingSpinner v-if="backupPending === 'ext-send'" :size="12" />
-                  <AppIcon v-else name="upload" :size="13" />
-                  <span>{{ t('settings.app.migrate.extensionSend') }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="ghost-button"
-                  :disabled="!!backupPending"
-                  :title="t('settings.app.migrate.extensionPullTitle')"
-                  @click="pullBackupViaExtension"
-                >
-                  <LoadingSpinner v-if="backupPending === 'ext-pull'" :size="12" />
-                  <AppIcon v-else name="download" :size="13" />
-                  <span>{{ t('settings.app.migrate.extensionPull') }}</span>
-                </button>
-              </span>
-            </div>
-
-            <!-- 源域名：本域名刚推过去的快照还在插件里，显示它等了多久，并给撤回 / 跳转 -->
-            <div v-if="stashedMigration" class="setting-row setting-row--action">
-              <span class="setting-row__main">
-                <span class="setting-row__label">
-                  {{ t('settings.app.migrate.extensionStashedLabel') }}
-                </span>
-                <span class="setting-row__hint">{{ stashedAgeText }}</span>
-              </span>
-              <span class="setting-row__control setting-row__control--pair">
-                <button
-                  type="button"
-                  class="ghost-button"
-                  :disabled="!!backupPending"
-                  :title="t('settings.app.migrate.extensionStashWithdrawTitle')"
-                  @click="withdrawStashedBackup"
-                >
-                  <LoadingSpinner v-if="backupPending === 'ext-withdraw'" :size="12" />
-                  <AppIcon v-else name="trash" :size="13" />
-                  <span>{{ t('settings.app.migrate.extensionStashWithdraw') }}</span>
-                </button>
-                <button
-                  v-if="otherSiteUrl()"
-                  type="button"
-                  class="download-button"
-                  :title="t('settings.app.migrate.extensionStashGoTitle')"
-                  @click="goToOtherSite"
-                >
-                  <AppIcon name="external" :size="13" />
-                  <span>{{ t('settings.app.migrate.extensionStashGo') }}</span>
-                </button>
-              </span>
-            </div>
-          </template>
-
-          <div class="setting-row setting-row--action">
-            <span class="setting-row__main">
-              <span class="setting-row__label">{{ t('settings.app.migrate.export') }}</span>
-              <span class="setting-row__hint">{{ t('settings.app.migrate.exportHint') }}</span>
-            </span>
-            <span class="setting-row__control">
-              <button
-                type="button"
-                class="download-button"
-                :disabled="!!backupPending"
-                :title="t('settings.app.migrate.exportTitle')"
-                @click="exportBackup"
-              >
-                <LoadingSpinner v-if="backupPending === 'export'" :size="12" />
-                <AppIcon v-else name="download" :size="13" />
-                <span>{{ t('settings.app.migrate.export') }}</span>
-              </button>
-            </span>
-          </div>
-
-          <div class="setting-row setting-row--action">
-            <span class="setting-row__main">
-              <span class="setting-row__label">{{ t('settings.app.migrate.import') }}</span>
-              <span class="setting-row__hint">{{ t('settings.app.migrate.importHint') }}</span>
-            </span>
-            <span class="setting-row__control">
-              <button
-                type="button"
-                class="download-button"
-                :disabled="!!backupPending"
-                :title="t('settings.app.migrate.importTitle')"
-                @click="chooseBackupFile"
-              >
-                <LoadingSpinner v-if="backupPending === 'read'" :size="12" />
-                <AppIcon v-else name="upload" :size="13" />
-                <span>{{ t('settings.app.migrate.import') }}</span>
-              </button>
-            </span>
-          </div>
-        </div>
-
-        <p v-if="backupError" class="setting-group__note setting-group__note--warn">
-          {{ backupError }}
-        </p>
-        <p v-else-if="backupNotice" class="setting-group__note setting-group__note--ok">
-          {{ backupNotice }}
-        </p>
       </section>
 
       <!-- 浏览器插件：网页版独有的抓题链路（桌面端的 webview 装不了扩展，抓题用的
@@ -4693,43 +4368,6 @@ function confirmUnbind() {
         >
           <LoadingSpinner v-if="cloudPending === 'apply'" :size="12" />
           <span>{{ t('settings.cloud.applyConfirm') }}</span>
-        </button>
-      </template>
-    </AppDialog>
-
-    <!-- 跨域名迁移：选好的备份先弹一次确认。导入会重写整个虚拟工作区并刷新页面，
-         属于不可逆动作，所以走 alertdialog + 危险按钮；取消 / Esc / 返回键都只关弹窗。 -->
-    <AppDialog
-      v-if="pendingBackup"
-      role="alertdialog"
-      icon="upload"
-      tone="warn"
-      size="sm"
-      describedby="backup-import-desc"
-      initial-focus=".js-primary"
-      :title="t('settings.app.migrate.confirmTitle')"
-      @close="cancelBackupImport"
-    >
-      <p id="backup-import-desc" class="confirm-desc">
-        {{
-          t('settings.app.migrate.confirmDesc', {
-            origin: pendingBackup.data.origin || pendingBackup.name,
-          })
-        }}
-      </p>
-
-      <template #footer>
-        <button type="button" class="app-dialog__btn" @click="cancelBackupImport">
-          {{ t('settings.cloud.cancel') }}
-        </button>
-        <button
-          type="button"
-          class="app-dialog__btn app-dialog__btn--danger js-primary"
-          :disabled="backupPending === 'import'"
-          @click="confirmBackupImport"
-        >
-          <LoadingSpinner v-if="backupPending === 'import'" :size="12" />
-          <span>{{ t('settings.app.migrate.confirm') }}</span>
         </button>
       </template>
     </AppDialog>

@@ -24,7 +24,6 @@ import { IS_DESKTOP } from '../services/platform.js'
  *   - cp-start-virtual / cp-start-virtual-result：网页请扩展替用户开一场 VP（见下）。
  *     2026-11-03 起带 `startAt`（毫秒时间戳，0 = 现在），受 `contest-virtual-start-time` 保护
  *   - cp-unofficial-rank / cp-unofficial-rank-result：网页问自己在一场里的非正式名次（见下）
- *   - cp-migrate-push / peek / pull / clear（各自带 -result）：跨域名迁移，先 peek 再 pull（见下）
  *
  * 这几个消息名是**跨仓契约**（2026-10-01 与扩展一起从 `cph-` 前缀改成 `cp-`）：
  * 改了任何一条都必须同步改 CC-for-Web 并发新版插件，否则新旧两边互相认不出、
@@ -81,12 +80,6 @@ import { IS_DESKTOP } from '../services/platform.js'
  * 报名与开 VP 是**不可逆动作**，一律先弹站内确认卡片、用户点下去才调一次接口，绝不自动重放；
  * 四条都受 `capabilities` 保护（contest-schedule / contest-register / contest-virtual /
  * contest-unofficial），老扩展下这些入口压根不出现，界面与改动前一致。
- *
- * 【cp-migrate-push / peek / pull / clear 这一组是 2026-12 加（扩展 2.72.0 / 2.72.1）】换域名时
- * 不再只能下载 JSON：网页把本机快照交给扩展的 session 存储，另一个域名打开时先 peek 几百字节
- * 的 meta、弹一次确认，用户点「导入并覆盖」后才 pull 正文。快照只在扩展会话里暂存（不落盘、
- * 不上传），导入或明确放弃后由页面带 snapshotId 清除；受 `capabilities` 的 `data-migrate-v2`
- * 保护，老扩展下这条入口不出现，仍走文件导出。
  *
  * 状态放模块级是刻意的：扩展是否已安装是全局事实，设置面板和 App 应当看到同一份结果，
  * 不该每个组件各探一次（多次探测还会互相覆盖 currentRequestId）。
@@ -228,85 +221,6 @@ let contestScrapeSeq = 0
  *  `url` 是这一趟交给扩展的整场题面页地址，投递回来的题要靠它认领（见 retargetContestTask） */
 const pendingContestScrapes = new Map()
 
-// 跨域名迁移（2026-12 加）：快照只在扩展的 session 存储里待一会儿，不落盘、不上传。
-// 一条快照可能不小（工作区正文），所以 push / pull 给足 15s；peek 只读几百字节的 meta，
-// 3s 足够（它要在页面启动时跑，绝不能拖住首屏）；清除也只需 3s。
-const MIGRATE_TIMEOUT = 15000
-const MIGRATE_PEEK_TIMEOUT = 3000
-const MIGRATE_CLEAR_TIMEOUT = 3000
-
-let migrateSeq = 0
-/** requestId -> { resolve, timer }：等待扩展确认快照已收下 / 已取回 / 已清除 */
-const pendingMigrations = new Map()
-
-/** `cp-migrate-*` 的公共骨架：认 capabilities、挂超时、按 requestId 等回执 */
-function requestMigration(type, payload, timeout) {
-  return new Promise((resolve) => {
-    if (!canMigrateData.value) {
-      resolve({ ok: false, reason: 'unsupported', requestId: '' })
-      return
-    }
-
-    const requestId = `cp-migrate-${++migrateSeq}`
-    const timer = window.setTimeout(() => {
-      pendingMigrations.delete(requestId)
-      resolve({ ok: false, reason: 'timeout', requestId })
-    }, timeout)
-
-    pendingMigrations.set(requestId, {
-      resolve: (result) => {
-        window.clearTimeout(timer)
-        resolve({ ...result, requestId })
-      },
-    })
-
-    window.postMessage(
-      { source: PAGE_SOURCE, type, requestId, ...payload },
-      window.location.origin,
-    )
-  })
-}
-
-/**
- * 把本机快照交给扩展暂存。
- * 来源域名由扩展按 sender.url 自己取，网页递过去的值不作数；snapshotId 也由扩展生成。
- * `meta` 只带扩展读不出来的那几项（压缩编码、计数、schema 版本），字节数由扩展自己算。
- */
-export function pushMigrationSnapshot(snapshot, meta = {}) {
-  return requestMigration(
-    'cp-migrate-push',
-    {
-      snapshot,
-      encoding: meta.encoding === 'gzip' ? 'gzip' : 'plain',
-      schemaVersion: Number.isInteger(meta.schemaVersion) ? meta.schemaVersion : 0,
-      fileCount: Number.isInteger(meta.fileCount) ? meta.fileCount : 0,
-      settingCount: Number.isInteger(meta.settingCount) ? meta.settingCount : 0,
-    },
-    MIGRATE_TIMEOUT,
-  )
-}
-
-/**
- * 只问「有没有一份待导入快照」，不取正文。页面启动时走这条：
- * 目标域名确认前、源域名每次刷新，都不会把整份大快照拉回页面再丢掉。
- */
-export function peekMigrationSnapshot() {
-  return requestMigration('cp-migrate-peek', {}, MIGRATE_PEEK_TIMEOUT)
-}
-
-/**
- * 取回待导入的快照正文。必须带 peek 拿到的 snapshotId：
- * 扩展核对不上就拒绝，避免旧标签页把源域名刚重新推送的新快照当成旧的读走。
- */
-export function pullMigrationSnapshot(snapshotId) {
-  return requestMigration('cp-migrate-pull', { snapshotId }, MIGRATE_TIMEOUT)
-}
-
-/** 导入完成或用户明确放弃后清掉扩展里的快照；同样要带 snapshotId 才执行 */
-export function clearMigrationSnapshot(snapshotId) {
-  return requestMigration('cp-migrate-clear', { snapshotId }, MIGRATE_CLEAR_TIMEOUT)
-}
-
 function clearPingTimers() {
   for (const timer of pingTimers) window.clearTimeout(timer)
   pingTimers = []
@@ -408,15 +322,6 @@ export const canFillSaved = computed(() =>
  */
 export const canCheckCf = computed(() =>
   (extensionInfo.value?.capabilities ?? []).includes('cf-check'),
-)
-
-/**
- * 扩展自报 `data-migrate-v2`：允许把本机快照暂存在插件里，换域名时先 peek、确认后再 pull。
- * v2 与 2.72.0 的单键旧协议不兼容（旧站点读不了新扩展、新站点也读不了旧扩展），
- * 所以用独立能力位把两边都挡在协议外面，各自退回文件导出，而不是跑到一半失败。
- */
-export const canMigrateData = computed(() =>
-  (extensionInfo.value?.capabilities ?? []).includes('data-migrate-v2'),
 )
 
 /**
@@ -1099,31 +1004,6 @@ function onMessage(event) {
     return
   }
 
-  // 跨域名迁移的四条回执：收下 / 窥视 / 取回 / 清除，按 requestId 认领
-  if (
-    data.type === 'cp-migrate-push-result' ||
-    data.type === 'cp-migrate-peek-result' ||
-    data.type === 'cp-migrate-pull-result' ||
-    data.type === 'cp-migrate-clear-result'
-  ) {
-    const pending = pendingMigrations.get(data.requestId)
-    if (!pending) return
-
-    pendingMigrations.delete(data.requestId)
-    pending.resolve({
-      ok: data.ok === true,
-      reason: typeof data.reason === 'string' ? data.reason : '',
-      // 只有 pull 会带快照；其余几条留空，调用方不用区分
-      snapshot: typeof data.snapshot === 'string' ? data.snapshot : '',
-      // meta 是 peek / push / pull 的正文以外信息（snapshotId / 来源 / 计数 / 编码）
-      meta: data.meta && typeof data.meta === 'object' ? data.meta : null,
-      // 2.72.0 的老回包把来源与时间摊在顶层：留着兼容读取，新版调用方优先用 meta
-      fromOrigin: typeof data.fromOrigin === 'string' ? data.fromOrigin : '',
-      createdAt: Number.isFinite(data.createdAt) ? data.createdAt : 0,
-    })
-    return
-  }
-
   // 扩展报「这一场抓完了 / 卡在哪一步」：按 requestId 认领
   if (data.type === 'cp-scrape-contest-done') {
     const pending = pendingContestScrapes.get(data.requestId)
@@ -1317,10 +1197,6 @@ export function useCompanionBridge(onTask) {
     requestCodeFill,
     canCheckCf,
     checkCfIdentity,
-    canMigrateData,
-    pushMigrationSnapshot,
-    pullMigrationSnapshot,
-    clearMigrationSnapshot,
     canSubmitCode,
     requestSubmit,
     canReadContestStates,
