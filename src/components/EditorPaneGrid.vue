@@ -1179,7 +1179,9 @@ defineExpose({
   background: var(--text-dim);
   opacity: 0.15;
   transform: translateX(-50%);
-  transition: opacity 0.16s var(--ease-fade);
+  transition:
+    opacity 160ms var(--ease-fade),
+    background-color 140ms var(--ease-fade);
   pointer-events: none;
 }
 
@@ -1215,11 +1217,17 @@ defineExpose({
   opacity: 0.4;
 }
 
+.tests-float.is-dragging::before {
+  opacity: 0.65;
+  background: var(--accent-text);
+}
+
 /* 首次落位完成后再开过渡，避免从 (0,0) 滑进来；拖动中由 .is-dragging 关掉。
    位移走 transform（合成层，不触发布局）；停靠提示的 opacity 与投影各走淡变曲线。 */
 .tests-float.is-ready {
   transition:
     transform 200ms var(--ease-motion),
+    scale 140ms var(--ease-motion),
     box-shadow 160ms var(--ease-fade),
     opacity 140ms var(--ease-fade);
 }
@@ -1247,9 +1255,13 @@ defineExpose({
 }
 
 .tests-float.is-dragging {
-  transition: none;
   cursor: grabbing;
-  box-shadow: var(--shadow-float);
+  scale: 1.02;
+  box-shadow: var(--dialog-shadow);
+  transition:
+    transform 0s linear,
+    scale 140ms var(--ease-motion),
+    box-shadow 160ms var(--ease-fade);
 }
 
 /* 岛内材料由外壳统一，TestsPane 只负责排布 */
@@ -1359,6 +1371,7 @@ defineExpose({
   pointer-events: none;
   background: var(--bg-drop-root);
   border-radius: 10px;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-text) 28%, transparent);
 }
 
 .editor-grid__tests-drop.is-right {
@@ -1387,6 +1400,7 @@ defineExpose({
    只把文案改成「保持当前位置」并压暗 —— 让「松手＝取消 / 不换边」靠一句话读出来。 */
 .editor-grid__tests-drop.is-current {
   background: none;
+  box-shadow: none;
 }
 
 .editor-grid__tests-drop.is-current .editor-grid__tests-drop-label {
@@ -1396,6 +1410,7 @@ defineExpose({
 .editor-grid__tests-drop.is-sidebar {
   inset: 0;
   background: none;
+  box-shadow: none;
 }
 
 /* 从侧栏拖进编辑区的落点：整片网格都可以松手（按记忆 / 自动侧打开），
@@ -1425,6 +1440,11 @@ defineExpose({
   width: 2px;
   pointer-events: none;
   background: var(--accent, var(--text-dim));
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+:root[data-scheme='light'] .editor-grid__insert {
+  box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
 /* 分割条（2026-11-29 方案三：收束轨道 + 中心把柄）。

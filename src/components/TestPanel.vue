@@ -604,13 +604,13 @@ const elapsedText = computed(() => {
         <AppTooltip v-if="showTabs && !runBlocked" class="run-one-wrap" :text="runOneTitle">
           <button class="btn-run-one" :disabled="runDisabled" @click="runActiveCase">
             <AppIcon name="play-solid" :size="13" />
-            <span class="btn-run-one__label">{{ t('tests.panel.runOneLabel') }}</span>
+            <span class="btn-run-one__label"><span class="run-btn__text">{{ t('tests.panel.runOneLabel') }}</span></span>
           </button>
         </AppTooltip>
         <AppTooltip v-if="!runBlocked" class="run-all-wrap" :text="runTitle">
           <button class="btn-run-all" :disabled="runDisabled" @click="emit('run-all')">
             <AppIcon name="list-video" :size="13" />
-            <span class="btn-run-all__label">{{ t('tests.panel.runAllLabel') }}</span>
+            <span class="btn-run-all__label"><span class="run-btn__text">{{ t('tests.panel.runAllLabel') }}</span></span>
           </button>
         </AppTooltip>
       </div>
@@ -1200,7 +1200,7 @@ button.empty__link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  column-gap: 5px;
   /* 28px（2026-12-01 由 30px 收回）：与上方「样例 1」胶囊体量对齐，底栏更轻。 */
   height: 28px;
   padding: 0 10px;
@@ -1215,7 +1215,26 @@ button.empty__link {
     background-color 0.14s ease,
     color 0.14s ease,
     border-color 0.14s ease,
-    opacity 0.14s ease;
+    opacity 0.14s ease,
+    column-gap 200ms var(--ease-motion),
+    padding 200ms var(--ease-motion);
+}
+
+.btn-run-one__label,
+.btn-run-all__label {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-width: 0;
+  transition: grid-template-columns 200ms var(--ease-motion);
+}
+
+.btn-run-one__label > .run-btn__text,
+.btn-run-all__label > .run-btn__text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 1;
+  transition: opacity 180ms var(--ease-fade);
 }
 
 /* 次操作（运行）：中性柔光，不参与绿色语义 —— 绿只留给全跑。
@@ -1283,15 +1302,23 @@ button.empty__link {
   .panel.is-pane .btn-run-all__label,
   :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one__label,
   :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all__label {
-    display: none;
+    grid-template-columns: 0fr;
+  }
+
+  .panel.is-pane .btn-run-one__label > .run-btn__text,
+  .panel.is-pane .btn-run-all__label > .run-btn__text,
+  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one__label > .run-btn__text,
+  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all__label > .run-btn__text {
+    opacity: 0;
   }
 
   .panel.is-pane .btn-run-one,
   .panel.is-pane .btn-run-all,
   :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one,
   :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all {
-    width: 28px;
+    min-width: 28px;
     padding: 0;
+    column-gap: 0;
   }
 }
 
@@ -1301,26 +1328,38 @@ button.empty__link {
 @container (max-width: 14rem) {
   :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one__label,
   :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all__label {
-    display: none;
+    grid-template-columns: 0fr;
+  }
+
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one__label > .run-btn__text,
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all__label > .run-btn__text {
+    opacity: 0;
   }
 
   :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one,
   :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all {
-    width: 28px;
+    min-width: 28px;
     padding: 0;
+    column-gap: 0;
   }
 }
 
 @container (max-width: 11.5rem) {
   :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one__label,
   :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all__label {
-    display: none;
+    grid-template-columns: 0fr;
+  }
+
+  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one__label > .run-btn__text,
+  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all__label > .run-btn__text {
+    opacity: 0;
   }
 
   :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one,
   :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all {
-    width: 28px;
+    min-width: 28px;
     padding: 0;
+    column-gap: 0;
   }
 }
 

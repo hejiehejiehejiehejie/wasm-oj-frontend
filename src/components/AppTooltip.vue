@@ -223,10 +223,10 @@ onBeforeUnmount(() => {
   pointer-events: none;
   max-width: min(260px, calc(100vw - 16px));
   /* 形状与字号跟右键菜单走同一把尺（--menu-scale），读起来是同一族浮层 */
-  padding: calc(5px * var(--menu-scale)) calc(10px * var(--menu-scale));
+  padding: 5px 9px;
   border-radius: calc(6px * var(--menu-scale));
-  font-size: calc(13px * var(--menu-scale));
-  line-height: 1.45;
+  font-size: 12px;
+  line-height: 1.4;
   letter-spacing: 0.01em;
   text-align: center;
   color: var(--tooltip-text);
@@ -234,12 +234,14 @@ onBeforeUnmount(() => {
   box-shadow: var(--tooltip-shadow);
   backdrop-filter: var(--tooltip-backdrop);
   opacity: 0;
-  transition: opacity 0.12s ease;
+  transform: translateY(2px);
+  transition: opacity 130ms var(--ease-fade), transform 140ms var(--ease-motion);
   overflow-wrap: break-word;
 }
 
 .app-tip.is-ready {
   opacity: 1;
+  transform: translateY(0);
 }
 
 /* 代码 / 输入预览（`code` prop）：等宽、左对齐、吃换行，横向放宽到 320。
@@ -247,7 +249,7 @@ onBeforeUnmount(() => {
    —— `overflow-wrap: anywhere` 让超长无空格串就地折行，而不是把气泡撑出屏幕。 */
 .app-tip--code {
   max-width: min(320px, calc(100vw - 16px));
-  padding: calc(6px * var(--menu-scale)) calc(11px * var(--menu-scale));
+  padding: 6px 10px;
   font-family: var(--mono-font);
   font-size: 11px;
   line-height: 1.5;

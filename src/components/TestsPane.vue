@@ -591,12 +591,6 @@ onBeforeUnmount(() => railObserver?.disconnect())
   background: transparent;
 }
 
-/* 悬浮迷你岛实例（2026-11-21 用户方案）：外壳（EditorPaneGrid 的 .tests-float）
-   负责边框 / 底 / 影，这里只留排布；窄条自身的岛面与圆角收掉，避免双层材质。 */
-.tests-pane.is-floating {
-  background: transparent;
-}
-
 .tests-pane.is-floating .tests-rail {
   cursor: grab;
 }
@@ -839,8 +833,9 @@ onBeforeUnmount(() => railObserver?.disconnect())
   color: color-mix(in srgb, var(--text-dim) 82%, transparent);
   cursor: pointer;
   transition:
-    color 0.14s ease,
-    opacity 0.14s ease;
+    color 140ms var(--ease-fade),
+    opacity 140ms var(--ease-fade),
+    transform 100ms var(--ease-motion);
 }
 
 .tests-rail.is-horizontal .tests-rail__submit {
@@ -891,9 +886,10 @@ onBeforeUnmount(() => railObserver?.disconnect())
   color: color-mix(in srgb, var(--ok) 30%, var(--text-dim));
   cursor: pointer;
   transition:
-    background-color 0.14s ease,
-    color 0.14s ease,
-    opacity 0.14s ease;
+    background-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade),
+    opacity 140ms var(--ease-fade),
+    transform 100ms var(--ease-motion);
 }
 
 /* 横排左端只剩这一枚：宽度收到 24px（14px 墨迹 + 左右各 5px），与右端读数的
@@ -969,8 +965,9 @@ onBeforeUnmount(() => railObserver?.disconnect())
   font: inherit;
   cursor: pointer;
   transition:
-    background-color 0.14s ease,
-    color 0.14s ease;
+    background-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade),
+    transform 100ms var(--ease-motion);
 }
 
 /* 语义色集中映射：AC 压淡，异常档保持锋利。
@@ -1282,6 +1279,12 @@ onBeforeUnmount(() => railObserver?.disconnect())
 
 :where(html.is-hoverable) .tests-rail.is-horizontal .tests-rail__case[data-tone]:hover {
   background: color-mix(in srgb, var(--tone) 10%, var(--icon-hover-bg));
+}
+
+.tests-rail__run:active:not(:disabled),
+.tests-rail__submit:active:not(:disabled),
+.tests-rail__case:active {
+  transform: scale(0.94);
 }
 
 </style>

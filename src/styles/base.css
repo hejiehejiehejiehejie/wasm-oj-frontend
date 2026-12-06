@@ -264,7 +264,7 @@
   --icon-hover-bg: rgba(255, 255, 255, 0.08);
 
   /* 内部描边统一纯中性白：只用于卡片 / 列表 / 控件的内部分隔，绝不给岛屿外圈线。 */
-  --border: rgba(255, 255, 255, 0.16);
+  --border: rgba(255, 255, 255, 0.14);
   --border-soft: rgba(255, 255, 255, 0.08);
   /* 评测栏「迷你编辑器」：顶条只比正文亮 2.4%；边界一条 4.5% 白微缝；
      行号槽 20% 白；WA 只染错行（浅红底 + 行首 2px 指示条）。 */
@@ -279,13 +279,13 @@
   --diff-line-bg: rgba(239, 68, 68, 0.13);
   --diff-line-bar: rgba(239, 68, 68, 0.75);
   /* 卡片描边再淡一档：只给「常显且没有第二条线作伴」的那处用。 */
-  --border-faint: rgba(255, 255, 255, 0.06);
+  --border-faint: rgba(255, 255, 255, 0.045);
   /* 设置页「沉浸式」布局的行分割线：只留一条 6% 白的分隔。 */
   --border-divider: rgba(255, 255, 255, 0.06);
   /* 极低对比的发丝线：评测面板用它勾勒 Input / Expected / Actual 三个框、
      「添加测试样例」那条虚线，以及页脚两颗幽灵按钮 —— 只交代边界，不填色块。
      ⚠️ 别拿它替 --border-soft：那支是常规控件描边，这支只负责「几乎看不见」。 */
-  --border-hairline: rgba(255, 255, 255, 0.1);
+  --border-hairline: rgba(255, 255, 255, 0.065);
 
   /* 岛沿 --island-rim（2026-11-18 深夜「去线框化」方案二：Zero-Border 彻底归零）：
      `none` —— 不给岛屿外圈加线，也不加顶边 inset 高光。分离完全交给
@@ -358,6 +358,8 @@
      2026-11-29 两条分隔条统一成这一套，那支随之删除。 */
   --sp-track-hover: rgba(255, 255, 255, 0.075);
   --sp-neutral: rgba(255, 255, 255, 0.28);
+  /* 把柄被捏住时的那圈微光：跟着主题蓝走，只做「亮起」的暗示 */
+  --sp-active-glow: 0 0 6px color-mix(in srgb, var(--splitter-line) 38%, transparent);
 
   /* 文件树的目录范围线：刻意比 --border-soft 更淡，常显也不扎眼 */
   --tree-guide: rgba(255, 255, 255, 0.1);
@@ -602,7 +604,7 @@
      浅色主题仍保留原来的毛玻璃（见浅色块里的 --menu-backdrop 覆写）。 */
   --menu-backdrop: none;
 
-  --menu-bg: #151518;
+  --menu-bg: var(--bg-raised);
   /* ⚠️ 这**不是**菜单容器的边框（容器早已 `border: none`，边缘由 --menu-shadow 收）。
      它只画菜单内部两个控件：设置菜单的主题芯片与复制按钮。**别把它设成 transparent**。 */
   --menu-border: rgba(255, 255, 255, 0.13);
@@ -648,6 +650,7 @@
      它同时负责「二级菜单叠在一级菜单上」那处边界 —— 两级面同色同透明度，
      不靠这圈影就完全分不开（见 HANDOFF / 子菜单实测）。 */
   --menu-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
     0 0 1px rgba(0, 0, 0, 0.8),
     0 0 2px rgba(0, 0, 0, 0.4),
     0 8px 16px rgba(0, 0, 0, 0.3),
@@ -871,8 +874,8 @@
   /* 见深色那支的说明：白底上不「提亮」而是压深一点，方向与深色相反 */
   --icon-hover-bg: rgba(0, 0, 0, 0.055);
 
-  --border: #cecece;
-  --border-soft: #e4e4e4;
+  --border: rgba(0, 0, 0, 0.15);
+  --border-soft: rgba(0, 0, 0, 0.085);
   /* 评测栏迷你编辑器（同深色那支）：白底上「提亮」不存在，顶条与微缝用掺黑 */
   --io-head-bg: color-mix(in srgb, #000 2.5%, var(--bg-editor-pane));
   --io-card-line: rgba(0, 0, 0, 0.07);
@@ -884,11 +887,11 @@
   --diff-line-bg: rgba(239, 68, 68, 0.1);
   --diff-line-bar: rgba(220, 38, 38, 0.7);
   /* 与深色主题同义（见上）：折叠态图标栏的卡片描边，比 --border-soft 淡一档 */
-  --border-faint: #eeeeee;
+  --border-faint: rgba(0, 0, 0, 0.045);
   /* 见深色那支的说明：白底上 5% 的黑几乎看不见，取 6% 保住「能看见但不抢戏」 */
   --border-divider: rgba(0, 0, 0, 0.06);
-  /* 见深色那支的说明：白底上用同一档对比（0.10 的黑），压在 #fbfbfb 上约 #e2e2e2 */
-  --border-hairline: rgba(0, 0, 0, 0.1);
+  /* 见深色那支的说明：白底上用同一档对比（0.07 的黑），压在 #fbfbfb 上约 #e9e9e9 */
+  --border-hairline: rgba(0, 0, 0, 0.07);
 
   /* 岛沿 --island-rim（2026-11-18 深夜「去线框化」方案二）：**彻底归零 none**。
      浅色直接去线容易「顶边发软」—— 地面最深、顶条是压深的灰槽，两者阶差小；
@@ -909,6 +912,8 @@
      把柄 28% 是能一眼认出的短杠，但远不到 #616161 那种「分割线」强度。 */
   --sp-track-hover: rgba(20, 28, 40, 0.075);
   --sp-neutral: rgba(20, 28, 40, 0.28);
+  /* 浅色白底下微光会糊成灰圈，直接关掉（见深色那支） */
+  --sp-active-glow: none;
 
   /* 文件树的目录范围线：浅色下同等的「看得见但不抢戏」 */
   --tree-guide: rgba(0, 0, 0, 0.12);
@@ -1066,6 +1071,7 @@
      ⚠️ 再压就要退了：.16 / .08 实测跳变 30，比改之前的单圈 .15 只高 3 个色阶，等于白改。
      ⚠️ 也别往上加：浅色没有「面比底亮」可用（面已 254），全靠这圈影。 */
   --menu-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
     0 0 1px rgba(0, 0, 0, 0.22),
     0 0 2px rgba(0, 0, 0, 0.11),
     0 8px 16px rgba(0, 0, 0, 0.06),
@@ -1515,8 +1521,8 @@
   /* Z=1 停靠平面：与编辑器岛 #212026 对齐。 */
   --bg-panel: #212026;
   --bg-panel-head: #2f2d35;
-  --bg-card: #454a63;
-  --bg-card-head: #40445a;
+  --bg-card: #272732;
+  --bg-card-head: #24242e;
   --bg-chrome: var(--canvas-bg);
   --bg-tab-active: #212026;
   --bg-tab-hover: #393740;
@@ -1747,6 +1753,7 @@
   --border: #8a8a8a;
   --border-soft: #5a5a5a;
   --border-faint: #3a3a3a;
+  --border-hairline: #4a4a4a;
   /* 评测栏迷你编辑器：纯黑底上给实色顶条 / 微缝 / 行号 */
   --io-head-bg: #171717;
   --io-card-line: #3a3a3a;
@@ -2286,7 +2293,7 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
   border-radius: 7px;
   background: var(--bg-field);
   color: var(--text);
-  font: 500 12.5px/1 var(--font-sans, system-ui);
+  font: 500 12.5px/1 var(--ui-font);
   cursor: pointer;
   transition:
     background-color 0.15s var(--ease-fade),
@@ -2416,7 +2423,8 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
     opacity 0.14s var(--ease-fade) 0ms,
     width 0.18s var(--ease-motion) 0ms,
     height 0.18s var(--ease-motion) 0ms,
-    background-color 0.14s var(--ease-fade) 0ms;
+    background-color 0.14s var(--ease-fade) 0ms,
+    box-shadow 140ms var(--ease-fade) 0ms;
 }
 
 .ide-splitter--x .ide-splitter__grip {
@@ -2460,6 +2468,7 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
 .ide-splitter.is-active .ide-splitter__grip {
   opacity: 1;
   background: var(--splitter-line);
+  box-shadow: var(--sp-active-glow);
   transition-delay: 0ms;
 }
 

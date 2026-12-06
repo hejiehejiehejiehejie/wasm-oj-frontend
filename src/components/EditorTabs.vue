@@ -2478,6 +2478,10 @@ function onTabEnter(el, done) {
   color: var(--tab-text-hover);
 }
 
+.editor-tabs__item:not(.editor-tabs__item--active):not(.editor-tabs__item--dragging):active {
+  color: var(--text);
+}
+
 /* 悬停天幕（2026-10-20 加；2026-11-12 改成「上实下隐」；2026-12-01 去平台期重做）：
    顶边追平选中签上檐（整数 -2px，避免 1x 屏上半像素取整抖动），左右各内缩 2px、
    圆角同步收到 7px —— 与激活签的反圆角、相邻页签之间都留出呼吸缝，不互相刮擦。
@@ -3007,9 +3011,11 @@ function onTabEnter(el, done) {
   border-radius: 6px;
   /* 九改（2026-10-20 用户口径「线和胶囊的颜色没有遵循选中的颜色」）：底色改回组色
      --group-c —— 五改时按参考图给命名胶囊配的中性浅底 --group-chip-bg 作废。 */
-  background: var(--group-c);
-  color: var(--tab-group-text);
-  font-family: var(--font-sans, system-ui);
+  background: color-mix(in oklab, var(--group-c) 22%, var(--bg-editor-pane));
+  color: color-mix(in oklab, var(--group-c) 76%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group-c) 34%, transparent);
+  font-family: var(--ui-font);
+  font-weight: 500;
   font-size: 12px;
   line-height: 1;
   display: inline-flex;
@@ -3030,6 +3036,12 @@ function onTabEnter(el, done) {
   -webkit-touch-callout: none;
 }
 
+:root[data-scheme='light'] .editor-tabs__chip {
+  background: color-mix(in oklab, var(--group-c) 24%, var(--bg-panel-head));
+  color: color-mix(in oklab, var(--group-c) 52%, var(--text));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group-c) 42%, transparent);
+}
+
 /* 线不再由胶囊补（2026-10-20 十改）：五改时那道「跨过 6px 缝、把下划线接到胶囊左缘」
    的 ::before 已删 —— 包络线改由条带上的 SVG 图层统一画（x0 就取胶囊左缘），
    胶囊左缘到组尾右缘整条线一次画完，不再有成员 / 胶囊各画一段的接缝。
@@ -3044,7 +3056,20 @@ function onTabEnter(el, done) {
    有名字的胶囊九改起同样吃组色底（基础规则已改 --group-c，这里的覆盖只剩深字，
    过渡期中性底的说明已删）。 */
 .editor-tabs__chip:not(.editor-tabs__chip--named) {
+  background: color-mix(in oklab, var(--group-c) 44%, var(--bg-editor-pane));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group-c) 55%, transparent);
+}
+
+:root[data-scheme='light'] .editor-tabs__chip:not(.editor-tabs__chip--named) {
+  background: color-mix(in oklab, var(--group-c) 46%, var(--bg-panel-head));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group-c) 58%, transparent);
+}
+
+:root[data-theme='contrast'] .editor-tabs__chip,
+:root[data-theme='contrast'] .editor-tabs__chip:not(.editor-tabs__chip--named) {
+  background: var(--group-c);
   color: var(--tab-group-text);
+  box-shadow: none;
 }
 
 .editor-tabs__chip--named {
@@ -3085,10 +3110,11 @@ function onTabEnter(el, done) {
   height: 11px;
   background: var(--tab-divider);
   pointer-events: none;
+  transition: opacity 120ms var(--ease-fade);
 }
 
 .editor-tabs__chip--collapsed.editor-tabs__chip--before-active::after {
-  display: none;
+  opacity: 0;
 }
 
 .editor-tabs__chip-name {
@@ -3301,7 +3327,7 @@ function onTabEnter(el, done) {
 /* 内容在前 75ms 快速淡出：宽度坍缩到 0 之前文字已经退场，不会重排抖动或与邻签穿模 */
 .editor-tabs__item.is-leaving .editor-tabs__content {
   opacity: 0;
-  transition: opacity 75ms ease-out;
+  transition: opacity 75ms var(--ease-fade);
 }
 
 /* 8px 反圆角脚提前 60ms 淡出：宽度 < 16px 时左右两只脚会互相顶穿。
@@ -3311,7 +3337,7 @@ function onTabEnter(el, done) {
 .editor-tabs__item.is-collapsing::before,
 .editor-tabs__item.is-collapsing::after {
   opacity: 0;
-  transition: opacity 60ms ease-out;
+  transition: opacity 60ms var(--ease-fade);
 }
 
 /* 关闭中的非激活页签的右缘分隔竖线不再单独 display:none（2026-12-01）：并入上面

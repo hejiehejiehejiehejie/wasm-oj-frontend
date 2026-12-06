@@ -97,8 +97,9 @@ const hasRatio = computed(() => props.passed !== null && props.passed !== undefi
 
 /* 语义色只轻染分子（混入 22% --text 降饱和），其余字符全中性 */
 .verdict__num {
-  font-weight: 500;
+  font-weight: 600;
   color: color-mix(in srgb, var(--v-tone) 78%, var(--text));
+  transition: color 180ms var(--ease-fade);
 }
 
 .verdict[data-tone='muted'] .verdict__num,
@@ -127,6 +128,7 @@ const hasRatio = computed(() => props.passed !== null && props.passed !== undefi
   font-size: 12px;
   font-weight: 500;
   color: var(--text-dim);
+  transition: color 180ms var(--ease-fade);
 }
 </style>
 

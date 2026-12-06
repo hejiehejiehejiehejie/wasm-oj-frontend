@@ -16,26 +16,50 @@ defineProps({
     class="loading-spinner"
     :style="{ '--spinner-size': `${size}px` }"
     aria-hidden="true"
-  ></span>
+  >
+    <svg class="loading-spinner__svg" viewBox="0 0 16 16" fill="none">
+      <circle class="loading-spinner__track" cx="8" cy="8" r="6" />
+      <circle class="loading-spinner__arc" cx="8" cy="8" r="6" />
+    </svg>
+  </span>
 </template>
 
 <style scoped>
 .loading-spinner {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   width: var(--spinner-size);
   height: var(--spinner-size);
-  border: calc(var(--spinner-size) / 8) solid currentColor;
-  border-right-color: transparent;
-  border-radius: 50%;
-  opacity: 0.8;
   vertical-align: -0.1em;
 }
 
-/* base.css 在 reduce 下把所有动画压成 0.01ms（一次性），无限转圈会变成静止的环。
-   静止的环本身仍然是一个「正在进行」的记号，所以这里不另做降级，只是不转。 */
+.loading-spinner__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.loading-spinner__track,
+.loading-spinner__arc {
+  stroke: currentColor;
+  stroke-width: 1.85;
+}
+
+.loading-spinner__track {
+  opacity: 0.2;
+}
+
+.loading-spinner__arc {
+  opacity: 0.88;
+  stroke-linecap: round;
+  stroke-dasharray: 24 14;
+  transform-origin: 8px 8px;
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  .loading-spinner {
+  .loading-spinner__arc {
     animation: loading-spinner-spin 0.75s linear infinite;
   }
 }

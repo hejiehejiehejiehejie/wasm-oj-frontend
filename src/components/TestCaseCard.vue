@@ -153,7 +153,7 @@ const timing = computed(() => caseTimingText(props.testCase))
      下内边距 10px 与 .card__body 的 10px 合成 20px 的下半段留白。 */
   padding-bottom: 10px;
   /* 只剩透明度还在过渡（.is-stale 的降透明度） */
-  transition: opacity 0.18s ease;
+  transition: opacity 180ms var(--ease-fade);
 }
 
 /* 样例悬停不加整块底色：这一行本身不可点，可点的是头栏按钮，
@@ -173,9 +173,34 @@ const timing = computed(() => caseTimingText(props.testCase))
      纵向 2px（原 7px）：运行 / 删除两颗图标按钮都高 32px，整个头栏因此高 32 + 4 = 36px，
      与它之前「22px 按钮 + 7px 上下内边距」的 36px 完全一致 —— 标题的垂直位置、
      卡片底到下一张标题的距离都不动，只把多出来的 10px 让给了那颗按钮。 */
+  position: relative;
   padding: 2px 8px 2px 0;
   /* 头栏与正文之间不再画线（2026-10-24 晚）：卡片已经拆掉，一条线会在无框的面上
      凭空划出一道横纹；分隔改由「头栏下内边距 + 正文上内边距」的留白承担。 */
+}
+
+/* 错例的极细左侧定位标：WA / RE 时在头栏最左端压一道 2px 竖条，
+   与判定色同源；AC 与运行中不出现。pointer-events: none 保证不挡折叠箭头。 */
+.card[data-status='failed'] .card__head::before,
+.card[data-status='error'] .card__head::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 2px;
+  height: 14px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+.card[data-status='failed'] .card__head::before {
+  background: var(--fail);
+}
+
+.card[data-status='error'] .card__head::before {
+  background: var(--err);
 }
 
 .card__title {
@@ -203,9 +228,9 @@ const timing = computed(() => caseTimingText(props.testCase))
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 700;
-  letter-spacing: 0.1px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   /* 数字必须等宽（2026-10-24）：状态徽标紧跟在标题后面，默认比例数字下「1」比「2 / 3」
      窄 1.8–2.1px，几张卡的徽标列就会逐张右移（实测 81.58 / 83.34 / 83.69）。
      tabular-nums 让 1..9 同宽，徽标落在同一条竖线上。 */
@@ -234,11 +259,11 @@ const timing = computed(() => caseTimingText(props.testCase))
      而 --err 压根没有对应的 --err-face。颜色只有一处来源：--ok / --fail / --err / --info。
      ⚠️ TestCaseTabs 里有一份逐字副本（scoped 样式不跨组件），改这里必须同步那边。 */
   padding: 0;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--text-dim);
-  transition: color 0.18s ease;
+  transition: color 180ms var(--ease-fade);
 }
 
 .badge[data-status='passed'] {
@@ -309,7 +334,7 @@ const timing = computed(() => caseTimingText(props.testCase))
   padding: 0;
   border-radius: 4px;
   color: var(--text-dim);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 150ms var(--ease-fade), color 150ms var(--ease-fade), transform 100ms var(--ease-motion);
 }
 
 :where(html.is-hoverable) .icon-btn:hover:not(:disabled) {
@@ -340,7 +365,7 @@ const timing = computed(() => caseTimingText(props.testCase))
   padding: 0;
   color: var(--text-dim);
   opacity: 0.18;
-  transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 150ms var(--ease-fade), color 150ms var(--ease-fade), opacity 150ms var(--ease-fade), transform 100ms var(--ease-motion);
 }
 
 /* 提示框的触发器就是图标自己那一格：宽度不参与挤压，头栏留白不会因为多包一层而变 */
@@ -409,6 +434,12 @@ const timing = computed(() => caseTimingText(props.testCase))
   color: var(--text);
 }
 
+/* 按下的触觉反馈：两颗粒径相同的图标按钮同速轻缩，禁用态不参与。 */
+.icon-btn--run:not([aria-disabled='true']):active,
+.icon-btn--danger:not(:disabled):active {
+  transform: scale(0.94);
+}
+
 .icon-btn--toggle {
   /* 箭头自己占住左侧 0..22px 那一格，标题、标签、代码文字统一从 22px 起
      （见 .card__head / TestCaseBody 的 .card__body）。-8px 的右外边距把「按钮宽度 + 头栏 gap」
@@ -419,7 +450,7 @@ const timing = computed(() => caseTimingText(props.testCase))
      占住左侧 0..22px 那一格」的完整定位，别因为底座已经有了就删掉。 */
   margin: 0 -8px 0 0;
   padding: 0;
-  transition: color 0.15s ease;
+  transition: color 150ms var(--ease-fade);
 }
 
 /* 折叠箭头不要悬停底色（2026-10-06）：它只有 8.5px 宽的一点墨迹，鼠标停上去时
@@ -452,7 +483,7 @@ const timing = computed(() => caseTimingText(props.testCase))
    也不会再把旋转轴带偏。实测展开态、动画半程、折叠态三处墨迹中心完全重合。
    transition 也随之挂在 svg 上，否则这里会变成瞬变、动画消失。 */
 .icon-btn--toggle svg {
-  transition: transform 0.18s ease;
+  transition: transform 180ms var(--ease-motion);
 }
 
 .icon-btn--toggle.is-collapsed svg {
@@ -468,7 +499,7 @@ const timing = computed(() => caseTimingText(props.testCase))
 .card__fold {
   display: grid;
   grid-template-rows: 1fr;
-  transition: grid-template-rows 0.2s ease;
+  transition: grid-template-rows 200ms var(--ease-motion);
 }
 
 .card__fold.is-collapsed {
@@ -493,14 +524,14 @@ const timing = computed(() => caseTimingText(props.testCase))
   min-height: 0;
   overflow: hidden;
   visibility: visible;
-  transition: visibility 0s linear, padding 0.2s ease;
+  transition: visibility 0s linear, padding 200ms var(--ease-motion);
 }
 
 .card__fold.is-collapsed > .card__body {
   padding-top: 0;
   padding-bottom: 0;
   visibility: hidden;
-  transition: visibility 0s linear 0.2s, padding 0.2s ease;
+  transition: visibility 0s linear 200ms, padding 200ms var(--ease-motion);
 }
 
 /* ---------- 窄容器下的降级（头栏这一半）----------
