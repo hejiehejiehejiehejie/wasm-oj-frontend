@@ -73,6 +73,13 @@ const props = defineProps({
 
 const emit = defineEmits(['add', 'remove', 'run-one', 'more-below', 'drag-start', 'run-all', 'submit', 'head-context-menu'])
 
+/** 将耗时拆成数字 + 单位两段，与 TestPanel 的方案一双阶排版完全同源 */
+const elapsedParts = computed(() => {
+  if (!props.elapsedText) return null
+  const m = props.elapsedText.match(/^([\d.]+)\s*([a-zA-Z]+)$/)
+  return m ? { value: m[1], unit: m[2] } : { value: props.elapsedText, unit: '' }
+})
+
 /** 工作台轨底那颗「运行全部」的置灰判据 —— 与 TestPanel 页脚同一条算式 */
 const runAllDisabled = computed(
   () => props.running || !props.cases.length || Boolean(props.runBlocked),
@@ -960,14 +967,18 @@ onBeforeUnmount(() => {
               :passed="verdict.passed"
               :total="verdict.total"
               :label="verdict.label"
+              :segments="verdict.segments"
               :spinner-size="9"
             />
             <span
-              v-if="elapsedText"
+              v-if="elapsedParts"
               class="workbench__elapsed"
               :title="t('tests.elapsedTitle', { time: elapsedText })"
             >
-              <AppIcon class="workbench__clock" name="clock" :size="11" />{{ elapsedText }}
+              <span class="workbench__elapsed-val">{{ elapsedParts.value }}</span
+              ><span v-if="elapsedParts.unit" class="workbench__elapsed-unit">{{
+                elapsedParts.unit
+              }}</span>
             </span>
           </template>
         </div>
@@ -1854,8 +1865,8 @@ onBeforeUnmount(() => {
   /* 4px 只防「耗时贴死 +」；耗时仍由 margin-left: auto 推到右端 */
   gap: 4px;
   min-width: 0;
-  /* 左 16 对齐行内容左缘；右 10 让「+」的 14px 图标墨迹落在行内容右缘附近 */
-  padding: 0 10px 0 16px;
+  /* 左 12 让微环左缘与下方样例行图标列对齐，同时给「微环 + 分数 + 耗时 + +」留足横向呼吸 */
+  padding: 0 10px 0 12px;
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -1878,34 +1889,37 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-/* 窄轨判定语只留计数（x / n），去掉「 AC」后缀；耗时也去掉钟表图标只留数字
-   （2026-11-21 用户要求）。页签轨随岛宽在 112–188px 间伸缩，最窄时
-   「0/10 AC」+ 钟表 + 耗时会被 ellipsis 吃掉；152px 与轨道自己的窄态断点一致
-   （见文件末尾的「样例 N」→ 序号切换）。 */
+/* 窄轨收紧轨头内边距；VerdictBadge 仅剩圆环、耗时已去钟表，在 112px 极窄轨里完整显示。 */
 @container (max-width: 152px) {
   .workbench__rail-head {
-    padding: 0 8px 0 14px;
-  }
-
-  .workbench__context :deep(.verdict__label) {
-    display: none;
-  }
-
-  .workbench__clock {
-    display: none;
+    padding: 0 8px 0 12px;
   }
 }
 
 .workbench__elapsed {
   display: inline-flex;
-  align-items: center;
-  gap: 3px;
+  align-items: baseline;
+  gap: 2px;
   flex: 0 0 auto;
   /* 左结论 / 右耗时：耗时贴住「+」，空出来的位置落在判定与耗时之间 */
   margin-left: auto;
-  font-family: var(--mono-font);
-  font-size: 11px;
+  font-family: var(--ui-font);
   font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.workbench__elapsed-val {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--text-dim);
+}
+
+.workbench__elapsed-unit {
+  font-size: 10px;
+  font-weight: 400;
   color: var(--text-faint);
 }
 

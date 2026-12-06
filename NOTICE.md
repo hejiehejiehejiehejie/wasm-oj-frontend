@@ -110,9 +110,10 @@
 | --- | --- | --- |
 | seti-ui 的 `icons/cpp.svg` | MIT | [jesseweed/seti-ui](https://github.com/jesseweed/seti-ui)（VS Code 默认文件图标主题，字形 `\E01A`）。用在 `src/components/AppIcon.vue` 的 `SOLID_PATHS.cpp`，文件内注释已记出处 |
 | 内置代码字体 [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) 2.211 / [Fira Code](https://github.com/tonsky/FiraCode) 5.002 / [Cascadia Code](https://github.com/microsoft/cascadia-code) 2407.024 | **OFL-1.1**（三款各自随附 SIL OFL，再分发允许） | `public/fonts/*.woff2`，**latin 子集 + Regular/Bold 各一份**（6 个文件 149KB），取自 [@fontsource](https://github.com/fontsource/fontsource) 5.3.0 的构建产物；`src/styles/fonts.css` 里的 `@font-face` 是唯一声明处。文件名带的是字体**内部**的真实版本号，不是上游 release 号 |
+| 内置界面字体 [Inter](https://github.com/rsms/inter) 4.001（Variable） | **OFL-1.1**（SIL OFL，再分发允许） | `public/fonts/inter-latin-opsz-4.001.woff2`，**latin 子集可变字体（wght 100–900 + opsz 光学尺寸双轴，71KB）**，取自 [@fontsource-variable/inter](https://github.com/fontsource/fontsource) 5.3.0 的构建产物；在 `src/styles/fonts.css` 声明为 `'Inter Web'` 并挂到 `--ui-font` 首位，中文仍由系统原生字体兜底 |
 
 - 其余图标（`play` / `gear` / `files` / `cases` / `file-plus` / `folder-plus` / `python` 等）都是本站自绘的内联 SVG，形状参考 lucide 的 24×24 描边风格，**没有引入图标依赖**。
-- 界面（代码区以外）仍全部走系统字体栈（`-apple-system` / PingFang SC / …），**没有**自托管或 CDN webfont。
+- 界面西文与数字由自托管的 `Inter Web` 统一跨端渲染，中文仍全部走系统原生字体栈（`-apple-system` / PingFang SC / Microsoft YaHei / …），**没有**引入中文字体包或外部 CDN webfont。
 - **代码区是例外**：上表那三款等宽字体是自托管的，但**只在用户于「设置 › 编辑器 › 字体」里选中时才下载**（不选的人一个字节都不下）；也不进 Service Worker 的预缓存清单，靠首次使用的缓存策略落进外壳桶 —— 所以文件名必须带版本号，同名覆盖会让老用户永远吃旧文件。
 - PWA 图标（`public/icons/*.png`）、`favicon.svg`、`og-cover.png` 均为本站自制。
 - ⚠️ **待确认**：`SOLID_PATHS.python` 那枚 Python 双蛇标志在代码里**没有写出处**（形状与 simple-icons 的 Python 标志一致）。谁加的、从哪儿取的，确认后再往本表补一行。

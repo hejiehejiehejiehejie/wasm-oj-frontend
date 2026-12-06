@@ -466,18 +466,20 @@ defineExpose({
    不铺底纹（2026-10-04 定稿不变）：侧栏展开后它是整栏最上一条，整块侧栏从头到尾
    一个色，胶囊自己浮在上面。底边那 1px 留给滚动显影 —— 常时透明、不占视觉，
    列表一滚动才描成发丝线（.is-scrolled），所以常态高度仍是 35px 不抖动。
-   折行本不该发生：computed 那边的 compact 会在「带标签放不下」时先收标签（见 headFitWithLabels）。
-   留 flex-wrap 是给极窄档兜底（侧栏压到 ~230 以下，连纯图标 + 判定簇都摆不开）。 */
+   2026-12-06（方案一）：宽屏页头锁死单行 35px（flex-wrap: nowrap + overflow: hidden）。
+   胶囊从带标签收成纯图标有 200ms 宽度过渡，原先留 flex-wrap: wrap 会在这 200ms 中间态里
+   把右侧 verdict 挤到第二行（35 → 52 → 35 闪一下）；现在 verdict 已收成纯圆环，收完标签后
+   宽屏侧栏稳态下永不超行，锁死单行彻底消除高度抖动并完整保留 200ms 收展动画。 */
 .sidebar__head {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
-  row-gap: 4px;
   box-sizing: border-box;
-  min-height: 35px;
+  height: 35px;
   padding: 4px 8px 4px 4px;
+  overflow: hidden;
   background: transparent;
   border-bottom: 1px solid transparent;
   transition: border-color 0.15s ease;
@@ -487,21 +489,21 @@ defineExpose({
   border-bottom-color: var(--border-soft);
 }
 
-/* 页头左侧那一块（面板胶囊 + 抽题 + 齿轮）的壳。宽屏下它只是页头里一个普通 flex 项；
-   窄屏下这一整块要沉到侧栏底部（见下面的窄屏段），所以单独包一层 —— 直接把规则盖在
-   SidebarSwitcher 的根上会和它自己的 scoped 规则撞特异性（两边都是 (0,2,0)，
-   谁在样式表里靠后谁赢，跨组件不可控），包一层就没有这个不确定性。 */
+/* 页头左侧那一块（面板胶囊 + 抽题 + 齿轮）的壳。宽屏下允许在胶囊 200ms 收缩过渡期里
+   由胶囊段位吸收多余挤压（下限仍是纯图标宽），避免左侧把右侧 verdict 顶偏或顶出边界；
+   窄屏下这一整块要沉到侧栏底部（见下面的窄屏段），所以单独包一层。 */
 .sidebar__switcher {
   display: flex;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   min-width: 0;
 }
 
 /* 页头右侧的上下文动作位：当前面板经 Teleport 把动作投进来。
-   折到第二行时仍然贴右（margin-left: auto） */
+   锁死 flex: 0 0 auto 钉在右沿，彻底杜绝左侧过渡期间把它往右挤。 */
 .sidebar__context {
   display: flex;
   align-items: center;
+  flex: 0 0 auto;
   min-width: 0;
   margin-left: auto;
 }

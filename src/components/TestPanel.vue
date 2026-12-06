@@ -7,6 +7,7 @@ import LoadingSpinner from './LoadingSpinner.vue'
 import TestCaseCard from './TestCaseCard.vue'
 import TestCaseTabs from './TestCaseTabs.vue'
 import VerdictBadge from './VerdictBadge.vue'
+import { caseVerdictSegments } from '../services/caseSummary.js'
 import { useOverlayScrollbar } from '../composables/useOverlayScrollbar.js'
 import { useScrollEdge } from '../composables/useScrollEdge.js'
 import { isTouchPointer } from '../composables/useMobileKeyboard.js'
@@ -356,7 +357,7 @@ const verdict = computed(() => {
   // AC 是「通过」的通用说法，两套语言都不译（见 i18n 的 tests.verdict 注释）
   const suffix = verdictCompact.value ? '' : 'AC'
   if (!total) {
-    return { tone: 'muted', passed: null, total: 0, label: t('tests.verdict.noCases') }
+    return { tone: 'muted', passed: null, total: 0, label: t('tests.verdict.noCases'), segments: [] }
   }
   if (counts.value.running) {
     // 首次运行 / 缓存被清后的运行会先下工具链：这段时间 verdict 报下载百分比，
@@ -365,26 +366,40 @@ const verdict = computed(() => {
     const progress = liveStatus.value?.stage === 'download' ? downloadProgress.value : null
     if (progress) {
       const percent = Math.min(99, Math.round((progress.loaded / progress.total) * 100))
-      return { tone: 'info', passed: null, total: 0, label: t('tests.verdict.downloading', { percent }) }
+      return {
+        tone: 'info',
+        passed: null,
+        total: 0,
+        label: t('tests.verdict.downloading', { percent }),
+        segments: [],
+      }
     }
-    return { tone: 'info', passed: null, total: 0, label: t('tests.verdict.running') }
+    return { tone: 'info', passed: null, total: 0, label: t('tests.verdict.running'), segments: [] }
   }
   // 有结论过期就报不出确切的通过数，用 ? 代替（卡片各自标明哪些待重测）
   if (counts.value.stale) {
-    return { tone: 'warn', passed: '?', total, label: suffix }
+    return { tone: 'warn', passed: '?', total, label: suffix, segments: [] }
   }
+  const segments = caseVerdictSegments(props.cases)
   if (counts.value.passed === total) {
-    return { tone: 'passed', passed: total, total, label: suffix }
+    return { tone: 'passed', passed: total, total, label: suffix, segments }
   }
   const tone = counts.value.error ? 'error' : counts.value.failed ? 'failed' : 'muted'
-  return { tone, passed: counts.value.passed, total, label: suffix }
+  return { tone, passed: counts.value.passed, total, label: suffix, segments }
 })
 
-// 有过期结论时，页头耗时同样来自上一轮，跟着藏掉，免得和「结果待重测」自相矛盾
-const elapsedText = computed(() => {
-  if (!props.elapsed || counts.value.stale) return ''
-  return props.elapsed >= 1000 ? `${(props.elapsed / 1000).toFixed(2)}s` : `${props.elapsed}ms`
+// 有过期结论时，页头耗时同样来自上一轮，跟着藏掉，免得和「结果待重测」自相矛盾。
+// 拆成数字 + 单位两段，模板侧按双阶字号与微间距渲染（去钟表图标消除双圆冲突）。
+const elapsedParts = computed(() => {
+  if (!props.elapsed || counts.value.stale) return null
+  return props.elapsed >= 1000
+    ? { value: (props.elapsed / 1000).toFixed(2), unit: 's' }
+    : { value: String(props.elapsed), unit: 'ms' }
 })
+
+const elapsedText = computed(() =>
+  elapsedParts.value ? `${elapsedParts.value.value}${elapsedParts.value.unit}` : '',
+)
 </script>
 
 <template>
@@ -412,17 +427,19 @@ const elapsedText = computed(() => {
              的判定，它是这一簇里唯一的重音；耗时是 11px 的淡色附注，放在左边当引子。
              两段都是 `flex: 0 0 auto`，交换只动 DOM 顺序，宽度与折行判据一点没变。 -->
         <span
-          v-if="elapsedText"
+          v-if="elapsedParts"
           class="elapsed"
           :title="t('tests.elapsedTitle', { time: elapsedText })"
         >
-          <AppIcon name="clock" :size="11" />{{ elapsedText }}
+          <span class="elapsed__value">{{ elapsedParts.value }}</span
+          ><span class="elapsed__unit">{{ elapsedParts.unit }}</span>
         </span>
         <VerdictBadge
           :tone="verdict.tone"
           :passed="verdict.passed"
           :total="verdict.total"
           :label="verdict.label"
+          :segments="verdict.segments"
           :spinner-size="9"
         />
       </div>
@@ -559,14 +576,16 @@ const elapsedText = computed(() => {
             :passed="verdict.passed"
             :total="verdict.total"
             :label="verdict.label"
+            :segments="verdict.segments"
             :spinner-size="10"
           />
           <span
-            v-if="elapsedText"
+            v-if="elapsedParts"
             class="elapsed"
             :title="t('tests.elapsedTitle', { time: elapsedText })"
           >
-            <AppIcon class="elapsed-clock" name="clock" :size="11" />{{ elapsedText }}
+            <span class="elapsed__value">{{ elapsedParts.value }}</span
+            ><span class="elapsed__unit">{{ elapsedParts.unit }}</span>
           </span>
         </template>
       </div>
@@ -763,12 +782,29 @@ const elapsedText = computed(() => {
 /* 判定徽标（信号点 + 比例 + 文案）已抽到 VerdictBadge.vue：
    同一套 tone 词表与排版由页头、工作台轨头、折叠评测条共享。 */
 
+/* 耗时读数（方案一）：去钟表图标消除与圆环的双圆冲突，Inter 等宽数字提亮 + 单位缩阶微距。 */
 .elapsed {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-family: var(--mono-font);
-  font-size: 11px;
+  align-items: baseline;
+  gap: 2px;
+  flex: 0 0 auto;
+  font-family: var(--ui-font);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.elapsed__value {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--text-dim);
+}
+
+.elapsed__unit {
+  font-size: 10px;
+  font-weight: 400;
   color: var(--text-faint);
 }
 
@@ -1061,13 +1097,13 @@ button.empty__link {
   height: 36px;
 }
 
-/* 左侧状态：统一 inline-flex 中轴、锁死 22px 行盒，图标与文字不再各自漂移。 */
+/* 左侧状态：无外框 Linear / Geist 读数，留 4px 引距与上方 Bento 正文槽内文字基线呼应。 */
 .panel__foot-status {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-left: 6px;
+  padding-left: 4px;
   overflow: hidden;
   font-size: 12px;
   line-height: 1;
@@ -1082,26 +1118,10 @@ button.empty__link {
   text-overflow: ellipsis;
 }
 
-.panel__foot-status .verdict,
-.panel__foot-status .elapsed {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
 .panel__foot-status .verdict {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.panel__foot-status .elapsed {
-  flex: 0 0 auto;
-  font-size: 11px;
-  color: var(--text-faint);
 }
 
 .panel__foot-actions {
@@ -1310,21 +1330,6 @@ button.empty__link {
     min-width: 28px;
     padding: 0;
     column-gap: 0;
-  }
-}
-
-/* 纵向岛再窄一档：底栏左侧的判定与耗时开始被裁（实测最坏组合 ——
-   「提交 + 单测 + 运行全部」全带文案时，约 19.1rem 以下「0/100 AC + 钟表 + 12.34s」
-   就放不下了）。这里向上取整到 20rem，把判定换成 x/x（与横跨岛同一套 short 文案）、
-   同时收掉钟表图标；只作用于评测岛，侧栏那套宽度收束由 verdictCompact 负责。 */
-@container (max-width: 20rem) {
-  /* 判定只留 x/x：VerdictBadge 的 AC 后缀让位（与横跨岛同一口径） */
-  .panel.is-pane .panel__foot-status :deep(.verdict__label) {
-    display: none;
-  }
-
-  .panel.is-pane .panel__foot-status .elapsed-clock {
-    display: none;
   }
 }
 

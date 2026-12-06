@@ -166,3 +166,38 @@ export function caseStampTone(record) {
   if (code === 'CE' || code === 'RE' || code === 'ERR') return 're'
   return ''
 }
+
+/**
+ * 将一组用例按细粒度判定码归类为圆环分段计数（与 caseStampTone 色表逐条对齐）：
+ *   · ok   → AC（绿 --ok）
+ *   · fail → WA（红 --fail）
+ *   · warn → TLE / MLE（琥珀 --warn）
+ *   · err  → RE / CE / ERR（橙 --err）
+ * 未运行（idle）、运行中（running）与已过期（stale）不计入已着色段，由底轨或虚线环表达。
+ * 固定顺序 ok → fail → warn → err，保证绿弧永远从 12 点顺时针起画。
+ */
+export function caseVerdictSegments(cases) {
+  const tally = { ok: 0, fail: 0, warn: 0, err: 0 }
+  for (const item of cases ?? []) {
+    if (!item || item.stale || item.status === 'idle' || item.status === 'running') continue
+    const code = item.verdict
+    if (code === 'AC' || (!code && item.status === 'passed')) tally.ok += 1
+    else if (code === 'TLE' || code === 'MLE') tally.warn += 1
+    else if (
+      code === 'RE' ||
+      code === 'CE' ||
+      code === 'ERR' ||
+      (!code && item.status === 'error')
+    ) {
+      tally.err += 1
+    } else if (code === 'WA' || item.status === 'failed') {
+      tally.fail += 1
+    }
+  }
+  return [
+    { tone: 'ok', count: tally.ok },
+    { tone: 'fail', count: tally.fail },
+    { tone: 'warn', count: tally.warn },
+    { tone: 'err', count: tally.err },
+  ].filter((seg) => seg.count > 0)
+}

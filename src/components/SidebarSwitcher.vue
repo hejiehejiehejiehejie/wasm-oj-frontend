@@ -431,7 +431,9 @@ const HEAD_ICON_SIZE = 19
   /* 26px 高 + 页头上下各 4px 内边距 + 1px 下边框 = 35px，与面板头同高。
      高度不能再长：面板头就是 35px，长一寸「与面板头同高」这条就破了 */
   height: 26px;
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
   /* 一段的尺寸：展开态与紧凑态宽在此统一声明（labeledRowWidth 直接读 --seg-w-full）。
      带标签 72px 的来历：图标 16 + 间距 5 + 文字（英文 Files/Tests 约 32px）+
      左右各 8px 内边距，中文（2 字）更宽松。紧凑模式回到重构前的 30px 纯图标格 */
@@ -456,6 +458,8 @@ const HEAD_ICON_SIZE = 19
   position: relative;
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
   /* 两段紧挨（间隔 0），胶囊内部不留缝：段之间那道缝即便为零也不构成分隔，
      指示块滑过去就是「同一枚高亮换了位置」 */
   gap: 0;
@@ -532,7 +536,9 @@ const HEAD_ICON_SIZE = 19
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: 0 1 auto;
   column-gap: 5px;
+  min-width: var(--seg-w-compact);
   width: var(--seg-w);
   height: var(--seg-h);
   /* 段位没有自己的背景，这圈圆角与指示块（8px）同值只为语义一致 */
@@ -656,6 +662,7 @@ const HEAD_ICON_SIZE = 19
    与轨道同高，圆角 10px —— 2026-10-14 由 50%（正圆）改成圆角方形，
    与胶囊轨道同值，一排控件形状统一。两处要一起改，别只动一个。 */
 .sidebar-switcher__tab {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;

@@ -24,6 +24,7 @@ import ContextMenu from './ContextMenu.vue'
 import { locale, t } from '../i18n/index.js'
 import { px, uiScale } from '../composables/useUiScale.js'
 import { DEFAULT_CHECKER_ID } from '../services/checkers.js'
+import { caseStampTone } from '../services/caseSummary.js'
 import { editorSettings } from '../services/editorSettings.js'
 import { notify } from '../services/notifications.js'
 import { diffOutput, markSegments } from '../services/outputDiff.js'
@@ -194,10 +195,32 @@ onMounted(() => {
 onBeforeUnmount(() => growObserver?.disconnect())
 
 // ---------- 实际输出与行级差异 ----------
+/**
+ * 系统说明（detail）：评测补的，不是程序自己打的输出 —— CE / TLE / MLE / RE / ERR 都算。
+ * 它不占行号槽，统一 12px / 1.5，颜色跟判定结果走（见 CSS 的 data-tone）；
+ * 没有对应判定时（运行中 / 空闲 / 结论过期）与「输出为空」同灰（--io-empty）。
+ */
+const systemDetail = computed(() => String(props.testCase.detail ?? '').trim())
+
+/** 说明行的语义档：直接沿用徽标 / 状态点的那一套，不另造色 */
+const detailTone = computed(() =>
+  props.testCase.status === 'running' ? '' : caseStampTone(props.testCase),
+)
+
+/** 框里渲染的正文只有 stdout，决定行号与截断 */
 const outputText = computed(() => {
+  const { actualOutput } = props.testCase
+  return [actualOutput].filter((part) => part && part.trim()).join('\n')
+})
+
+/** 「复制输出」仍带上系统说明：用户复制的是框里看到的全部内容 */
+const fullOutputText = computed(() => {
   const { actualOutput, detail } = props.testCase
   return [actualOutput, detail].filter((part) => part && part.trim()).join('\n')
 })
+
+/** 有可显示的内容（正文或系统说明）：占位提示只在两者都空时出现 */
+const hasOutput = computed(() => Boolean(outputText.value || systemDetail.value))
 
 const showActual = computed(() => props.testCase.status !== 'idle')
 const actualPlaceholder = computed(() =>
@@ -347,7 +370,7 @@ async function copyText(text) {
   }
 }
 
-const copyOutput = () => copyText(outputText.value)
+const copyOutput = () => copyText(fullOutputText.value)
 
 const boxMenu = ref(null)
 
@@ -773,7 +796,7 @@ defineExpose({ syncHeight })
                   type="button"
                   class="icon-btn"
                   :title="t('tests.card.copyOutput')"
-                  :disabled="locked || !outputText"
+                  :disabled="locked || !fullOutputText"
                   @click="copyOutput"
                 >
                   <AppIcon name="copy" :size="12" />
@@ -788,15 +811,15 @@ defineExpose({ syncHeight })
               <pre
                 class="out"
                 :class="{
-                  'is-empty': !outputView.text,
-                  'is-hint': !outputView.text && testCase.status !== 'running',
+                  'is-empty': !hasOutput,
+                  'is-hint': !hasOutput && testCase.status !== 'running',
                   'code-lines': Boolean(outputView.text),
                 }"
                 tabindex="0"
-                @copy="onLongCopy($event, outputText)"
+                @copy="onLongCopy($event, fullOutputText)"
                 @mouseover="onMarkOver"
                 @mouseleave="hoverPair = -1"
-                ><template v-if="outputView.text"><span v-for="line in actualLines" :key="line.no" class="code-line" :class="{ 'is-mismatch': line.mismatch }"><span class="code-line__no">{{ line.no }}</span><span class="code-line__text"><span v-for="(seg, i) in line.segments" :key="i" :class="markClass(seg)" :data-pair="seg.pair ?? undefined">{{ seg.text }}</span></span></span></template><template v-else>{{ actualPlaceholder }}</template></pre
+                ><template v-if="outputView.text"><span v-for="line in actualLines" :key="line.no" class="code-line" :class="{ 'is-mismatch': line.mismatch }"><span class="code-line__no">{{ line.no }}</span><span class="code-line__text"><span v-for="(seg, i) in line.segments" :key="i" :class="markClass(seg)" :data-pair="seg.pair ?? undefined">{{ seg.text }}</span></span></span></template><template v-else-if="!systemDetail">{{ actualPlaceholder }}</template><span v-if="systemDetail" class="out-detail" :data-tone="detailTone || null">{{ systemDetail }}</span></pre
               >
             </div>
             <div v-if="outputView.long" class="ionote">
@@ -1115,7 +1138,8 @@ defineExpose({ syncHeight })
 .out-box__note {
   margin: 0;
   padding: 7px 10px 0;
-  color: var(--hint-goose);
+  /* 编译期警告不对应判定结果：与「输出为空」同灰（2026-12-06） */
+  color: var(--io-empty);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -1139,6 +1163,40 @@ defineExpose({ syncHeight })
   cursor: text;
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--text-faint) 30%, transparent) transparent;
+}
+
+/* 系统说明行（2026-12-06）：评测补的那句不是程序输出 —— 不占行号槽，
+   字号 / 行高与编译期警告（.out-box__note）同一档；颜色跟判定结果走，
+   没有对应判定时与「输出为空」同灰。 */
+.out-detail {
+  display: block;
+  color: var(--io-empty);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.out-detail[data-tone='ok'] {
+  color: var(--ok);
+}
+
+.out-detail[data-tone='err'] {
+  color: var(--fail);
+}
+
+.out-detail[data-tone='warn'] {
+  color: var(--warn);
+}
+
+.out-detail[data-tone='re'] {
+  color: var(--err);
+}
+
+.out-detail[data-tone='info'] {
+  color: var(--info);
+}
+
+.out.code-lines .out-detail {
+  padding: 0 10px 0 30px;
 }
 
 .out:focus {

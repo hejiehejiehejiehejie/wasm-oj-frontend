@@ -8,6 +8,8 @@
 // 环宽按尺寸推（size / 8），小尺寸下不会糊成一坨实心圆。
 defineProps({
   size: { type: [Number, String], default: 12 },
+  /** 16×16 网格里的线宽（默认 1.85；VerdictBadge 传 1.65 与静止圆环逐像素对齐） */
+  strokeWidth: { type: [Number, String], default: 1.85 },
 })
 </script>
 
@@ -18,8 +20,8 @@ defineProps({
     aria-hidden="true"
   >
     <svg class="loading-spinner__svg" viewBox="0 0 16 16" fill="none">
-      <circle class="loading-spinner__track" cx="8" cy="8" r="6" />
-      <circle class="loading-spinner__arc" cx="8" cy="8" r="6" />
+      <circle class="loading-spinner__track" cx="8" cy="8" r="6" :stroke-width="strokeWidth" />
+      <circle class="loading-spinner__arc" cx="8" cy="8" r="6" :stroke-width="strokeWidth" />
     </svg>
   </span>
 </template>
@@ -39,27 +41,32 @@ defineProps({
   display: block;
   width: 100%;
   height: 100%;
+  /* 旋转挂在方框 <svg> 本体并用百分比圆心（50% 50%），避免 postcss-pxtorem 把
+     SVG 子节点上的 transform-origin: 8px 8px 转成 0.5rem 后在缩放/跨内核下偏心抖动。 */
+  transform-origin: 50% 50%;
 }
 
 .loading-spinner__track,
 .loading-spinner__arc {
   stroke: currentColor;
-  stroke-width: 1.85;
 }
 
 .loading-spinner__track {
   opacity: 0.2;
 }
 
+:root[data-scheme='light'] .loading-spinner__track {
+  opacity: 0.16;
+}
+
 .loading-spinner__arc {
-  opacity: 0.88;
+  opacity: 0.9;
   stroke-linecap: round;
   stroke-dasharray: 24 14;
-  transform-origin: 8px 8px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .loading-spinner__arc {
+  .loading-spinner__svg {
     animation: loading-spinner-spin 0.75s linear infinite;
   }
 }

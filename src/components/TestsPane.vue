@@ -33,7 +33,12 @@ import {
   testsPaneSide,
   testsRail,
 } from '../services/editorPanes.js'
-import { caseInputPreview, caseStampCode, caseStampTone } from '../services/caseSummary.js'
+import {
+  caseInputPreview,
+  caseStampCode,
+  caseStampTone,
+  caseVerdictSegments,
+} from '../services/caseSummary.js'
 import { caseView } from '../services/shellSettings.js'
 import {
   getTestsPaneDragStartKind,
@@ -209,21 +214,22 @@ const railCounts = computed(() => {
 const railSummary = computed(() => {
   const total = props.cases.length
   if (!total) {
-    return { tone: 'muted', passed: 0, total: 0, label: '' }
+    return { tone: 'muted', passed: 0, total: 0, label: '', segments: [] }
   }
   if (railCounts.value.running) {
-    return { tone: 'info', passed: null, total: 0, label: 'RUN' }
+    return { tone: 'info', passed: null, total: 0, label: 'RUN', segments: [] }
   }
   if (railCounts.value.stale) {
-    return { tone: 'warn', passed: '?', total, label: '' }
+    return { tone: 'warn', passed: '?', total, label: '', segments: [] }
   }
   const passed = railCounts.value.passed
+  const segments = caseVerdictSegments(props.cases)
   // tone 与 TestPanel 的 verdict 完全同源：error 单独走 --err，不再混进 fail
   let tone = 'muted'
   if (passed === total) tone = 'passed'
   else if (railCounts.value.error) tone = 'error'
   else if (railCounts.value.failed) tone = 'failed'
-  return { tone, passed, total, label: '' }
+  return { tone, passed, total, label: '', segments }
 })
 
 /** 读数气泡：`2/5` 说不清过期 / 运行中，仍复用展开态页脚那套文案 */
@@ -440,7 +446,8 @@ onBeforeUnmount(() => railObserver?.disconnect())
           :passed="railSummary.passed"
           :total="railSummary.total"
           :label="railSummary.label"
-          :spinner-size="9"
+          :segments="railSummary.segments"
+          :size="20"
         />
       </AppTooltip>
       <span class="tests-rail__sep" aria-hidden="true"></span>
@@ -779,14 +786,12 @@ onBeforeUnmount(() => railObserver?.disconnect())
 .tests-rail.is-horizontal .tests-rail__summary-wrap {
   order: 3;
   margin-left: auto;
-  padding: 0 5px;
+  padding: 0 3px;
 }
 
-/* 竖排：只补上沿 5px，与底端 ▷ 的墨迹留白对称（2026-11-21 用户要求：
-   竖岛两端呼吸间距一致，读数不再贴住小岛上沿）。下沿不补 —— 读数与第一格
-   之间还有分隔占位 + 轨道 gap，再垫一层会把顶部的组间节奏撑散。 */
+/* 竖排：20px 纯圆环在 48px 窄条顶部居中落位，与底端运行图标上下对称呼吸。 */
 .tests-rail.is-vertical .tests-rail__summary-wrap {
-  padding: 5px 0 0;
+  padding: 2px 0;
 }
 
 /* 分隔线：极淡发丝线，与 32px 控件形成柔和收束 */

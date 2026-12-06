@@ -18,6 +18,20 @@
  * 这是三款字体合计只有 149KB 的原因；代码区本来就是 ASCII 为主。
  * font-display 用 swap：宁可先用兜底字体画一帧，也不要让代码区空着不出字。 */
 
+/* 全站 UI 西文与数字字体：Inter 4.001 拉丁可变字体（wght 100–900 + opsz 14–32 光学尺寸双轴，71KB，OFL-1.1）。
+ * 仅覆盖拉丁与常用符号 unicode-range，中文继续走系统原生黑体（苹方 / 微软雅黑 / Noto），
+ * 兼顾跨平台西文数字一致与小字号光学补偿；文件名带内部版本号供 SW cacheFirst 长期缓存。 */
+@font-face {
+  font-family: 'Inter Web';
+  src: url('/fonts/inter-latin-opsz-4.001.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
 @font-face {
   font-family: 'JetBrains Mono Web';
   src: url('/fonts/jetbrains-mono-latin-400-2.211.woff2') format('woff2');
