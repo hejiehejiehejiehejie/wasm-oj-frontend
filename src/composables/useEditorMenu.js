@@ -664,7 +664,10 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
       // 这里再算一次只是让行为跟着真实选区走，不吃两次点击之间的空档。
       const selection = instance.getSelection()
       const hasSelection = Boolean(selection && !selection.isEmpty())
-      instance.focus()
+      // 【复制不抢焦点（2026-12-06 用户口径）】点菜单前光标可能本来就在编辑区外，
+      // 复制完却把焦点还给 Monaco，光标就留在代码里；触屏上还会因此把键盘弹出来。
+      // 复制这两条路都不依赖焦点：Monaco 的 copy action 没有 editorTextFocus 前置条件，
+      // 复制全文走的是剪贴板 API。所以这里不调 focus，菜单关掉后焦点自然留在原处。
       if (hasSelection) instance.trigger('editor-menu', ACTIONS.copy, null)
       else copyEntireModel()
       return
