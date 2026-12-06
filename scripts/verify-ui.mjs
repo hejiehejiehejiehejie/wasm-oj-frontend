@@ -111,6 +111,14 @@ const panelExpanded = (page) =>
     return Boolean(pane) && !pane.classList.contains('is-collapsed') && pane.getBoundingClientRect().width > 1
   })
 
+/** 侧栏被折叠时先展开：E 失败会把侧栏留在收起态，F 的 showPanel 找不到可见面板。 */
+const ensurePanelExpanded = async (page) => {
+  if (await panelCollapsed(page)) {
+    await clickSplitter(page)
+    await wait(350)
+  }
+}
+
 const probe = (page) =>
   page.evaluate(() => {
     const rect = (selector) => {
@@ -164,7 +172,10 @@ const probe = (page) =>
       stdinBoxes: document.querySelectorAll('.card textarea.ta').length,
       readonlyOuts: document.querySelectorAll('.card pre.out').length,
       verdict: text('.verdict'),
-      badges: [...document.querySelectorAll('.badge')].map((el) => el.textContent.trim()),
+      // 列表模式是 .badge；分项标签模式把判定码叠印在 .tab__stamp 上（无 .card）。
+      badges: [...document.querySelectorAll('.badge, .tab__stamp')].map((el) =>
+        el.textContent.trim(),
+      ),
       outputs: [...document.querySelectorAll('.card pre.out')].map((el) => el.textContent.trim().slice(0, 60)),
       hints: [...document.querySelectorAll('.card .hint')].map((el) => el.textContent.trim()),
       metrics: [...document.querySelectorAll('.card .metric')].map((el) => el.textContent.trim()),
@@ -546,15 +557,30 @@ try {
   })
 
   await step('E. 添加用例并运行全部（真实评测）', async () => {
-    await page.evaluate(() => {
-      const btn = [...document.querySelectorAll('button')].find((b) =>
-        b.textContent.includes('添加测试样例'),
+    // E 开始前侧栏可能停在资源管理器；先展开并切到「评测样例」。
+    // 空态的添加按钮在隐藏面板里仍是 DOM 节点，但 display:none，按文案找会点空。
+    await ensurePanelExpanded(page)
+    await showPanel(page, 'tests')
+    await wait(300)
+    const clickedAdd = await page.evaluate(() => {
+      // 空态是 .empty__add；已有用例时是 .cases__add 里的 .add。
+      // 不按文案找：2026-11-24 文案已从「添加测试样例」缩成「添加样例」。
+      const btn = [...document.querySelectorAll('.empty__add, .cases__add button.add')].find(
+        (el) => el.getClientRects().length > 0,
       )
       btn?.click()
+      return Boolean(btn)
     })
     await wait(400)
-    // 加之前面板是空的（首启工作区不带默认样例），所以这一下是 0 → 1
-    const added = await page.evaluate(() => document.querySelectorAll('.card').length)
+    // 加之前面板是空的（首启工作区不带默认样例），所以这一下是 0 → 1。
+    // 分项标签模式没有 .card：数 case-tabs 页签；列表模式才数 .card。
+    const added = await page.evaluate(() => {
+      const tabs = document.querySelectorAll(
+        '.case-tabs .tab:not(.tab--measure):not(.tab-add)',
+      ).length
+      const cards = document.querySelectorAll('.card').length
+      return Math.max(tabs, cards)
+    })
     // 先把侧栏切回「资源管理器」再单击分隔条折叠它——为的是验新契约：点运行按钮时
     // 侧栏要自己展开、并切到「评测样例」，不然点了运行看不到结果。
     // （顺序不能反：折叠后内层被 visibility 收掉，页头那颗切换钮也就点不到了。）
@@ -570,8 +596,14 @@ try {
     await page.keyboard.press('Enter')
     await page.keyboard.up(MOD)
     await page.waitForFunction(
-      () => document.querySelector('.verdict')?.textContent.trim() !== '运行中',
-      { timeout: 90000, polling: 500 },
+      () => {
+        const el = document.querySelector('.verdict')
+        if (!el) return false
+        // VerdictBadge 用 data-tone=info 表示运行中/下载中；旧判据只看「不是运行中」，
+        // 会把「下载 99%」和缺失节点都当成已完成。
+        return el.dataset.tone !== 'info' && el.textContent.trim() !== ''
+      },
+      { timeout: 120000, polling: 500 },
     )
     // 运行确实把侧栏捞了回来，且落在「评测样例」上（这正是「点运行自动亮出结果」那条契约）
     const revealed = await page.evaluate(() => {
@@ -588,13 +620,15 @@ try {
     await page.screenshot({ path: `${SHOTS}cp-5-run-all.png` })
     record(
       'E. 添加用例并运行全部（真实评测）',
-      added === 1 &&
+      clickedAdd &&
+        added === 1 &&
         state.badges.length === 1 &&
         collapsed &&
         revealed.visible &&
         revealed.activePanel === 'tests',
       {
-        cardsAfterAdd: added,
+        clickedAdd,
+        casesAfterAdd: added,
         collapsedBeforeRun: collapsed,
         revealedAfterRun: revealed,
         verdict: state.verdict,
@@ -609,6 +643,9 @@ try {
   // 语言不再有顶栏下拉（2026-09 移除）：语言跟着活跃文件的扩展名走，所以这一步走真实 UI ——
   // 在资源管理器里点开 main.py（迁移在首次启动时已种下它），断言模板 / 页签 / 判题语言都变成 Python。
   await step('F. 打开 main.py：Python 模板与判题语言', async () => {
+    // E 失败时可能把侧栏留在折叠态；先展开，否则 showPanel 找不到可见面板，
+    // 下面的 .tree-item__label 会一直等到超时（这是 E 失败后的级联红）。
+    await ensurePanelExpanded(page)
     // E 步把侧栏切到了「评测样例」（点运行会自动亮出结果），这里先切回「资源管理器」。
     await showPanel(page, 'explorer')
     await page.waitForSelector('.tree-item__label', { visible: true, timeout: 10000 })
@@ -749,8 +786,8 @@ try {
         statCount: document.querySelectorAll('.md-stats > .md-stat').length,
         // 状态栏是 v-if 存在、靠 .editor-pane.is-md 收掉，所以只能看渲染盒
         statusVisible: visible('.editor-pane__status'),
-        // 运行按钮在「评测样例」页签里（v-show 藏着，但节点在 DOM 里，disabled 读得到）；
-        // 没在运行，唯一能置灰它的就是题解这条闸门
+        // 运行按钮在「评测样例」页签里；runBlocked 时现在是 v-if 移除（不是 disabled），
+        // 所以节点不存在（null）也算闸门生效 —— 只要不是「按钮在且可点」（false）。
         runDisabled: runButton ? runButton.disabled : null,
         // 闸门原因（2026-11-18 起随 TestPanel 的口径走）：列表空着时原因写在空态标题
         // （.empty__title），页脚那行 .run-blocked 让位避重复 —— 所以这里读标题；
@@ -790,7 +827,7 @@ try {
         /\d+\s*(字|chars)/.test(mdState.stats ?? '') &&
         /\d+\s*(行|lines)/.test(mdState.stats ?? '') &&
         !mdState.statusVisible &&
-        mdState.runDisabled === true &&
+        mdState.runDisabled !== false &&
         mdState.runBlocked.length > 0 &&
         mdState.runBlocked !== 'No test cases yet.' &&
         !mdTextBefore.includes('**') &&
