@@ -268,7 +268,8 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
   let settleTimer = 0
 
   /**
-   * 菜单项随选区实时算：没有选区时「剪切 / 复制」置灰。
+   * 菜单项随选区实时算：没有选区时「剪切」置灰，「复制」不置灰 ——
+   * 文案改成「复制（全部）」，点了把整篇文本写进剪贴板（2026-12-06 用户口径）。
    * 文案在这里 t()，不是在模块顶层 —— 顶层取会把这个 key 的语言冻结成那一刻的值。
    *
    * 【条目对齐 Monaco 的默认编辑区菜单（2026-10-10 补）】
@@ -305,12 +306,19 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
       { id: 'changeAll', label: t('app.editorMenu.changeAll'), shortcut: SHORTCUT.changeAll },
       { id: 'sep-mod', divider: true },
       { id: 'cut', label: t('app.editorMenu.cut'), shortcut: SHORTCUT.cut, disabled: !hasSelection },
-      { id: 'copy', label: t('app.editorMenu.copy'), shortcut: SHORTCUT.copy, disabled: !hasSelection },
+      // 【复制（全部）（2026-12-06 用户口径）】没有选区也亮着，点了复制整篇；
+      // 这时不显示 Mod+C —— 编辑器自己的 Ctrl+C 在没有选区时复制的是**当前行**，
+      // 摆上这一列就成了假承诺（菜单右列的键位一律要真的能跑，见文件头【右列的键位】）。
+      {
+        id: 'copy',
+        label: t(hasSelection ? 'app.editorMenu.copy' : 'app.editorMenu.copyAll'),
+        shortcut: hasSelection ? SHORTCUT.copy : '',
+      },
       { id: 'paste', label: t('app.editorMenu.paste'), shortcut: SHORTCUT.paste },
       { id: 'selectAll', label: t('app.editorMenu.selectAll'), shortcut: SHORTCUT.selectAll },
       { id: 'sep-image', divider: true },
-      // 生成图片：**没有选区也能点** —— 那时导出的是整个文件（2026-10-23 用户口径），
-      // 与剪切 / 复制不同：那两项没有选中的文字就真的没有东西可操作。
+      // 生成图片：**没有选区也能点** —— 那时导出的是整个文件（2026-10-23 用户口径）。
+      // 与剪切不同：它没有选中的文字就真的没有东西可操作。
       // 走自己的实现，不是 Monaco action：Monaco 没有这条命令。
       // 键位不在 SHORTCUT 里 —— 它是站内动作，从绑定表现读（用户可改绑，绑空了就显示空）。
       {
@@ -507,6 +515,54 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
     return `${stem || 'code'}.png`
   }
 
+  // ------------------------------------------------------------ 复制（全部）
+
+  /**
+   * 没有选区时菜单里的「复制（全部）」：把整篇文本写进剪贴板。
+   *
+   * 为什么不直接触发 `editor.action.clipboardCopyAction`：没有选区时它走的是
+   * `emptySelectionClipboard`（默认开）的分支 —— 复制**光标所在那一行**，不是整篇。
+   * 用户要的是全文，只能自己读 model 再写剪贴板。
+   *
+   * 写入分两条路，与评测正文的 copyText 同一套：
+   * ① `navigator.clipboard.writeText` —— 安全上下文（https / localhost）才有；
+   * ② 临时 textarea + `document.execCommand('copy')` —— 没权限 / 非安全上下文时兜底。
+   * 两条都失败就只能作罢（与 Monaco 自己的复制一样，没有可见反馈）。
+   */
+  async function copyEntireModel() {
+    const model = editor.value?.getModel()
+    if (!model) return
+    const text = model.getValue()
+    // 空文件不写：写空串反而会把剪贴板里原有的内容清掉
+    if (!text) return
+    if (navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(text)
+        return
+      } catch {
+        /* 没授权 / 文档失焦：落到临时 textarea 兜底 */
+      }
+    }
+    const previous = document.activeElement
+    const textarea = document.createElement('textarea')
+    textarea.value = text
+    textarea.readOnly = true
+    textarea.style.cssText = 'position:fixed;top:0;left:0;opacity:0;pointer-events:none;'
+    document.body.appendChild(textarea)
+    try {
+      textarea.focus()
+      textarea.setSelectionRange(0, text.length)
+      document.execCommand('copy')
+    } catch {
+      /* 已无其它回退通道 */
+    } finally {
+      textarea.remove()
+      if (previous instanceof HTMLElement && previous.isConnected && previous !== document.body) {
+        previous.focus({ preventScroll: true })
+      }
+    }
+  }
+
   // ------------------------------------------------------------ 粘贴
 
   /**
@@ -599,6 +655,18 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
     }
     if (id === 'exportImage') {
       exportEditorImage()
+      return
+    }
+    if (id === 'copy') {
+      if (!instance) return
+      // 以**点下去这一刻**的选区为准：有选区照旧走 Monaco（保留它自己的行末 / 多光标口径），
+      // 没有选区就复制整篇（见 copyEntireModel）。菜单文案在开菜单时算过一次，
+      // 这里再算一次只是让行为跟着真实选区走，不吃两次点击之间的空档。
+      const selection = instance.getSelection()
+      const hasSelection = Boolean(selection && !selection.isEmpty())
+      instance.focus()
+      if (hasSelection) instance.trigger('editor-menu', ACTIONS.copy, null)
+      else copyEntireModel()
       return
     }
     if (id === 'paste') {

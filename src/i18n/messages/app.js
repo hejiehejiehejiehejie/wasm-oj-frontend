@@ -52,6 +52,8 @@ export default {
         run: '运行代码',
         cut: '剪切',
         copy: '复制',
+        /* 没有选区时那一项：点了复制整篇（2026-12-06 用户口径） */
+        copyAll: '复制（全部）',
         paste: '粘贴',
         selectAll: '全选',
         exportImage: '生成图片',
@@ -226,6 +228,7 @@ export default {
         run: 'Run code',
         cut: 'Cut',
         copy: 'Copy',
+        copyAll: 'Copy All',
         paste: 'Paste',
         selectAll: 'Select All',
         exportImage: 'Export image',
