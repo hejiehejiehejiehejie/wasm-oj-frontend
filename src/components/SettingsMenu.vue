@@ -618,6 +618,18 @@ function blocksSubmenu(event) {
 }
 
 /**
+ * 指针进了二级：撤掉待收的定时器，并把一级高亮收回**所属那一行**。
+ *
+ * 二级比一级高时，从所属行斜着往二级里挪会先压过中间那几行（见 GRACE_ROW_BLOCK），
+ * `activeIndex` 于是停在半路那一行上。进了二级就没有「指针底下的一级行」了，
+ * 高亮该回到这个二级的主人身上 —— 否则一级会亮着一行与当前操作无关的项。
+ */
+function onSubmenuPointerEnter(index) {
+  cancelClose()
+  activeIndex.value = index
+}
+
+/**
  * 移出整块后收二级 —— **只收鼠标那一套**，而且要过宽限。
  *
  * 触屏没有「悬停」：手指抬起时那个 pointer 直接不存在了，浏览器会照规矩补一发
@@ -870,11 +882,15 @@ function currentOption(row) {
         <!-- 一级行：可点的是里面那颗 <button>；二级在下面 Teleport 到 body 单独定位，
              这里只留一个 pointerenter 用来换展开项 -->
         <div v-else class="settings-menu__row" @pointerenter="onRowPointerEnter($event, index)">
+          <!-- 高亮只认 activeIndex（悬停 / 方向键），不把 openSubmenu 算进来：换行悬停时
+               二级还要按宽限（GRACE_ROW 那组）多留几百毫秒，那一行若凭 openSubmenu 继续亮着，
+               观感就是「旧行暂留、两行同时高亮」（2026-12-06 报）。指针进了二级由
+               onSubmenuPointerEnter 把高亮交回所属行。 -->
           <button
             :ref="(el) => (itemRefs[index] = el)"
             type="button"
             class="settings-menu__item"
-            :class="{ 'is-active': activeIndex === index || openSubmenu === index }"
+            :class="{ 'is-active': activeIndex === index }"
             :tabindex="activeIndex === index ? 0 : -1"
             :aria-haspopup="row.kind === 'radio' || row.kind === 'cloud' ? 'true' : undefined"
             :aria-expanded="
@@ -957,7 +973,7 @@ function currentOption(row) {
               role="menu"
               :aria-label="t(row.labelKey)"
               @keydown="onRootKeydown"
-              @pointerenter="cancelClose"
+              @pointerenter="onSubmenuPointerEnter(index)"
               @pointerleave="onRootPointerLeave"
             >
               <!-- 主题：10 档横排成两行（深色一行、浅色一行）。竖排列表在这里会长到
@@ -1027,7 +1043,7 @@ function currentOption(row) {
               role="group"
               :aria-label="t(row.labelKey)"
               @keydown="onRootKeydown"
-              @pointerenter="cancelClose"
+              @pointerenter="onSubmenuPointerEnter(index)"
               @pointerleave="onRootPointerLeave"
               @click.stop
             >

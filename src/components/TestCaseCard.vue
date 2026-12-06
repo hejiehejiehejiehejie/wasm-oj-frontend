@@ -8,7 +8,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import AppTooltip from './AppTooltip.vue'
 import TestCaseBody from './TestCaseBody.vue'
-import { caseBadgeLabel, caseTimingText } from '../services/caseSummary.js'
+import { caseBadgeLabel, caseStampTone, caseTimingText } from '../services/caseSummary.js'
 import { t } from '../i18n/index.js'
 
 const props = defineProps({
@@ -30,6 +30,7 @@ const emit = defineEmits(['remove', 'run'])
 // 分项标签视图要显示同一件事，两套口径不能各写一份 —— 判定码的兜底规则与耗时那三档
 // 分界（10ms / 1s）只要差一处，同一次运行在两种布局里就会给出两种说法。
 const badgeLabel = computed(() => caseBadgeLabel(props.testCase))
+const badgeTone = computed(() => caseStampTone(props.testCase))
 
 // 折叠状态与用例记录放在一起，卡片被复用（v-for key 为 id）时不会丢。
 const isCollapsed = computed(() => props.testCase.collapsed === true)
@@ -76,24 +77,16 @@ const timing = computed(() => caseTimingText(props.testCase))
         :aria-label="t(isCollapsed ? 'tests.card.expand' : 'tests.card.collapse')"
         @click="toggleCollapse"
       >
-        <!-- chevron 的字形（m6 9 6 6 6-6）只占 24 网格里的 12×6 单位，是 sibling 图标里
-             最扁的一枚：13px 下墨迹实测只有 6.5×3.3px，而同一行的 trash（13px）有 8.7px 宽。
-             所以它要 17px 才和别的图标一样宽（墨迹 8.5×4.2）。stroke-width 同步 2.6 → 2：
-             描边绝对值 = 2.6/24×13 = 2/24×17 ≈ 1.4px，字形放大而笔画不跟着变粗。 -->
-        <AppIcon name="chevron" :size="17" :stroke-width="2" />
+        <AppIcon name="chevron" :size="16" :stroke-width="2" />
       </button>
-      <!-- 标题：2026-10-24 由单独的数字改成「样例 N」。原来的状态圆点已删 ——
-           它和右侧徽标（AC / CE / 运行中）说的是同一件事，两个色块并排纯属噪音。
-           现在头栏从左到右只有：折叠箭头 → 样例 N → 状态徽标 → 删除 → 运行。
-           2026-10-25：标题本身就是第二颗折叠开关（用户要求「点击标题部分也可以折叠」
-           —— 箭头的墨迹只有 8.5px 宽，热区太小）。外观保持纯文字，只加了 pointer 光标。 -->
+      <!-- 标题：点击标题同样可以折叠，外观保持纯文字 -->
       <button
         type="button"
         class="card__title"
         :title="t(isCollapsed ? 'tests.card.expand' : 'tests.card.collapse')"
         @click="toggleCollapse"
       >{{ t('tests.card.title', { n: index + 1 }) }}</button>
-      <span class="badge" :data-status="testCase.status">{{ badgeLabel }}</span>
+      <span class="badge" :data-status="testCase.status" :data-tone="badgeTone || null">{{ badgeLabel }}</span>
       <!-- 右侧两颗图标共用一套语言（2026-10-24 晚第三次改，用户要求）：都是 32×32 热区、
            默认无底色，删除在左、运行在右。「结果待重测」仍贴在徽标右侧，运行耗时紧挨着两颗图标。
            ▶ 用 aria-disabled 而不是原生 disabled：原生禁用会吞掉按钮的鼠标事件，
@@ -117,7 +110,7 @@ const timing = computed(() => caseTimingText(props.testCase))
           :disabled="locked"
           @click="emit('remove', testCase)"
         >
-          <AppIcon name="trash" :size="15" />
+          <AppIcon name="trash" :size="14" />
         </button>
       </AppTooltip>
       <AppTooltip v-if="!runBlocked" class="run-wrap" :text="t('tests.card.runOne')">
@@ -127,7 +120,7 @@ const timing = computed(() => caseTimingText(props.testCase))
           :aria-disabled="locked"
           @click="requestRun"
         >
-          <AppIcon name="play" :size="15" />
+          <AppIcon name="play" :size="14" />
         </button>
       </AppTooltip>
     </header>
@@ -147,50 +140,41 @@ const timing = computed(() => caseTimingText(props.testCase))
   /* 关键：允许收缩的话用例一多就会被 flex 压扁，
      列表 scrollHeight 永远等于 clientHeight，滚不动。 */
   flex: 0 0 auto;
-  /* 无卡片化（2026-10-24 晚，用户要求「留白即边界」）：底色、外框、头部分隔线全部撤掉，
-     样例直接落在面板底上；样例之间只靠留白分开。
-     2026-10-24 深夜再去掉底部那条单线（用户要求），间距一个像素没动：
-     下内边距 10px 与 .card__body 的 10px 合成 20px 的下半段留白。 */
-  padding-bottom: 10px;
-  /* 只剩透明度还在过渡（.is-stale 的降透明度） */
-  transition: opacity 180ms var(--ease-fade);
+  /* 外壳保持无框，让内部迷你编辑器卡片（--bg-field）直接落在 --bg-panel 岛面上，
+     避免双层嵌套边框。折叠时收掉底部留白，多张折叠卡排列紧凑易扫。 */
+  padding-bottom: 6px;
+  transition: opacity 180ms var(--ease-fade), padding-bottom 200ms var(--ease-motion);
 }
 
-/* 样例悬停不加整块底色：这一行本身不可点，可点的是头栏按钮，
-   它们各自有反馈；整块提亮会在无框的面上凭空铺出一块亮斑。 */
+.card.is-collapsed {
+  padding-bottom: 0;
+}
+
 .card.is-stale {
   opacity: 0.86;
 }
 
 .card__head {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  /* 左内边距 0（2026-10-24 晚）：卡片不再有外框，头栏要跟下方正文共用同一条左轨。
-     折叠箭头占满 0..22px 这一格，标题从 22px 起；正文的标签与代码文字也落在 22px
-     （见 TestCaseBody 的 .card__body 与 .field__label 的取值），三者在左侧是一条直线。
-     右侧仍是 8px，最右那颗运行钮不贴边。
-     纵向 2px（原 7px）：运行 / 删除两颗图标按钮都高 32px，整个头栏因此高 32 + 4 = 36px，
-     与它之前「22px 按钮 + 7px 上下内边距」的 36px 完全一致 —— 标题的垂直位置、
-     卡片底到下一张标题的距离都不动，只把多出来的 10px 让给了那颗按钮。 */
-  position: relative;
-  padding: 2px 8px 2px 0;
-  /* 头栏与正文之间不再画线（2026-10-24 晚）：卡片已经拆掉，一条线会在无框的面上
-     凭空划出一道横纹；分隔改由「头栏下内边距 + 正文上内边距」的留白承担。 */
+  gap: 6px;
+  /* 左右归零：横向呼吸统一由 .cases 的 --pane-px 承担，头栏与下方迷你编辑器左右对齐 */
+  padding: 2px 0;
 }
 
-/* 错例的极细左侧定位标：WA / RE 时在头栏最左端压一道 2px 竖条，
-   与判定色同源；AC 与运行中不出现。pointer-events: none 保证不挡折叠箭头。 */
+/* 错例的极细左侧定位标：WA / RE 时落在 .cases 左侧留白槽内（left: -6px），
+   与折叠箭头零重叠；AC 与运行中不出现。 */
 .card[data-status='failed'] .card__head::before,
 .card[data-status='error'] .card__head::before {
   content: '';
   position: absolute;
-  left: 0;
+  left: -6px;
   top: 50%;
   width: 2px;
   height: 14px;
   transform: translateY(-50%);
-  border-radius: 999px;
+  border-radius: 4px;
   pointer-events: none;
   opacity: 0.85;
 }
@@ -204,13 +188,6 @@ const timing = computed(() => caseTimingText(props.testCase))
 }
 
 .card__title {
-  /* 标题现在是文字（样例 N），比原来的单个数字宽：窄面板下允许它省略，
-     别把右侧的运行耗时与状态徽标顶出卡片（更窄的一档见文件末尾的容器查询）。
-     2026-10-24 晚：字号 13 → 13.5、字重 650 → 700，作为整块样例唯一的强锚点。
-     2026-10-25：span → button（点击标题也能折叠）。button 不继承字体、自带边框
-     底色与居中排版，四样都要清掉，样式才和原来的 span 一致 —— font: inherit
-     写在最前，下面的显式字号字重照旧生效。不加悬停底色：与折叠箭头同一条口径
-     （见 .icon-btn--toggle 那条注释），头栏上不出现第二块随鼠标亮起的区域。 */
   appearance: none;
   background: none;
   border: 0;
@@ -218,11 +195,6 @@ const timing = computed(() => caseTimingText(props.testCase))
   font: inherit;
   text-align: left;
   cursor: pointer;
-  /* 热区与折叠箭头的那颗 22×22 按钮对齐（2026-10-25）：高度同 22px、同一行里都由
-     align-items: center 居中，两块热区上下齐平；水平方向上箭头的 -8px 右外边距
-     （见 .icon-btn--toggle）把它的盒子右缘压到 22px，标题恰好从 22px 起 ——
-     两块热区肩并肩、中间没有缝。line-height 22 让文字在盒内垂直居中，
-     视觉位置与原来「文字块被行居中」完全一致；文本布局不变，省略号照旧工作。 */
   height: 22px;
   line-height: 22px;
   flex: 0 1 auto;
@@ -231,9 +203,6 @@ const timing = computed(() => caseTimingText(props.testCase))
   font-size: 13px;
   font-weight: 600;
   letter-spacing: -0.01em;
-  /* 数字必须等宽（2026-10-24）：状态徽标紧跟在标题后面，默认比例数字下「1」比「2 / 3」
-     窄 1.8–2.1px，几张卡的徽标列就会逐张右移（实测 81.58 / 83.34 / 83.69）。
-     tabular-nums 让 1..9 同宽，徽标落在同一条竖线上。 */
   font-variant-numeric: tabular-nums;
   color: var(--text);
   white-space: nowrap;
@@ -244,50 +213,63 @@ const timing = computed(() => caseTimingText(props.testCase))
   flex: 1 1 auto;
 }
 
+/* 判定微胶囊：与分项标签（TestCaseBodyPane .field__verdict）同源。
+   待运行态（idle）保持静默纯文字；有结论 / 运行中时使用 4px 柔底语义微胶囊，
+   色值全部走 color-mix(语义变量)，深浅及高对比主题均可自适应。 */
 .badge {
   display: inline-flex;
   align-items: center;
-  /* 徽标不参与压缩、也不换行：窄面板下宁可让标题与「结果待重测」先让位，否则中文会被挤成竖排单字 */
   flex: 0 0 auto;
   white-space: nowrap;
-  /* 纯文字判定（2026-11-19，Typographic Status）：实心淡底、6px 圆角、左右 8px 内边距全部删掉。
-     有底色那版靠 ~17px 高的色块撑体量，底色一抽只剩 11px 的裸字就散架；体量改由字号字重承担 ——
-     12.5px 压在 11px 的耗时之上、又不抢 13.5px/700「样例 N」的位置，700 的笔画才让 AC / WA
-     在亮暗两种底子上都显出纯正的判定色。
-     ⚠️ 别再补 background / border-radius / padding：旧底色是硬编码的暗色系亮色相
-     （rgba(137,209,133,.18) 那一批），在 paper / leaf / mist 这些浅底主题上会糊出一层脏荧光，
-     而 --err 压根没有对应的 --err-face。颜色只有一处来源：--ok / --fail / --err / --info。
-     ⚠️ TestCaseTabs 里有一份逐字副本（scoped 样式不跨组件），改这里必须同步那边。 */
   padding: 0;
-  font-size: 12px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  color: var(--text-faint);
+  transition: color 180ms var(--ease-fade), background-color 180ms var(--ease-fade);
+}
+
+.badge[data-status='passed'],
+.badge[data-status='failed'],
+.badge[data-status='error'],
+.badge[data-status='running'],
+.badge[data-tone] {
+  padding: 1px 5px;
+  font-size: 10.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--text-dim);
-  transition: color 180ms var(--ease-fade);
+  color: var(--verdict-tone, var(--text-dim));
+  background: color-mix(in srgb, var(--verdict-tone, var(--text-dim)) 15%, transparent);
 }
 
-.badge[data-status='passed'] {
-  color: var(--ok);
+.badge[data-status='passed'],
+.badge[data-tone='ok'] {
+  --verdict-tone: var(--ok);
 }
 
-.badge[data-status='failed'] {
-  color: var(--fail);
+.badge[data-status='failed'],
+.badge[data-tone='err'] {
+  --verdict-tone: var(--fail);
 }
 
-.badge[data-status='error'] {
-  color: var(--err);
+.badge[data-status='error'],
+.badge[data-tone='re'] {
+  --verdict-tone: var(--err);
 }
 
-/* 运行中的徽标**静态**（2026-10-23 改；此前是 `breathe` 呼吸：opacity 1 ↔ 0.55、1.15s 无限循环）。
-   用户报「点运行，侧边栏的评测样例卡片发生闪烁」。实测（12 条用例、echo 引擎）：运行一开始
-   **所有**卡片同时进 `running`（`runAll` 的 `queue.forEach(resetCase)`），于是 12 枚徽标的
-   文字在 725ms 里同步淡到 0.55、再同步淡回来 —— 一片同步明灭的字，观感就是整栏在闪。
-   而卡片高度全程恒为 349px、`.card` 节点零增删（探针记录），所以闪烁**只来自这条动画**，
-   与布局、重渲染都无关。
-   别再加回任何 opacity / 闪烁类的 infinite 动画：运行状态由徽标文案「运行中」与面板页头
-   那颗转圈交代（2026-10-24 起状态圆点已删），一行 12.5px 的字整栏同步明灭不是。 */
-.badge[data-status='running'] {
-  color: var(--info);
+.badge[data-tone='warn'] {
+  --verdict-tone: var(--warn);
+}
+
+.badge[data-status='running'],
+.badge[data-tone='info'] {
+  --verdict-tone: var(--info);
+}
+
+.badge[data-tone='stale'] {
+  --verdict-tone: var(--text-dim);
 }
 
 .stale {
@@ -310,7 +292,8 @@ const timing = computed(() => caseTimingText(props.testCase))
   flex: 0 0 auto;
   font-family: var(--mono-font);
   font-size: 11px;
-  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
   white-space: nowrap;
 }
 
@@ -347,63 +330,48 @@ const timing = computed(() => caseTimingText(props.testCase))
   cursor: default;
 }
 
-/* 垃圾桶是休眠的幽灵（2026-10-24 晚第二次改，用户要求）：默认常驻，但只剩 0.18 的
-   透明度、用次要文字色 —— 它替运行图标撑住右侧这一格，不至于留白，也不跟主操作抢注意力；
-   鼠标进入卡片（或键盘进入头栏）时醒到 1，并转成柔和的危险色。
-   点按面一直有效（不再 pointer-events: none）：它看得见，就该点得到；
-   0.18 的幽灵图标也不至于被误触。手指 / 无悬停指针上走下面那条「常亮」兜底。 */
+/* 删除按钮：28×28 与底栏运行胶囊同高同圆角；静息压淡，悬停卡片轻醒、悬停自身再染红，
+   避免用户在输入/期望框里编辑时头栏一直挂一颗红垃圾桶抢注意力。 */
 .icon-btn.icon-btn--danger {
-  /* 与运行图标同尺寸（2026-10-24 晚第三次改，用户要求）：32×32 热区、6px 圆角，
-     两颗按钮的点击范围与形状完全一致。 */
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
-  /* 垃圾桶是纯图标按钮，必须清掉 UA 的 1px 6px 内边距（2026-10-24）：内容区只剩
-     10px 宽时，15px 的 svg 把 grid 的 auto 列撑到 15px 并贴着内容区左缘排，
-     墨迹因此比按钮中心右偏 2.5px（纵向内容区有 20px，装得下，不受影响）。
-     置 0 后列宽回到 22px，墨迹与盒中心实测完全重合。 */
   padding: 0;
   color: var(--text-dim);
-  opacity: 0.18;
-  transition: background-color 150ms var(--ease-fade), color 150ms var(--ease-fade), opacity 150ms var(--ease-fade), transform 100ms var(--ease-motion);
+  opacity: 0.22;
+  transition:
+    background-color 150ms var(--ease-fade),
+    color 150ms var(--ease-fade),
+    opacity 150ms var(--ease-fade),
+    transform 100ms var(--ease-motion);
 }
 
-/* 提示框的触发器就是图标自己那一格：宽度不参与挤压，头栏留白不会因为多包一层而变 */
 .trash-wrap,
 .run-wrap {
   flex: 0 0 auto;
 }
 
-/* 亮起条件按**键盘意图**判，不用 :focus-within（2026-10-24 修）：鼠标点一下旁边的运行按钮，
-   焦点也会落进头栏，:focus-within 随即把垃圾桶点亮，指针移出卡片后它仍一直亮着 ——
-   看着像垃圾桶自己被聚焦了。:has(:focus-visible) 只认键盘意图，鼠标点击不匹配。 */
 :where(html.is-hoverable) .card:hover .icon-btn--danger:not(:disabled),
 .card__head:has(:focus-visible) .icon-btn--danger:not(:disabled) {
+  opacity: 0.72;
+}
+
+:where(html.is-hoverable) .card .icon-btn--danger:hover:not(:disabled),
+.icon-btn--danger:focus-visible:not(:disabled) {
   opacity: 1;
-}
-
-/* 鼠标进入卡片即按用户要求转危险色；键盘进入头栏只显形、不染红 —— 那时焦点还在
-   别的按钮上，一枚红垃圾桶会跟正在聚焦的主操作抢眼神。等 Tab 真正落到垃圾桶
-   （focus-visible）再变红，见下一条。 */
-:where(html.is-hoverable) .card:hover .icon-btn--danger:not(:disabled),
-.icon-btn--danger:focus-visible {
   color: var(--fail);
+  background: color-mix(in srgb, var(--fail) 12%, transparent);
 }
 
-/* 没有悬停能力时（手指 / 触控笔落下的那一瞬起）垃圾桶常亮：那种指针上「等悬停才现身」
-   等于永远不现身。判据用 html.is-hoverable 而不是 `@media (hover: none)`（2026-10-30 换）：
-   后者判的是**设备**，手指点在一台「也插着鼠标」的机器上时它不成立，于是上面两条
-   被 is-hoverable 挡住、这条又不接管 —— 垃圾桶就一直停在 0.18 的幽灵态。 */
 :where(html:not(.is-hoverable)) .icon-btn--danger:not(:disabled) {
-  opacity: 1;
-  color: var(--fail);
+  opacity: 0.85;
+  color: var(--text-dim);
 }
 
-/* 运行图标（2026-10-24 晚第三次改）：与垃圾桶互换位置后独立成一颗 32×32 按钮，
-   默认无底色、无描边，悬停才浮出 --icon-hover-bg。 */
+/* 单条运行按钮：28×28、6px 圆角，悬停浮出 --icon-hover-bg */
 .icon-btn.icon-btn--run {
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   border-radius: 6px;
   padding: 0;
   color: var(--text-dim);
@@ -441,14 +409,11 @@ const timing = computed(() => caseTimingText(props.testCase))
 }
 
 .icon-btn--toggle {
-  /* 箭头自己占住左侧 0..22px 那一格，标题、标签、代码文字统一从 22px 起
-     （见 .card__head / TestCaseBody 的 .card__body）。-8px 的右外边距把「按钮宽度 + 头栏 gap」
-     这笔账压回 22px；少了它标题会被 gap 推到 30px，左侧四行字的起点就散了。
-     内边距归零（2026-10-06 先在这一颗上补，2026-10-26 收进 .icon-btn 底座）：<button>
-     默认的 1px 6px 会把 17px 的 svg 顶到内容区左侧，墨迹从 6.75px 偏到 10.25px，箭头
-     看着像掉出了自己的格子。这里保留这条显式声明 —— 它与上面的 margin 一起构成「箭头
-     占住左侧 0..22px 那一格」的完整定位，别因为底座已经有了就删掉。 */
-  margin: 0 -8px 0 0;
+  /* 折叠箭头向左微收 4px，让 16px 字形的墨迹左沿贴齐下方迷你编辑器卡片左缘；
+     右收 2px 与标题热区紧邻。 */
+  width: 20px;
+  height: 20px;
+  margin: 0 -2px 0 -4px;
   padding: 0;
   transition: color 150ms var(--ease-fade);
 }
@@ -547,21 +512,10 @@ const timing = computed(() => caseTimingText(props.testCase))
    正文那一侧的让步（.card__body / .io / .ta / .out / .ionote）在 TestCaseBody 里。 */
 @container (max-width: 22.5rem) {
   .card__head {
-    gap: 6px;
-    /* 左内边距与基础值同为 0：省宽度的活交给右边（8 → 6），左边一让，
-       折叠箭头和整列文字的左轨就会跟着横跳，而它才是这一行的起点。
-       纵向 2px 同基础值：头栏高度由 32px 的幽灵按钮撑住。 */
-    padding: 2px 6px 2px 0;
+    gap: 5px;
+    padding: 2px 0;
   }
 
-  /* gap 收到 6 之后，箭头右侧的负外边距也要同步收 2px，
-     标题才仍从 22px 起（22 + gap + margin-right = 22）。 */
-  .card__head .icon-btn--toggle {
-    margin-right: -6px;
-  }
-
-  /* 「结果待重测」换短称：全称五个字在这一档会和标题一起截断（实测 110% 缩放、
-     300px 容器下标题只剩「样…」），短称把省下的宽度还给标题；再窄一档整条隐藏。 */
   .stale__full {
     display: none;
   }
@@ -570,34 +524,21 @@ const timing = computed(() => caseTimingText(props.testCase))
     display: inline;
   }
 
-  /* 短称也放不下时（带运行耗时的最窄一段）先挤它、别挤标题：标题是这张卡的身份，
-     待重测只是提醒，还有面板页头的 ?/N 与卡片降透明度兜着（2026-10-24 实测 270px 容器）。 */
   .stale {
     flex-shrink: 4;
   }
 }
 
-/* 短称也装不下的一档：整条让掉，把宽度还给标题。「结论已过期」仍有面板页头的 ?/N
-   与卡片降透明度在说。阈值按容器**内容盒**算（.cases 有 8px 横向内边距，比外宽小 16px），
-   界线取在实测折点上：276px 内容宽短称还装得下、272px 标题与短称就开始一起折，
-   故 17rem = 272px 起隐藏。 */
 @container (max-width: 17rem) {
   .stale {
     display: none;
   }
 }
 
-/* 再挤一档：间距收到最小，把宽度省给运行耗时与徽标。
-   徽标不藏：AC / WA 是这一行唯一的判定结论。「结果待重测」已在 17rem 那档整条让掉。 */
 @container (max-width: 15.625rem) {
   .card__head {
     gap: 4px;
-    padding: 2px 5px 2px 0;
-  }
-
-  /* 同上：负外边距跟住 gap，左轨仍是 22px */
-  .card__head .icon-btn--toggle {
-    margin-right: -4px;
+    padding: 2px 0;
   }
 }
 </style>

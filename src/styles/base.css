@@ -266,8 +266,9 @@
   /* 内部描边统一纯中性白：只用于卡片 / 列表 / 控件的内部分隔，绝不给岛屿外圈线。 */
   --border: rgba(255, 255, 255, 0.14);
   --border-soft: rgba(255, 255, 255, 0.08);
-  /* 评测栏「迷你编辑器」：顶条只比正文亮 2.4%；边界一条 4.5% 白微缝；
-     行号槽 20% 白；WA 只染错行（浅红底 + 行首 2px 指示条）。 */
+  /* 评测栏「迷你编辑器」：正文走相对暗槽 --bg-field；顶条只比正文亮 2.4%；
+     边界一条 4.5% 白微缝；行号槽 20% 白；WA 只染错行（浅红底 + 行首 2px 指示条）。 */
+  --io-field-bg: var(--bg-field);
   --io-head-bg: color-mix(in srgb, #fff 2.4%, var(--bg-editor-pane));
   --io-card-line: rgba(255, 255, 255, 0.045);
   /* 正文区顶部内阴影（b8819dc 加的凹槽感）：深色用 28% 黑压出一道暗沿；
@@ -892,12 +893,13 @@
 
   --border: rgba(0, 0, 0, 0.15);
   --border-soft: rgba(0, 0, 0, 0.085);
-  /* 评测栏迷你编辑器（同深色那支）：白底上「提亮」不存在，顶条与微缝用掺黑 */
-  --io-head-bg: color-mix(in srgb, #000 2.5%, var(--bg-editor-pane));
-  --io-card-line: rgba(0, 0, 0, 0.07);
-  /* 同深色那支的几何，浓度按白底重算：顶条下沿已有 7% 微缝，这里只补 4%
-     让正文仍有「嵌进去」的暗示，不叠成一条显眼的深灰线。 */
-  --io-field-top-shade: inset 0 1px 0 rgba(0, 0, 0, 0.04);
+  /* 评测栏迷你编辑器（浅色四主题共用）：正文改与编辑器内芯 --bg-editor-pane 同色，
+     避免大面积输入区压成灰块；顶条压深 3% 与正文拉开轻量层次，微缝 8% 黑干净定边，
+     正文顶沿不再叠加内阴影免与 1px 底边叠重。 */
+  --io-field-bg: var(--bg-editor-pane);
+  --io-head-bg: color-mix(in srgb, #000 3%, var(--bg-editor-pane));
+  --io-card-line: rgba(0, 0, 0, 0.08);
+  --io-field-top-shade: none;
   --io-gutter: rgba(0, 0, 0, 0.24);
   --io-empty: rgba(0, 0, 0, 0.25);
   --diff-line-bg: rgba(239, 68, 68, 0.1);

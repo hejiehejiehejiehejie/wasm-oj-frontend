@@ -1097,20 +1097,20 @@ defineExpose({ syncHeight })
               <button
                 type="button"
                 class="icon-btn"
-                :title="t('tests.card.paste')"
-                :disabled="locked"
-                @click="pasteIntoField('input')"
-              >
-                <AppIcon name="clipboard" :size="12" />
-              </button>
-              <button
-                type="button"
-                class="icon-btn"
                 :title="t('tests.card.copy')"
                 :disabled="!testCase.input"
                 @click="copyText(testCase.input)"
               >
                 <AppIcon name="copy" :size="12" />
+              </button>
+              <button
+                type="button"
+                class="icon-btn"
+                :title="t('tests.card.paste')"
+                :disabled="locked"
+                @click="pasteIntoField('input')"
+              >
+                <AppIcon name="clipboard" :size="12" />
               </button>
               <button
                 type="button"
@@ -1201,20 +1201,20 @@ defineExpose({ syncHeight })
                 <button
                   type="button"
                   class="icon-btn"
-                  :title="t('tests.card.paste')"
-                  :disabled="locked"
-                  @click="pasteIntoField('expected')"
-                >
-                  <AppIcon name="clipboard" :size="12" />
-                </button>
-                <button
-                  type="button"
-                  class="icon-btn"
                   :title="t('tests.card.copy')"
                   :disabled="!testCase.expectedOutput"
                   @click="copyText(testCase.expectedOutput)"
                 >
                   <AppIcon name="copy" :size="12" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn"
+                  :title="t('tests.card.paste')"
+                  :disabled="locked"
+                  @click="pasteIntoField('expected')"
+                >
+                  <AppIcon name="clipboard" :size="12" />
                 </button>
                 <button
                   type="button"
@@ -1526,7 +1526,7 @@ defineExpose({ syncHeight })
 .buffer {
   position: relative;
   min-height: 0;
-  background: var(--bg-field);
+  background: var(--io-field-bg);
   box-shadow: var(--io-field-top-shade);
 }
 
@@ -1544,7 +1544,7 @@ defineExpose({ syncHeight })
 /* 正文里这两颗是 22×22 的小格（头栏那两颗是 24×24）——
    组件拆开后 .icon-btn 的底座仍留在 TestCaseCard 上，这里必须自带一份，
    否则正文里的按钮会退回 <button> 的 UA 默认样式（渐变底 + 边框）。
-   2026-12-02：静止态提到 0.85，让粘贴 / 复制 / 清空与标题文字同属一档柔和亮灰；
+   2026-12-02：静止态提到 0.85，让复制 / 粘贴 / 清空与标题文字同属一档柔和亮灰；
    字段悬停 0.95，按钮悬停 / 按下才到全亮，层级仍清楚。 */
 .icon-btn {
   display: inline-grid;
@@ -1915,7 +1915,7 @@ defineExpose({ syncHeight })
   border-radius: 6px;
   /* 2026-12-01：评测卡片改走相对暗槽 --bg-field（纯黑 26%），
      在停靠 / 悬浮两种岛面上都稳定下陷。 */
-  background: var(--bg-field);
+  background: var(--io-field-bg);
   overflow: hidden;
   transition: border-color 0.14s ease;
 }
@@ -2102,7 +2102,7 @@ defineExpose({ syncHeight })
      这是嵌在 10px 岛里的子卡片，6px 正好是「外框减内距」的同心档。 */
   border-radius: 6px;
   /* 2026-12-01：迷你编辑器卡片走相对暗槽，不再写死 #11151e。 */
-  background: var(--bg-field);
+  background: var(--io-field-bg);
   overflow: hidden;
 }
 
@@ -2117,7 +2117,7 @@ defineExpose({ syncHeight })
   border: 1px solid var(--io-card-line);
   border-radius: 6px;
   /* 输出对比卡同样用相对暗槽，保证期望 / 实际文本对比度。 */
-  background: var(--bg-field);
+  background: var(--io-field-bg);
   overflow: hidden;
 }
 

@@ -254,20 +254,12 @@ const showVerdict = computed(() => !props.runBlocked && props.cases.length > 0)
 const narrowSidebar = computed(() => !isPane.value && isNarrowLayout())
 
 /**
- * 紧凑底栏是否成立（2026-11-20 方案二）：左右停靠的评测岛、窄屏侧栏，或侧栏的分项标签
- * 视图（整岛方案已整合进侧栏，正文 / 页签 / 底栏共用同一套）。
- * 列表流空着时不换 —— 末尾那颗「添加样例」正需要多出来的高度，而且底栏左侧会是一颗
- * 与空态状态重复的「无测试用例」。
- * 分项标签空态曾用紧凑底栏（2026-11-21 用户要求），2026-11-24 改为**底栏整体隐藏**：
- * 0 个样例时置灰的「运行全部」没有交互价值，空态区块下面空出来更舒展
- * （见模板里两处 `cases.length` 守卫）。
+ * 紧凑底栏是否成立：左右停靠的评测岛、窄屏侧栏，以及宽屏侧栏（卡片流与分项标签统一采用
+ * 同款紧凑底栏：右对齐「提交 + 运行（分项）+ 运行全部」柔光微胶囊；0 个样例时整条隐藏）。
+ * 只有底部横跨评测岛在卡片流下走 compactActions（把动作条 Teleport 进 42px 岛页头）。
  */
 const verticalBar = computed(
-  () =>
-    (props.cases.length > 0 || caseView.value === 'tabs') &&
-    (props.verticalDock ||
-      narrowSidebar.value ||
-      (!isPane.value && caseView.value === 'tabs')),
+  () => props.cases.length > 0 && (props.verticalDock || narrowSidebar.value || !isPane.value),
 )
 
 /**
@@ -448,22 +440,14 @@ const elapsedText = computed(() => {
       class="cases"
       :class="{
         'is-empty': !cases.length,
-        'is-tabs-empty': !cases.length && caseView === 'tabs',
       }"
     >
       <li v-if="!cases.length" class="empty">
-        <!-- 空态（2026-11-24 用户要求）：正常空态**不再写「暂无样例」这行标题** ——
-             「一条用例都没有」是最显然的状态，这句话只是占了黄金分割点。现在只留
-             「添加样例」按钮 + 抓样提示，一屏很轻。
-             唯一例外是跑不了（`runBlocked` 非空）：那行换成闸门原因
-             （「非代码文件无法运行」/「没有打开的文件」，App 各给一句），因为这时
-             连添加按钮都不出现；不说明原因，用户就不知道发生了什么。
-             列表流仍是原来的「底部通栏 Add New」。 -->
+        <!-- 空态（卡片流与分项标签统一）：正常空态只留居中的「添加样例」按钮 + 抓样提示；
+             跑不了（`runBlocked` 非空）时展示闸门原因、隐藏添加按钮。 -->
         <p v-if="runBlocked" class="empty__title">{{ runBlocked }}</p>
-        <!-- 分项标签空态的主操作（方案三）：实心高对比，「点这里开始」的确定感。
-             跑不了（`runBlocked`）时不画 —— 与列表末尾、页脚两颗按钮的闸门一致。 -->
         <button
-          v-if="caseView === 'tabs' && !runBlocked"
+          v-if="!runBlocked"
           type="button"
           class="empty__add"
           :disabled="running"
@@ -513,16 +497,9 @@ const elapsedText = computed(() => {
         @run="emit('run-one', $event)"
       />
 
-      <!-- 添加用例：从页脚挪到列表末尾（2026-10-23，用户：「移到样例栏中去，
-           到所有样例的后面」）。它是这条列表的收尾项；2026-11-10 起不再通栏，
-           左右各让 12 / 6，与卡片里 INPUT / Expected 那些框同宽（见 .cases__add 那条注释）。
-           `flex: 0 0 auto` 不能省：卡片也靠同一条避免被压扁（见 .card 的头注），
-           用例一多、列表开始滚动时它同样不该被压。
-           空列表时它由 .cases.is-empty 推回列表底部（见样式里那条），
-           与绝对定位在 38.2% 处的空态文案各安其位。
-           ⚠️ `title` 不能省：窄屏下那个 `span` 被隐藏（规则在 Sidebar.vue 的窄屏块里），
-           AppIcon 是 aria-hidden，没有它这颗按钮就成了一个没有名字的图标按钮。 -->
-      <li v-if="!runBlocked" class="cases__add">
+      <!-- 卡片流列表末尾的「添加样例」：仅在已有样例时渲染（0 个样例由空态 .empty__add 承接），
+           左右与上方迷你编辑器卡片对齐。 -->
+      <li v-if="!runBlocked && cases.length" class="cases__add">
         <button
           class="add"
           :title="addTitle"
@@ -569,7 +546,11 @@ const elapsedText = computed(() => {
          全跑是唯一的绿色焦点钮并放在最右收口，不再让两颗绿钮互相抢焦点。
          2026-11-24（用户要求）：0 个样例时整条底栏不渲染 —— 置灰的「运行全部」
          没有交互价值，空态区块下面空出来，视觉更舒展。 -->
-    <footer v-if="verticalBar && cases.length" class="panel__foot is-vertical">
+    <footer
+      v-if="verticalBar && cases.length"
+      class="panel__foot is-vertical"
+      :class="{ 'is-more-below': moreBelow }"
+    >
       <div class="panel__foot-status">
         <p v-if="footBlocked" class="run-blocked">{{ footBlocked }}</p>
         <template v-else-if="showVerdict && cases.length && (isPane || narrowSidebar)">
@@ -795,45 +776,23 @@ const elapsedText = computed(() => {
   flex: 1 1 auto;
   min-height: 0;
   margin: 0;
-  /* 横向 8px：列表与面板分隔条之间的留白。卡片自身已无外框（2026-10-24 晚），
-     这 8px 现在只剩一件事：不让代码面贴上分隔条。
-     顶部单独给 0（2026-10-13，用户要求「首个样例与首个文件离页头一样远」）：
-     卡片头行自带 7px 上内边距 + 头行内容（22px 的折叠箭头盒）居中，所以卡片盒顶留 8px
-     时首行墨迹比文件树低 10px。去掉这 8px 后——卡片头行盒顶 7px、内容中心 18px——
-     与文件树（.explorer__tree 顶 6px、行文字中心 18px）两个口径同时对上（各差 1px）。
-     ⚠️ 别把顶部补回 8px 去「和左右对齐」：左右那 8px 是给列表的横向余量，
-     纵向没有对应的东西，补回来首行就又低 8px。 */
-  padding: 0 8px 8px;
+  /* 横向留白与分项标签（.case-viewport）、评测岛页头 / 底栏共用 --pane-px：
+     侧栏 / 纵向评测岛 10px，底部横跨评测岛 12px，卡片头栏、迷你编辑器与末尾添加钮落在同一条左右线上。 */
+  padding: 4px var(--pane-px, 10px) 10px;
   list-style: none;
   display: flex;
   flex-direction: column;
-  /* 留白即边界，且留白要匀（2026-10-24 晚）：卡片底色、外框、头部分隔线全部撤掉后，
-     样例与样例之间只靠空白分开。2026-10-24 深夜底部那条单线也去掉，间距保持原样。
-     账目：上侧 = .card__body 的下内边距 10 + .card 自身的下内边距 10 = 20；
-     下侧 = 这里的 gap 10 + 下一张头栏的上内边距 2 + 标题在 32px 行内的居中余量约 8 = 20。
-     改 gap 就要同步改那两处内边距，否则上下两半会一胖一瘦。 */
   gap: 10px;
   overflow-y: auto;
   overflow-x: hidden;
-  /* 原生滚动条藏掉，由 useOverlayScrollbar 那条滑块接手（2026-10-13）：原生那条占掉 11px，
-     卡片宽度会随它出现 / 消失变一下、折行位置跟着跳。标准属性 + 旧内核伪元素各写一条 */
   scrollbar-width: none;
   container-type: inline-size;
-  /* 空态那行字是绝对定位的（见 .empty），这里给它一个基准盒 */
   position: relative;
 }
 
 .cases::-webkit-scrollbar {
   width: 0;
   height: 0;
-}
-
-/* 岛内列表：横向留白交给 `.card__body` 的 --pane-px（底部 12 / 纵向 10），
-   这里归零，页头 gripping/标签的左沿才与正文第一列盒面同一条线。
-   侧栏不经过这一支（.panel 无 is-pane），8px 原样保留。 */
-.panel.is-pane .cases {
-  padding-left: 0;
-  padding-right: 0;
 }
 
 /* 空态（2026-10-06 照参照稿改；2026-10-11 改定位）：一行居中的淡灰字。
@@ -984,56 +943,33 @@ button.empty__link {
   text-decoration-thickness: 2px;
 }
 
-/* 列表末尾那条「添加测试样例」（2026-10-23 从页脚搬进来）。
-   `flex: 0 0 auto` 与卡片同一条纪律：列表溢出时不许被压矮。
-   上下留白：gap 10 + 这里的 margin-top 10 = 20，与样例之间的「线到下一块」同距；
-   底部 padding 8 由 .cases 出 —— 它不再是页脚里那颗需要自己撑间距的按钮。
-
-   左右 12 / 6（2026-11-10，用户：「添加测试样例的按钮宽度调整为与上方的输入框宽度相同」）：
-   它原先是通栏的 —— 宽度等于 .cases 内容盒整宽，比卡片的代码面左边多出 12、右边多出 6，
-   那 12 / 6 正是 .card__body 的 `padding: 0 6px 10px 12px`（见 TestCaseCard）。现在收进
-   同一条轨：左边 12 接上标签与代码文字那条 22px 左轨（12 + 1 描边 + 9 内边距），右边 6 与
-   代码面同止，于是这颗按钮的外框（含自身的 1px 虚线）与上方 .ta / .out 的外框等宽 ——
-   300px 面板下实测两者都是 266px（原先按钮是 284）。
-   ⚠️ 宽度账写在这一层 li、别挪到 .add 上：按钮自己是 `width: 100%`，与页脚 .submit-wrap
-   一个套路（外层定框、内层撑满）；给按钮加左右 margin 会和它的禁用态 / hover 边框算式打架。 */
+/* 列表末尾那条「添加样例」：与上方迷你编辑器卡片同宽（左右归零，由 .cases 统一留白）。 */
 .cases__add {
   flex: 0 0 auto;
-  margin: 10px 6px 0 12px;
-}
-
-/* 空列表：按钮落回列表底部（也就是它原先在页脚正上方的位置）。
-   空态文案是绝对定位在 38.2% 的，不占布局；这里靠 auto 外边距把这一项推到底，
-   没有它按钮会紧贴列表顶端，看起来像是「空列表里孤零零一颗按钮」。 */
-.cases.is-empty .cases__add {
-  margin-top: auto;
-}
-
-/* 分项标签空态已经有中心那颗主操作（见 .empty__add），列表末尾的通栏 Add New
-   不再出现 —— 同一片空白里不放两个添加入口。 */
-.cases.is-tabs-empty .cases__add {
-  display: none;
+  margin: 2px 0 0;
 }
 
 .add {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
+  gap: 6px;
   width: 100%;
   height: 32px;
   border-radius: 6px;
-  font-size: 12.5px;
-  /* 参考稿那种「Add New」框（2026-10-23，用户要求）：整宽、无底色、一圈极细虚线，
-     「+ 添加测试样例」居中 —— 它读起来是列表末尾预留的一行空位，而不是又一颗彩色按钮。
-     文字退到 --text-dim：虚线已经交代了「这里能加东西」，不必再靠颜色喊。 */
+  font-size: 12px;
+  font-weight: 500;
   color: var(--text-dim);
   background: transparent;
-  border: 1px dashed var(--border-hairline);
-  transition: border-color 0.16s ease, color 0.16s ease;
+  border: 1px dashed var(--border-soft);
+  transition:
+    background-color 150ms var(--ease-fade),
+    border-color 150ms var(--ease-fade),
+    color 150ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .add:hover:not(:disabled) {
+  background: var(--bg-hover-soft);
   color: var(--text);
   border-color: var(--border);
 }
@@ -1092,9 +1028,16 @@ button.empty__link {
   justify-content: space-between;
   gap: 10px;
   padding: 8px var(--pane-px, 10px) var(--pane-px, 10px);
-  border-top: 0;
+  /* 与常规页脚共用「还有下文」发丝线语汇：列表未滚到底时浮出 1px 柔和分隔，
+     滚动到底或分项视图满高无溢出时保持透明、零高度抖动。 */
+  border-top: 1px solid transparent;
+  transition: border-color 150ms var(--ease-fade);
   /* 底栏自己作为容器：岛被拖窄时按它的可用宽度收按钮文案（见下面 @container 那条） */
   container-type: inline-size;
+}
+
+.panel__foot.is-vertical.is-more-below {
+  border-top-color: var(--border-soft);
 }
 
 /* 侧栏分项视图（非评测岛）：内容左右留白与纵向评测岛一致，统一 10px。
@@ -1326,18 +1269,18 @@ button.empty__link {
    实测只需约 172px 内容宽。带提交钮时多 36px + 一个间距，14rem；没有提交钮时
    11.5rem 才真的放不下，都不必跟岛一起在 17rem 提前收。 */
 @container (max-width: 14rem) {
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one__label,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all__label {
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one__label,
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all__label {
     grid-template-columns: 0fr;
   }
 
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one__label > .run-btn__text,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all__label > .run-btn__text {
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one__label > .run-btn__text,
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all__label > .run-btn__text {
     opacity: 0;
   }
 
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-one,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap) .btn-run-all {
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one,
+  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all {
     min-width: 28px;
     padding: 0;
     column-gap: 0;
@@ -1405,6 +1348,14 @@ button.empty__link {
 
 .panel__foot-row.is-compact .submit-inline {
   width: var(--head-ctrl-h, 26px);
+  color: var(--text-dim);
+  background: transparent;
+  border-color: transparent;
+}
+
+:where(html.is-hoverable) .panel__foot-row.is-compact .submit-inline:hover:not(:disabled) {
+  background: var(--icon-hover-bg);
+  color: var(--text);
 }
 
 .panel__foot-row.is-compact .run-inline {
