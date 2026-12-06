@@ -49,6 +49,7 @@ import { IS_WEB } from './platform.js'
 export const SYNC_KEYS = [
   'cp.editorSettings', // 编辑器偏好（含主题）
   'cp.editorSettingsVersion', // 存档版本号，一起带过去，免得新设备又跑一次主题迁移
+  'cp.ambientThemes', // 深色主题背景微光的按主题色相预设与彩度覆盖
   'cp.shortcuts', // 站点内快捷键绑定
   'cp.uiScale', // 界面缩放
   'cp.uiLocale', // 界面语言

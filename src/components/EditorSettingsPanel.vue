@@ -138,7 +138,16 @@ import {
   THEMES,
   WHITESPACE_MODES,
   WRAP_MODES,
+  themeSupportsAmbient,
 } from '../services/editorOptions.js'
+import {
+  AMBIENT_CHROMA_LEVELS,
+  AMBIENT_PRESETS,
+  getThemeAmbient,
+  resetThemeAmbient,
+  setThemeAmbientChroma,
+  setThemeAmbientPreset,
+} from '../services/ambientSettings.js'
 import {
   TEMPLATE_LANGUAGE_IDS,
   TEMPLATE_MAX_LENGTH,
@@ -561,9 +570,19 @@ const APPEARANCE_ROWS = [
     control: 'themeGrid',
     options: THEMES,
   },
+  {
+    key: 'ambient',
+    labelKey: 'settings.appearance.ambient.label',
+    hintKey: 'settings.appearance.ambient.hint',
+    control: 'ambient',
+    when: () => themeSupportsAmbient(props.settings.theme),
+    isModified: () => currentAmbient.value.isModified,
+  },
   ...SHELL_ROWS,
   ...CODE_IMAGE_ROWS,
 ]
+
+const currentAmbient = computed(() => getThemeAmbient(props.settings.theme))
 
 /**
  * 此刻要画的那几行 = 表里通过 `when` 的那些（与设置菜单 `SETTINGS_MENU_ROWS` 同一套口径，
@@ -2360,6 +2379,7 @@ function rangeOf(row) {
 
 /** 该行是否偏离默认值——决定行左侧那条「已改动」指示线亮不亮 */
 function isModified(row) {
+  if (typeof row.isModified === 'function') return row.isModified()
   return props.settings[row.key] !== EDITOR_SETTINGS_DEFAULTS[row.key]
 }
 
@@ -2873,6 +2893,7 @@ function confirmUnbind() {
           <component
             :is="
               row.control === 'themeGrid' ||
+              row.control === 'ambient' ||
               row.control === 'toggle' ||
               !row.control ||
               row.control === 'switch'
@@ -2884,8 +2905,12 @@ function confirmUnbind() {
               `setting-row--${row.control || 'switch'}`,
               { 'is-modified': isModified(row) },
             ]"
-            :role="row.control === 'themeGrid' ? 'group' : undefined"
-            :aria-label="row.control === 'themeGrid' ? t(row.labelKey) : undefined"
+            :role="row.control === 'themeGrid' || row.control === 'ambient' ? 'group' : undefined"
+            :aria-label="
+              row.control === 'themeGrid' || row.control === 'ambient'
+                ? t(row.labelKey)
+                : undefined
+            "
           >
             <template v-if="!row.control || row.control === 'switch'">
               <span v-if="!row.hideLabel && row.hintKey" class="setting-row__head">
@@ -2949,6 +2974,75 @@ function confirmUnbind() {
                       </span>
                       <span class="theme-card__name">{{ t(item.labelKey) }}</span>
                     </button>
+                  </span>
+                </span>
+
+                <span v-else-if="row.control === 'ambient'" class="ambient-control">
+                  <span class="ambient-presets">
+                    <button
+                      type="button"
+                      class="ambient-chip"
+                      :class="{ 'is-on': currentAmbient.preset === 'auto' }"
+                      :aria-pressed="currentAmbient.preset === 'auto'"
+                      @click="setThemeAmbientPreset(settings.theme, 'auto')"
+                    >
+                      <span
+                        class="ambient-dot"
+                        :style="{ '--swatch-hue': currentAmbient.defaultHue }"
+                        aria-hidden="true"
+                      ></span>
+                      <span>{{ t('settings.appearance.ambient.followTheme') }}</span>
+                    </button>
+
+                    <button
+                      v-for="preset in AMBIENT_PRESETS"
+                      :key="preset.id"
+                      type="button"
+                      class="ambient-swatch"
+                      :class="{ 'is-on': currentAmbient.preset === preset.id }"
+                      :aria-pressed="currentAmbient.preset === preset.id"
+                      :aria-label="t(preset.labelKey)"
+                      :title="t(preset.labelKey)"
+                      @click="setThemeAmbientPreset(settings.theme, preset.id)"
+                    >
+                      <span
+                        class="ambient-dot"
+                        :style="{ '--swatch-hue': preset.hue }"
+                        aria-hidden="true"
+                      ></span>
+                    </button>
+
+                    <button
+                      v-if="currentAmbient.isModified"
+                      type="button"
+                      class="ambient-reset"
+                      @click="resetThemeAmbient(settings.theme)"
+                    >
+                      {{ t('settings.appearance.ambient.reset') }}
+                    </button>
+                  </span>
+
+                  <span class="ambient-chroma">
+                    <span class="ambient-chroma__label">
+                      {{ t('settings.appearance.ambient.chroma') }}
+                    </span>
+                    <span
+                      class="ambient-levels"
+                      role="group"
+                      :aria-label="t('settings.appearance.ambient.chroma')"
+                    >
+                      <button
+                        v-for="level in AMBIENT_CHROMA_LEVELS"
+                        :key="level.id"
+                        type="button"
+                        class="ambient-level"
+                        :class="{ 'is-on': currentAmbient.chroma === level.id }"
+                        :aria-pressed="currentAmbient.chroma === level.id"
+                        @click="setThemeAmbientChroma(settings.theme, level.id)"
+                      >
+                        {{ t(level.labelKey) }}
+                      </button>
+                    </span>
                   </span>
                 </span>
 
@@ -5027,6 +5121,157 @@ function confirmUnbind() {
 .theme-card.is-on .theme-card__name {
   color: var(--text);
   font-weight: 500;
+}
+
+/* 背景微光控件（跟随主题 + 6 颗精选色点 + 彩度滑条）：与主题色卡共用扁平 6px/4px 圆角语言 */
+.setting-row--ambient {
+  align-items: stretch;
+  gap: 10px;
+}
+
+.setting-row--ambient .setting-row__control {
+  width: 100%;
+}
+
+.ambient-control {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+}
+
+.ambient-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ambient-chip,
+.ambient-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--settings-surface);
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease-fade),
+    background-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade);
+}
+
+.ambient-chip {
+  gap: 6px;
+  padding: 0 9px;
+}
+
+.ambient-swatch {
+  width: 28px;
+  padding: 0;
+}
+
+:where(html.is-hoverable) .ambient-chip:hover,
+:where(html.is-hoverable) .ambient-swatch:hover {
+  border-color: var(--border);
+  background: var(--settings-row-hover);
+  color: var(--text);
+}
+
+.ambient-chip:focus-visible,
+.ambient-swatch:focus-visible,
+.ambient-level:focus-visible,
+.ambient-reset:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.ambient-chip.is-on,
+.ambient-swatch.is-on,
+.ambient-level.is-on {
+  border-color: var(--accent);
+  background: var(--accent-face-soft);
+  color: var(--text);
+}
+
+.ambient-dot {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: oklch(0.62 0.19 var(--swatch-hue));
+  flex: 0 0 auto;
+}
+
+.ambient-chip .ambient-dot {
+  width: 10px;
+  height: 10px;
+}
+
+.ambient-reset {
+  margin-left: auto;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 140ms var(--ease-fade),
+    background-color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .ambient-reset:hover {
+  background: var(--settings-row-hover);
+  color: var(--text);
+}
+
+.ambient-chroma {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ambient-chroma__label {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.ambient-levels {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ambient-level {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 6px;
+  background: var(--settings-surface);
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease-fade),
+    background-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .ambient-level:hover {
+  border-color: var(--border);
+  background: var(--settings-row-hover);
+  color: var(--text);
 }
 
 /* 动作行（按钮 / 快捷键录制框 / 链接）：实体列表保留简洁左文右控件横排 */

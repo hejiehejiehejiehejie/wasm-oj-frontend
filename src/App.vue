@@ -97,6 +97,8 @@ import {
 } from './services/notifications.js'
 import { initSettingsUndo } from './services/settingsUndo.js'
 import { editorSettings, updateEditorSettings } from './services/editorSettings.js'
+// 模块求值阶段立即把当前主题的 data-ambient / --ambient-hue / --ambient-chroma 挂上 <html>
+import './services/ambientSettings.js'
 import { isFullscreen } from './composables/useSystemStatus.js'
 import { testsGuideLayout } from './services/testsGuide.js'
 import {
@@ -2485,34 +2487,60 @@ onBeforeUnmount(() => {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  /* 壳层 = 曜石中性黑底 + 两层无模糊广角环境微光（2026-12-02）。
-     光源圆心藏在视口上下边缘之外，左右对称：顶部的「天光」横扫整个壳层，
-     底部的「托光」承接图标轨与操作栏；侧边栏在左 / 在右、展开 / 折叠都不跳变。
-     侧边栏展开时通过纯 Alpha 透明混合透出这层静态渐变；不使用 backdrop-filter，
-     也不跑任何常驻动画。
-     **2026-12-02 从 .workspace 搬到 .app**：安卓状态栏改为透明沉浸后，这层光必须
-     从**屏幕最上沿**（含状态栏 / 安全区）就开始铺，一直透到时间、Wi-Fi、电量图标
-     背后 —— 挂在 .workspace 上时，状态栏那截是 html 的平涂画布色，会在栏底重新
-     切出一道横缝。挂在 .app 上之后，状态栏与下方编辑区看到的是同一张渐变。 */
-  background-color: var(--canvas-bg);
-  background-image:
-    /* 1. 正顶广角主天光：灯芯藏在顶边外 -26%，135% 宽幅均匀横扫顶部与两侧 */
+  /* 壳层 = 曜石中性黑底 + 四层无模糊对称深色相氛围光（2026-12-06 方案二 · 色相分层）：
+     不再靠发白的高明度灰去「提亮」画布，而是用低明度、带明显色相的宝石暗光（深靛 / 钴蓝 /
+     暮紫 / 深松青）拉开画布与中性岛面的视觉层次；感知亮度（Y）始终严格低于 Z=1 岛面，
+     无需任何 1px 描边即可保住 Zero-Border 10px 圆角与 6px 分屏缝的清晰分界：
+     1. 天顶色晕核（50% -18%）：顶中柔和主色相漫射；
+     2. 左右双肩深色相漫射（6% -6% / 94% -6%）：严格左右对称，照亮图标轨与半透明侧栏上半区，
+        侧边栏停靠在左 / 在右、展开 / 折叠均零跳变；
+     3. 底部对位色温回弹（50% 114%）：邻近色温轻托底部，避免中下段单调死黑。
+     整组光层收拢到局部自定义属性 --canvas-ambient，常规 / standalone / fullscreen
+     三处复用同一份公式。无 backdrop-filter，无常驻动画。
+     **2026-12-02 从 .workspace 搬到 .app**：安卓状态栏透明沉浸后，光从屏幕最上沿就开始铺，
+     一直透到状态栏图标背后，状态栏与下方编辑区看到的是同一张渐变。 */
+  --canvas-ambient:
+    /* 1. 天顶色晕核：6 段缓出曲线，低明度色相自顶边外 -18% 柔和铺开 */
     radial-gradient(
-      ellipse 135% 78% at 50% -26%,
-      var(--canvas-glow-primary) 0%,
-      color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
-      color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
-      color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
+      ellipse 76% 52% at 50% -18%,
+      var(--canvas-glow-core) 0%,
+      color-mix(in srgb, var(--canvas-glow-core) 72%, transparent) 18%,
+      color-mix(in srgb, var(--canvas-glow-core) 42%, transparent) 38%,
+      color-mix(in srgb, var(--canvas-glow-core) 19%, transparent) 60%,
+      color-mix(in srgb, var(--canvas-glow-core) 6%, transparent) 80%,
       transparent 100%
     ),
-    /* 2. 正底远景托光：灯芯藏在底边外 118%，柔和承接底部图标与操作栏 */
+    /* 2. 左肩深色相漫射：贴顶外缘轻拂左侧图标轨与半透明侧栏上半区 */
     radial-gradient(
-      ellipse 115% 68% at 50% 118%,
-      var(--canvas-glow-secondary) 0%,
-      color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
-      color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
+      ellipse 54% 68% at 6% -6%,
+      var(--canvas-glow-shoulder) 0%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 70%, transparent) 20%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 38%, transparent) 42%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 15%, transparent) 66%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 4%, transparent) 84%,
+      transparent 100%
+    ),
+    /* 3. 右肩深色相漫射：与左肩严格镜像对称 */
+    radial-gradient(
+      ellipse 54% 68% at 94% -6%,
+      var(--canvas-glow-shoulder) 0%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 70%, transparent) 20%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 38%, transparent) 42%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 15%, transparent) 66%,
+      color-mix(in srgb, var(--canvas-glow-shoulder) 4%, transparent) 84%,
+      transparent 100%
+    ),
+    /* 4. 底部对位色温回弹：柔和承接底部图标与操作栏 */
+    radial-gradient(
+      ellipse 110% 56% at 50% 114%,
+      var(--canvas-glow-bounce) 0%,
+      color-mix(in srgb, var(--canvas-glow-bounce) 66%, transparent) 22%,
+      color-mix(in srgb, var(--canvas-glow-bounce) 34%, transparent) 46%,
+      color-mix(in srgb, var(--canvas-glow-bounce) 12%, transparent) 72%,
       transparent 100%
     );
+  background-color: var(--canvas-bg);
+  background-image: var(--canvas-ambient);
   /* 独立应用里页面铺满整屏（viewport-fit=cover）：
      · 顶部优先吃安卓壳注入的 --status-bar-inset（原生 WindowInsets 实测值，横竖屏
        都会重发），取不到时回退 env(safe-area-inset-top) —— WebView 的系统栏不含在
@@ -2523,14 +2551,19 @@ onBeforeUnmount(() => {
     env(safe-area-inset-right) 0 env(safe-area-inset-left);
 }
 
+/* 关闭微光时直接跳过壳层渐变绘制 */
+html[data-ambient='off'] .app {
+  background-image: none;
+}
+
 /* PWA / 触屏顶部衔接（2026-12-02）：安卓 PWA（display: standalone）的系统状态栏是一条
    不透明实色栏（取 <meta name="theme-color">，即 --canvas-bg），网页从状态栏正下方 y=0
-   起绘；而 .app 的广角天光在 y=0 处已把底色提亮到约 rgb(22,22,24)，与上方 #070708
-   撞出一道横向亮度台阶。这里在最顶层前置一道**从 100% canvas 起步**的 4 段缓出暗羽化：
-   第一行像素与状态栏像素级同色，再在 34px 内化开到天光，硬缝彻底消失。
+   起绘；而 .app 的棚顶光在 y=0 处已把底色微幅提亮，与上方 --canvas-bg 撞出亮度台阶。
+   这里只在最顶层前置一道**从 100% canvas 起步**的 4 段缓出暗羽化，复用 --canvas-ambient：
+   第一行像素与状态栏像素级同色，再在 34px 内化开到棚顶光，硬缝彻底消失。
    命中条件：PWA 独立窗口（display-mode: standalone，安卓 / 桌面 / iPad 都算）或触屏
    设备（hover:none + pointer:coarse，覆盖手机浏览器与连了键盘 / 触控笔 / 鼠标的平板
-   —— 后者常常不再匹配纯 hover:none）。普通桌面浏览器标签页两条都不命中，保持原天光。 */
+   —— 后者常常不再匹配纯 hover:none）。普通桌面浏览器标签页两条都不命中，保持原棚顶光。 */
 @media (display-mode: standalone), (hover: none) and (pointer: coarse) {
   html[data-ambient='on'] .app {
     background-image:
@@ -2542,29 +2575,13 @@ onBeforeUnmount(() => {
         color-mix(in srgb, var(--canvas-bg) 28%, transparent) 22px,
         transparent 34px
       ),
-      /* 原有正顶广角主天光（参数与上面 .app 那份保持一致） */
-      radial-gradient(
-        ellipse 135% 78% at 50% -26%,
-        var(--canvas-glow-primary) 0%,
-        color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
-        color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
-        color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
-        transparent 100%
-      ),
-      /* 原有正底远景托光（同上） */
-      radial-gradient(
-        ellipse 115% 68% at 50% 118%,
-        var(--canvas-glow-secondary) 0%,
-        color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
-        color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
-        transparent 100%
-      );
+      var(--canvas-ambient);
   }
 }
 
 /* 全屏 PWA（display: fullscreen，2026-12-02）：manifest 已改成 fullscreen，系统状态栏
-   整条隐藏，不再存在「系统栏 vs 天光」的接缝 —— 把上面那条 34px 暗羽化撤掉，让广角
-   月光银天光直接铺到屏幕最顶边、透到透明状态细带（FullscreenStatusBar）背后。
+   整条隐藏，不再存在「系统栏 vs 天光」的接缝 —— 把上面那条 34px 暗羽化撤掉，让棚顶光
+   直接铺到屏幕最顶边、透到透明状态细带（FullscreenStatusBar）背后。
    **顶部 padding 归零**：安卓状态栏 / 挖孔都位于屏幕短边，竖屏时短边在顶部，Chrome
    即使隐藏了系统栏仍会把那条高度报进 env(safe-area-inset-top)（横屏时短边转到左右，
    top 回到 0）—— 继续避让就会在竖屏顶部空出一条。全屏本来就该画到屏幕边缘，细带的
@@ -2575,22 +2592,14 @@ onBeforeUnmount(() => {
   }
 
   html[data-ambient='on'] .app {
-    background-image:
-      radial-gradient(
-        ellipse 135% 78% at 50% -26%,
-        var(--canvas-glow-primary) 0%,
-        color-mix(in srgb, var(--canvas-glow-primary) 78%, transparent) 28%,
-        color-mix(in srgb, var(--canvas-glow-primary) 44%, transparent) 56%,
-        color-mix(in srgb, var(--canvas-glow-primary) 14%, transparent) 82%,
-        transparent 100%
-      ),
-      radial-gradient(
-        ellipse 115% 68% at 50% 118%,
-        var(--canvas-glow-secondary) 0%,
-        color-mix(in srgb, var(--canvas-glow-secondary) 65%, transparent) 34%,
-        color-mix(in srgb, var(--canvas-glow-secondary) 24%, transparent) 66%,
-        transparent 100%
-      );
+    background-image: var(--canvas-ambient);
+  }
+}
+
+/* 系统「降低透明度」兜底：排在 standalone / fullscreen 之后，确保任何显示模式下都彻底停绘 */
+@media (prefers-reduced-transparency: reduce) {
+  html[data-ambient='on'] .app {
+    background-image: none;
   }
 }
 
@@ -2837,7 +2846,7 @@ onBeforeUnmount(() => {
      就盖没了（编辑区同款踩坑，见 `.pane--editor:not(.is-split)::after`）。 */
   position: relative;
   border: none;
-  /* 侧栏底色走 --bg-sidebar：宽屏 + 微光开启时是 78% Alpha 派生，透出壳层渐变；
+  /* 侧栏底色走 --bg-sidebar：宽屏 + 微光开启时是纵向梯度透光（顶 74% / 中 84% / 底 78%），
      其余情况（关闭微光 / 窄屏覆盖抽屉 / oled / contrast / 浅色）回落实底。 */
   background: var(--bg-sidebar);
   /* 岛外影：方案三微重力槽（浅色系生效，深色 none），与编辑区同口径 */

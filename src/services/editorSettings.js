@@ -15,7 +15,6 @@ import {
   EDITOR_SETTINGS_DEFAULTS,
   normalizeEditorSetting,
   themeScheme,
-  themeSupportsAmbient,
 } from './editorOptions.js'
 import { setAutoSaveEnabled } from './autoSave.js'
 import { syncSystemBars } from './systemBars.js'
@@ -155,16 +154,8 @@ watch(
   { immediate: true },
 )
 
-// 氛围微光默认开启：主题变化时同步挂到 <html data-ambient>，让 base.css 用纯 CSS 决定
-// 「是否铺光 / 侧边栏是否微透」。不支持的主题（浅色 / oled / contrast）自动 off。
-// immediate：模块在挂载前求值，首帧就已经带上属性，避免先亮后灭的闪烁。
-watch(
-  () => editorSettings.value.theme,
-  (theme) => {
-    document.documentElement.dataset.ambient = themeSupportsAmbient(theme) ? 'on' : 'off'
-  },
-  { immediate: true },
-)
+// `<html data-ambient>` 与 `--ambient-hue` / `--ambient-chroma` 统一由
+// services/ambientSettings.js 维护（支持按深色主题独立保存预设色相与彩度，彩度 0% 时自动 off）。
 
 // 自动保存的开关跟着偏好走。另外两个离开时点（切页签 / 关页签）在 workspaceStore 里，
 // 窗口失焦与页面切后台这两个只能挂在 DOM 上，见 App.vue 的 onMounted。

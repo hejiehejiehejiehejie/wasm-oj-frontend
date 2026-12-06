@@ -37,18 +37,33 @@
   /* 地面 = **缝色**：壳层 .workspace 的 --canvas-bg 与它同值 #070708；分屏缝与
      图标轨透出的就是这层壳底。oled / contrast 仍为 #000000。 */
   --bg-ground: #070708;
-  /* 壳层画布 + 氛围微光（2026-12-02）：底色交给 --canvas-bg，两层广角无模糊
-     radial-gradient 负责「哑光银白棚顶光」，由 data-ambient 自动决定（默认开启）。
-     光源从视口上下边缘中置投入，左右对称；侧边栏展开时通过纯 Alpha 透明混合透光。 */
+  /* 壳层画布 + 氛围微光（2026-12-06 OKLCH 可调深色相分层，零描边 Zero-Border）：
+     三支发光变量全部由 --ambient-hue（色相角 0–360）、--ambient-chroma（彩度/浓度 0–1）
+     与 --ambient-l（感知明度上限）经 oklch() 统一派生：
+     · OKLCH 锁定感知明度 L，用户任选色相或拉满彩度都不会反超岛面导致融边；
+     · 双肩自动偏 -8°、底部回弹偏 +36°，单色相即可派生层次丰富的邻近双色氛围；
+     · 用户自定义值按主题独立存放在 services/ambientSettings.js，运行期改写根节点
+       --ambient-hue / --ambient-chroma 即可 60fps 实时预览。 */
   --canvas-bg: #070708;
-  /* 灯芯移到视口外后，边缘实际只落到原峰值的约 75%，浓度按可见边缘补偿：
-     深色默认 10.5% / 6.5%；midnight / dusk / forest 各微抬 1.5%。 */
-  --canvas-glow-primary: color-mix(in oklab, #d8dce3 10.5%, transparent);
-  --canvas-glow-secondary: color-mix(in oklab, #a1a1aa 6.5%, transparent);
+  --ambient-hue: 262;
+  --ambient-chroma: 0.7;
+  --ambient-l: 0.48;
+  --canvas-glow-core: oklch(
+    var(--ambient-l) calc(0.24 * var(--ambient-chroma)) var(--ambient-hue) /
+      calc(0.16 * var(--ambient-chroma))
+  );
+  --canvas-glow-shoulder: oklch(
+    calc(var(--ambient-l) - 0.03) calc(0.22 * var(--ambient-chroma)) calc(var(--ambient-hue) - 8) /
+      calc(0.14 * var(--ambient-chroma))
+  );
+  --canvas-glow-bounce: oklch(
+    calc(var(--ambient-l) - 0.02) calc(0.21 * var(--ambient-chroma)) calc(var(--ambient-hue) + 36) /
+      calc(0.14 * var(--ambient-chroma))
+  );
   /* Z=1 停靠平面：与编辑器岛 #111113 同色，不再靠面板色差硬分主次。 */
   --bg-panel: #111113;
   /* 侧栏实底基准 / 实际侧栏底色。基准跟随本主题的 --bg-panel（深色默认即 #111113）；
-     宽屏 + data-ambient="on" 时 --bg-sidebar 会被覆写成 78% Alpha 派生；
+     宽屏 + data-ambient="on" 时 --bg-sidebar 会被覆写成纵向梯度透光（顶 74% / 中 84% / 底 78%）；
      data-ambient="off"、窄屏覆盖抽屉、oled / contrast / 浅色一律回到实底。 */
   --bg-sidebar-solid: var(--bg-panel);
   --bg-sidebar: var(--bg-sidebar-solid);
@@ -766,11 +781,12 @@
      → 条次深（#eff1f5 浅灰卡槽）。内芯-地面 Δ33 / 岛面-地面 Δ24 —— 岛与地之间由 4px
      地面缝做绝对分割，岛内不再靠大色差分层。 */
   --bg-ground: #dcdfe4;
-  /* 壳层画布：浅色系不叠加彩色微光，画布退回地面色；三支 glow 显式透明，
+  /* 壳层画布：浅色系不叠加微光，画布退回地面色；三支 glow 显式透明，
      防止继承 :root 的深色定义。 */
   --canvas-bg: var(--bg-ground);
-  --canvas-glow-primary: transparent;
-  --canvas-glow-secondary: transparent;
+  --canvas-glow-core: transparent;
+  --canvas-glow-shoulder: transparent;
+  --canvas-glow-bounce: transparent;
   /* （侧栏路由变量与墙影 05:48 已删，见深色那支的说明。） */
   /* （坑口内阴影 --pit-shadow 已删：浅色曾恒 none，深色那支 06:12 一并撤。） */
   /* 面板（编辑器那张卡 / 设置与帮助的容器）：07:03 等高岛模型取 #fcfcfd ——
@@ -1151,11 +1167,9 @@
      岛面 #15171b 与内芯 #131518 只差 2~3 阶（视觉等高），与地面拉开 13 阶。
      B 通道差值从 +23 压到 +5~+8：削掉约 65% 蓝饱和，只留一丝冷钢灰质感，不再发蓝发亮。 */
   --bg-ground: #08090b;
-  /* 壳层画布 + 冷钢蓝微光：跟随本主题地面色，浓度略低于上一轮，
-     透过 78% 不透明度侧边栏时保持柔和。 */
+  /* 壳层画布 + 深海钴蓝氛围光默认色相（与 services/ambientSettings.js 同源）。 */
   --canvas-bg: var(--bg-ground);
-  --canvas-glow-primary: color-mix(in oklab, #38bdf8 14.5%, transparent);
-  --canvas-glow-secondary: color-mix(in oklab, #6366f1 12.5%, transparent);
+  --ambient-hue: 254;
   /* Z=1 停靠平面：与编辑器岛同色，侧栏 / 停靠评测岛不再比代码区浅一阶。 */
   --bg-panel: #131518;
   --bg-panel-head: #1f2127;
@@ -1249,8 +1263,9 @@
   --bg-ground: #000000;
   /* 纯黑省电主题：画布与三支 glow 全部归零，侧边栏保持实底。 */
   --canvas-bg: #000000;
-  --canvas-glow-primary: transparent;
-  --canvas-glow-secondary: transparent;
+  --canvas-glow-core: transparent;
+  --canvas-glow-shoulder: transparent;
+  --canvas-glow-bounce: transparent;
   --bg-panel: #0e0e0e;
   --bg-panel-head: #181819;
   --bg-card: #101010;
@@ -1539,10 +1554,10 @@
      岛面 #242329 与内芯 #212026 只差 3 阶（等高岛），与地面拉开 14~15 阶。
      内芯 R33/G32/B38：红略高于绿、蓝仅高 5 阶 —— 烟熏暮紫灰而非 235° 的蓝靛色。 */
   --bg-ground: #131216;
-  /* 壳层画布 + 暮紫微光：浓度略降，侧边栏微透时保持 dusk 的紫粉性格但不刺眼。 */
+  /* 壳层画布 + 丝绒深紫氛围光默认色相（dusk 底色偏浅，微抬 --ambient-l 保持通透）。 */
   --canvas-bg: var(--bg-ground);
-  --canvas-glow-primary: color-mix(in oklab, #8b5cf6 14.5%, transparent);
-  --canvas-glow-secondary: color-mix(in oklab, #ec4899 9.5%, transparent);
+  --ambient-hue: 292;
+  --ambient-l: 0.54;
   /* 墙（2026-11-18 Z 轴翻转）：侧栏 / 页签栏。等高岛模型下侧栏与内芯同海拔，
      保住「立在地面之上」的读法，暮紫调不变。 */
   /* Z=1 停靠平面：与编辑器岛 #212026 对齐。 */
@@ -1634,10 +1649,9 @@
   /* 地面 = 缝色（07:03 等高岛模型，见 :root 那支）：近黑带绿 → #080c09；
      岛面 #151e18 与内芯 #131b16 只差 3 阶，统一为深松针绿岛面，顶条 #1f2b23 提亮抠出页签洞口。 */
   --bg-ground: #080c09;
-  /* 壳层画布 + 翡翠绿微光：浓度略降，侧边栏微透时与 forest 的低明度绿灰同族。 */
+  /* 壳层画布 + 深松青翡氛围光默认色相（与 services/ambientSettings.js 同源）。 */
   --canvas-bg: var(--bg-ground);
-  --canvas-glow-primary: color-mix(in oklab, #22c55e 12.5%, transparent);
-  --canvas-glow-secondary: color-mix(in oklab, #14b8a6 11.5%, transparent);
+  --ambient-hue: 164;
   /* Z=1 停靠平面：与编辑器岛 #131b16 对齐。 */
   --bg-panel: #131b16;
   --bg-panel-head: #1f2b23;
@@ -1729,8 +1743,9 @@
   --bg-ground: #000000;
   /* 高对比主题：零微光、纯黑画布；--island-rim 的高对比全环保留。 */
   --canvas-bg: #000000;
-  --canvas-glow-primary: transparent;
-  --canvas-glow-secondary: transparent;
+  --canvas-glow-core: transparent;
+  --canvas-glow-shoulder: transparent;
+  --canvas-glow-bounce: transparent;
   --bg-panel: #000000;
   --bg-panel-head: #0e0e0e;
   --bg-card: #0a0a0a;
@@ -2006,27 +2021,34 @@ body {
 }
 
 /* 不支持微光的主题（浅色 / oled / contrast）自动关闭：
-   两支 glow 全部透明，只剩曜石中性实底。
+   三支 glow 全部透明，只剩曜石中性实底。
    侧边栏也跟着回退到 --bg-sidebar-solid（100% 实底），不残留任何半透明。 */
-html[data-ambient='off'] {
-  --canvas-glow-primary: transparent;
-  --canvas-glow-secondary: transparent;
+:root[data-ambient='off'] {
+  --canvas-glow-core: transparent;
+  --canvas-glow-shoulder: transparent;
+  --canvas-glow-bounce: transparent;
 }
 
-/* 桌面 / 宽屏停靠态 + 微光开启：侧边栏只做纯 Alpha 透明混合（78%），
-   比 74% 略实 4%，保证暗角处不会比右侧编辑器岛明显发暗；
-   左上 / 左下仍能柔和透出月光银微光。
+/* 桌面 / 宽屏停靠态 + 微光开启：侧边栏改用纵向梯度纯 Alpha 透光（无 backdrop-filter）。
+   顶部 74% 透出深色相双肩漫射；中段 84% 托住暗谷，与右侧实底编辑器岛保持视觉等高；
+   底部回落 78% 承接底部对位色温回弹。
    窄屏覆盖抽屉（html.is-narrow）与折叠态不在范围内，保持 --bg-sidebar-solid 实底。 */
 html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
-  --bg-sidebar: color-mix(in srgb, var(--bg-sidebar-solid) 78%, transparent);
+  --bg-sidebar: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--bg-sidebar-solid) 74%, transparent) 0%,
+    color-mix(in srgb, var(--bg-sidebar-solid) 84%, transparent) 52%,
+    color-mix(in srgb, var(--bg-sidebar-solid) 78%, transparent) 100%
+  );
 }
 
 /* 系统「降低透明度」兜底：强制关闭微光，侧边栏回到 100% 实底。
    prefers-reduced-transparency 不支持的浏览器会自动忽略整块。 */
 @media (prefers-reduced-transparency: reduce) {
-  html[data-ambient='on'] {
-    --canvas-glow-primary: transparent;
-    --canvas-glow-secondary: transparent;
+  :root[data-ambient='on'] {
+    --canvas-glow-core: transparent;
+    --canvas-glow-shoulder: transparent;
+    --canvas-glow-bounce: transparent;
   }
 
   html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
