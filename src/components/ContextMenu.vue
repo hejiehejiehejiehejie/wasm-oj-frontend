@@ -65,8 +65,22 @@ import { usePopoverLayer } from '../composables/usePopoverLayer.js'
  */
 
 const props = defineProps({
-  x: { type: Number, required: true },
-  y: { type: Number, required: true },
+  /**
+   * 旧参数：期望的左缘 / 上缘。改成非必填（默认 0）是为了让只传 `:policy` 的新调用点
+   * 不触发 Vue 的 missing prop 警告；传了 `:x` / `:y` 的旧调用点行为不变。
+   */
+  x: { type: Number, default: 0 },
+  y: { type: Number, default: 0 },
+  /**
+   * 可选：被右键元素的矩形（DOMRect）。给了就纵向贴元素上下沿，横向仍跟 `x`；
+   * 不给则完全维持原来的「跟 x / y」行为。只影响定位，不影响遮罩与关闭逻辑。
+   */
+  anchorRect: { type: Object, default: null },
+  /**
+   * 可选：声明式定位策略（见 `usePopoverLayer.js` 的 `PopoverPolicy`）。
+   * 给了就以它为准，`x` / `y` / `anchorRect` 只在旧口径里生效。
+   */
+  policy: { type: Object, default: null },
   /** @type {MenuItem[]} */
   items: { type: Array, required: true },
 })
@@ -88,6 +102,8 @@ const hasChecks = computed(() => props.items.some((item) => typeof item.checked 
 const { root, position, ready, flipped } = usePopoverLayer({
   x: () => props.x,
   y: () => props.y,
+  anchorRect: () => props.anchorRect,
+  policy: () => props.policy,
   onDismiss: () => emit('close'),
 })
 

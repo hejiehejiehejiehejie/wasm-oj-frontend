@@ -4,6 +4,12 @@
  * 这些 key 大多被 `EditorSettingsPanel.vue` 的数据表（EDITOR_GROUPS / APPEARANCE_ROWS /
  * SECTIONS）引用。**表里存的是 key，不是算好的字符串** —— 那几张表在 `<script setup>`
  * 顶层构造，只求值一次，写死字符串就会在切语言时不跟着变（见 i18n/index.js 的调用纪律）。
+ *
+ * 文案术语（改文案前先看这里，不要用同义词）：
+ * - 用例 / test case：设置页不用「样例」「测试用例」「测试样例」。
+ * - 侧边栏 / sidebar：不用「侧栏」。
+ * - 本机 / this device：不用「这台设备」「当前设备」。
+ * - 评测（功能）/ judge，运行（动作）/ run：不用「判题」。
  */
 export default {
   'zh-CN': {
@@ -66,10 +72,11 @@ export default {
 
       /** 模板：新建文件时按语言填入的初始正文（状态在 services/fileTemplates.js） */
       templates: {
-        note: '新建文件时填入对应模板',
+        groupBasics: '基础设置',
+        groupLanguages: '语言模板',
         enable: {
           label: '启用模板',
-          hint: '关闭后代码文件为空',
+          hint: '新建文件时按语言自动填充初始模板，关闭后保持空白',
         },
         hint: '新建 .{ext} 文件时的初始文本',
         lang: {
@@ -85,48 +92,49 @@ export default {
 
       /** 工作区（仅桌面端）：在当前文件里打开/切换「本机文件夹」 */
       workspace: {
-        note: '代码存放位置：虚拟工作区存在浏览器里，本机文件夹直接读写磁盘；切换后界面重载。',
+        note: '虚拟工作区保存在浏览器存储中，本机文件夹直接读写磁盘；切换后页面将自动重载',
         current: '当前工作区',
         modeVirtual: '虚拟工作区',
         modeFolder: '本机文件夹',
         rootLabel: '文件夹路径',
         flow: '打开文件夹',
-        note2: '用本机目录替换当前虚拟工作区；隐藏项与 node_modules 不会出现在文件树里。',
+        note2: '选择本机目录作为工作区（自动忽略隐藏文件与 node_modules）',
         choose: '选择文件夹',
         chooseTitle: '选择本机目录作为工作区，之后界面会重载',
         switching: '正在切换…',
         chooseFailed: '打开文件夹失败：{message}',
         back: '切回虚拟工作区',
         backTitle: '回到浏览器里的虚拟工作区，之后界面会重载',
-        backHint: '本机文件夹里的文件不会被删除，随时可以再切回去。',
+        backHint: '不会删除本机目录中的任何文件，可随时切回',
       },
 
       appearance: {
+        groupInterface: '界面',
         theme: { label: '主题' },
-        fontSize: { label: '字体大小', hint: '代码字号（默认 14px，范围 8–32）' },
+        fontSize: { label: '字号', hint: '代码字号，单位 px；范围 8–32' },
         uiScale: {
           label: '界面缩放',
           hint: '整体缩放界面，编辑器同步缩放',
         },
         panelPosition: {
           label: '侧边栏位置',
-          hint: '侧栏放在编辑区左侧或右侧',
+          hint: '将侧边栏停靠在编辑区左侧或右侧',
         },
         narrowCollapseSide: {
-          label: '窄屏折叠方向',
-          hint: '窄屏收起侧栏后，图标栏贴屏幕上方或下方',
+          label: '折叠方向',
+          hint: '窄屏收起侧边栏时，图标栏停靠在屏幕顶部或底部',
         },
         caseView: {
-          label: '评测样例视图',
-          hint: '样例栏用卡片流逐条列出，或换成顶部分项标签只展开一条',
+          label: '用例视图',
+          hint: '以卡片列表展开全部用例，或以标签页逐条查看',
         },
         fullscreenStatusBar: {
           label: '全屏状态栏',
-          hint: '在 PWA 全屏模式下于顶部显示时间与电量',
+          hint: 'PWA 全屏模式下在顶部显示时间与电量',
         },
         locale: {
           label: '界面语言',
-          hint: '界面与帮助的语言，不影响判题语言',
+          hint: '界面与帮助文档语言，不影响评测',
         },
       },
 
@@ -151,84 +159,81 @@ export default {
         lineHeightRatio: { label: '行高', hint: '行间距相对字号的倍数' },
         fontLigatures: {
           label: '字体连写',
-          hint: '把 =>、!= 等符号渲染成连字，需字体支持（内置字体均支持）',
+          hint: '将 =>、!= 等运算符组合渲染为连字（内置字体均支持）',
         },
         autoSave: {
           label: '自动保存',
-          hint: '停顿约 1 秒后自动保存；切换文件与窗口失焦时也会保存。关闭后需手动保存',
+          hint: '停止输入约 1 秒、切换文件或窗口失焦时自动保存；关闭后需手动保存',
         },
-        tabSize: { label: '缩进宽度', hint: '制表符的显示宽度，也是自动缩进的空格数（默认 4）' },
-        insertSpaces: {
-          label: '空格代替 Tab',
-          hint: '开启后按 Tab 插入空格，关闭则插入制表符（默认关闭）',
-        },
+        tabSize: { label: '缩进宽度', hint: '制表符显示宽度与自动缩进空格数' },
+        insertSpaces: { label: 'Tab 插入空格' },
         wordWrap: { label: '自动换行', hint: '超长代码自动折行，避免横向滚动' },
         wordWrapColumn: {
           label: '换行列宽',
-          hint: '仅「按列宽换行」时生效，超过该列数即折行（默认 80）',
+          hint: '「按列宽换行」模式下触发折行的列数',
         },
-        bracketPairColorization: { label: '括号配色', hint: '为嵌套的括号对分配不同颜色' },
-        indentGuides: { label: '缩进参考线', hint: '在缩进层级左侧绘制竖线' },
+        bracketPairColorization: { label: '括号配色' },
+        indentGuides: { label: '缩进参考线' },
         bracketGuides: { label: '括号引导线', hint: '在光标所在的括号对之间绘制连线' },
         stickyScroll: {
           label: '粘性滚动',
-          hint: '滚动时把当前函数或类固定在编辑器顶部',
+          hint: '滚动时将当前函数或类固定在编辑器顶部',
         },
         scrollBeyondLastLine: {
           label: '滚过最后一行',
-          hint: '可在最后一行下方继续滚动出空白区域（默认关闭）',
+          hint: '允许在文件末行下方继续留白滚动',
         },
-        smoothScrolling: { label: '平滑滚动', hint: '滚动带过渡动画' },
-        cursorStyle: { label: '光标样式', hint: '文本插入点的形状' },
-        cursorBlinking: { label: '光标闪烁方式', hint: '插入点的闪烁动画' },
+        smoothScrolling: { label: '平滑滚动' },
+        cursorStyle: { label: '光标样式' },
+        cursorBlinking: { label: '光标闪烁方式' },
         cursorSmoothCaretAnimation: {
           label: '光标平滑移动',
-          hint: '打字时光标移动带过渡动画（默认关闭）',
+          hint: '输入时光标移动启用平滑过渡动画',
         },
-        renderLineHighlight: { label: '当前行突出', hint: '高亮光标所在行' },
-        renderWhitespace: { label: '空白字符', hint: '显示空格与制表符' },
+        renderLineHighlight: { label: '当前行高亮' },
+        renderWhitespace: { label: '显示空白字符' },
         lineNumbers: {
           label: '行号',
-          hint: '编辑器左侧是否显示行号；「仅 Markdown 隐藏」只在题解（.md）中收掉',
+          hint: '「仅 Markdown 隐藏」仅在题解（.md）中生效',
         },
-        minimap: { label: '代码缩略图', hint: '编辑器右侧的代码微缩导航（默认关闭）' },
-        padding: { label: '内边距', hint: '内容与边框之间的留白' },
-        scrollbarSize: { label: '滚动条粗细', hint: '编辑器滚动条的宽度' },
+        minimap: { label: '代码缩略图', hint: '在编辑器右侧显示代码微缩导航' },
+        padding: { label: '内边距' },
+        scrollbarSize: { label: '滚动条粗细' },
         statusBar: {
           label: '底部状态栏',
-          hint: '编辑器底部状态栏（文件名、光标位置、语言等）；题解（.md）下始终隐藏',
+          hint: '显示文件名、光标位置与语言；.md 中始终隐藏',
         },
         lowPower: {
           label: '低配模式',
-          hint: '把后台语法检查延后到停手 1.2 秒后（默认 0.3 秒），老机器更省 CPU；判题不受影响',
+          hint: '将后台语法检查延迟从 0.3 秒调至 1.2 秒以降低 CPU 占用，不影响评测',
         },
         hover: {
           label: '函数悬停提示',
-          hint: '鼠标停在函数名上时显示签名与源码注释；触屏不会触发',
+          hint: '鼠标悬停在函数名上时显示签名与文档注释（触屏不触发）',
         },
         semanticHover: {
           label: '语义分析',
-          hint: '用站内 clang 推导真实类型，可提示容器成员、结构体字段与重载。代价：每次悬停跑一遍编译器前端（约 0.2–1 秒），首次使用下载约 30MB 工具链并常驻约 23MiB 内存（闲置 5 分钟自动释放）；关闭时完全走零成本的静态表。编译器被运行时占用时自动退回基础提示',
+          hint: '调用站内 clang 推导真实类型，支持容器成员、结构体字段与重载；首次需下载约 30MB 工具链，单次悬停约 0.2–1 秒，常驻约 23MiB 内存（闲置 5 分钟自动释放）',
         },
         codeImageQuality: {
           label: '导出质量',
-          hint: '只决定渲染倍率：越高越清晰，文件也越大',
+          hint: '控制导出渲染倍率，越高越清晰、体积越大',
         },
         codeImageDots: {
           label: '窗口栏圆点',
-          hint: '在卡片左上角画出三个 macOS 风格圆点',
+          hint: '在导出卡片左上角显示 macOS 风格窗口圆点',
         },
         codeImageLineNumbers: {
           label: '显示行号',
-          hint: '在卡片正文左侧画出行号栏（默认开启）',
+          hint: '在导出卡片代码左侧显示行号',
         },
         codeImageAsk: {
-          label: '每次询问复制还是保存',
-          hint: '生成图片后弹窗选择；关闭后按「默认动作」执行（默认开启）',
+          label: '导出后询问',
+          hint: '选择复制或保存；关闭后执行「默认动作」',
         },
         codeImageAction: {
           label: '默认动作',
-          hint: '关闭「每次询问」后生效（默认复制）',
+          hint: '不询问时执行的导出动作',
         },
       },
 
@@ -280,7 +285,7 @@ export default {
         sideRight: '右侧',
         sideTop: '上方',
         sideBottom: '下方',
-        /* 评测样例栏的两种列表面孔（2026-11-19）：选项名只说「长什么样」，
+        /* 用例栏的两种列表面孔（2026-11-19）：选项名只说「长什么样」，
            不说「点一下会变成什么」—— 这颗段钮显示的是**当前档**，与侧边栏位置同一读法 */
         caseViewList: '卡片流',
         caseViewTabs: '分项标签',
@@ -292,50 +297,51 @@ export default {
       },
 
       shortcut: {
+        groupBindings: '快捷键绑定',
         /** 动作名（用 in SHORTCUT_ACTIONS） */
-        run: { label: '运行全部用例', hint: '光标在编辑器里也生效' },
+        run: { label: '运行全部用例', hint: '焦点位于编辑器内同样生效' },
         submitSolution: {
           label: '提交到 Codeforces',
-          hint: '把当前文件提交到题目所属比赛；需要浏览器插件，未关联题目时无效',
+          hint: '提交当前文件至所属比赛（需安装浏览器插件并关联题目）',
         },
         togglePanel: { label: '显示 / 隐藏侧边栏' },
-        switchPanel: { label: '切换侧栏面板', hint: '资源管理器 ↔ 评测样例' },
+        switchPanel: { label: '切换侧边栏面板', hint: '资源管理器 ↔ 用例' },
         toggleLayout: { label: '侧边栏左右对调' },
         splitEditor: {
-          label: '分屏 / 收起空窗格',
-          hint: '把当前窗格一分为二；焦点窗格为空时再按一次收起它。最多四格',
+          label: '分屏',
+          hint: '拆分当前窗格（最多四格）；焦点窗格为空时再次按下收起',
         },
-        newCase: { label: '新增一条测试用例' },
+        newCase: { label: '新增用例' },
         newFile: {
           label: '新建文件',
-          hint: '亮出资源管理器并就地起一行内联新建；落点跟随当前选中的那一行',
+          hint: '在资源管理器当前选中位置就地新建文件',
         },
         findFile: {
           label: '查找文件',
-          hint: '亮出资源管理器并聚焦搜索框；支持文件名与题目链接',
+          hint: '打开资源管理器搜索框，支持按文件名或题目链接检索',
         },
         openSettings: { label: '打开 / 收起设置' },
         exportImage: {
           label: '生成图片',
-          hint: '把选中内容导成 PNG，无选区时导出整个文件；.md 按题解排版',
+          hint: '导出选中代码为 PNG（无选区则导出全文；.md 按题解排版）',
         },
         renameNode: {
-          label: '重命名（文件 / 文件夹）',
-          hint: '焦点需在资源管理器；macOS 上 F2 同样可用',
+          label: '重命名',
+          hint: '需聚焦资源管理器（macOS 亦支持 F2）',
         },
         deleteNode: {
-          label: '删除（文件 / 文件夹）',
-          hint: '焦点需在资源管理器；有选区时删整个选区 · Delete 键同样可用',
+          label: '删除',
+          hint: '需聚焦资源管理器，支持批量删除选区（Delete 键同样可用）',
         },
         selectAllNodes: {
-          label: '全选（资源管理器）',
-          hint: '焦点需在资源管理器 · 选中焦点所在文件夹的全部内容（含子目录；空白处 = 根目录）',
+          label: '全选',
+          hint: '选中当前目录及子目录全部条目；需聚焦资源管理器',
         },
 
         restore: { label: '恢复默认', title: '恢复默认快捷键' },
 
         /** 整组的说明 */
-        note: '点右侧输入框后按下组合键即可改绑；Delete 清除绑定，Esc 取消录制。与浏览器或其它功能冲突时会拒绝并说明原因。',
+        note: '点击右侧录制框并按下组合键即可改绑；Delete 清除，Esc 取消，冲突组合将自动拦截。',
 
         /** 固定键位徽标的悬浮提示（那三条固定动作已不在本列表展示，徽标分支保留待用） */
         fixedKey: '固定键位，不可改绑',
@@ -357,8 +363,9 @@ export default {
       },
 
       judge: {
-        timeLimit: { label: '运行时限', hint: '只计运行阶段，不含编译' },
-        memoryLimit: { label: '内存上限', hint: '超出判 MLE' },
+        groupRules: '运行与判定',
+        timeLimit: { label: '运行时限', hint: '单条用例运行限时，不计编译耗时' },
+        memoryLimit: { label: '内存上限', hint: '程序运行内存上限，超出判定为 MLE' },
         /**
          * 输出比对方式（2026-11-09 加）。hint 把三档口径一句话讲完 —— 下拉里的名字
          * （逐行比对 / 忽略空白 / 严格逐字符）只够分辨，说不清「到底放过什么」。
@@ -366,17 +373,17 @@ export default {
          */
         checker: {
           label: '输出比对',
-          hint: '逐行忽略行尾空格；忽略空白按词比；严格逐字符要求完全一致。题目信息里指定过则优先',
+          hint: '逐行比对忽略行尾空格，忽略空白按词比对，严格模式逐字符匹配（单题配置优先）',
         },
-        celebration: { label: '通过动画', hint: '所有样例都通过时，在样例栏飘落彩色纸屑' },
+        celebration: { label: '通过动画', hint: '全部用例通过时在用例栏播放庆祝动画' },
         /** 差异染色（2026-11-09 加）：只关显示，不改判定 —— 关掉后两个框里一个字都不染 */
         diffHighlights: {
           label: '差异高亮',
-          hint: '把与期望不同的字符染成红色 / 黄色；关掉后只留判定结果',
+          hint: '高亮显示实际输出与期望输出的差异字符',
         },
         crossCheck: {
-          label: '关闭优化重跑比对',
-          hint: '用 -O0 重编一遍跑同一条用例，两次输出不同就提示（查未定义行为，多占一份内存）',
+          label: '未优化重跑',
+          hint: '额外以 -O0 编译重跑比对输出以排查未定义行为（增加编译与内存开销）',
         },
         engines: '评测引擎',
       },
@@ -452,13 +459,14 @@ export default {
               通知正文见 services/installGuides.js） */
           guide: '安装引导',
           /** 安装按钮左边那颗幽灵按钮：同一件事，只留一个词的按钮标签（title 用上面那条） */
-          guideButton: '引导',
+          guideButton: '查看引导',
         },
         installAction: '安装',
         installedAction: '已安装',
       },
 
       extension: {
+        groupInstall: '安装与更新',
         groupNote:
           '能把 OJ 的单题或整场比赛抓进本站与本地工具，也能自动帮你完成 Codeforces 账号核对、报名比赛开 VP、提交题目与获取榜单。',
         /**
@@ -466,24 +474,24 @@ export default {
          * **fail-open 是刻意的**：猜错的代价是用户看不到入口，比多给一条路糟得多。
          * 移动端单独两句：那边能装的东西与桌面完全不是一回事。
          */
-        hintFirefox: '点「Firefox 版」从附加组件商店安装；装完回到本栏（或刷新页面）会重新检测。',
+        hintFirefox: '点击「Firefox 版」前往附加组件商店安装，完成后返回本页即可自动检测',
         hintEdge:
-          'Edge 加载项暂未上架，先按通用步骤：下载 zip 并解压 → 打开 edge://extensions → 开「开发人员模式」→「加载解压缩的扩展」并选中解压目录。',
+          '下载并解压 zip → 打开 edge://extensions → 开启「开发人员模式」→ 点击「加载解压缩的扩展」并选择解压目录',
         hintChrome:
-          '下载 zip 并解压 → 打开 chrome://extensions → 开「开发者模式」→「加载已解压的扩展程序」并选中解压目录。',
+          '下载并解压 zip → 打开 chrome://extensions → 开启「开发者模式」→ 点击「加载已解压的扩展程序」并选择解压目录',
         hintChromium:
-          '无法识别具体浏览器，按通用步骤：下载 zip 并解压 → 打开扩展管理页 → 开「开发者模式」→「加载已解压的扩展程序」并选中解压目录。',
+          '下载并解压 zip → 打开扩展管理页 → 开启「开发者模式」→ 点击「加载已解压的扩展程序」并选择解压目录',
         hintMobileUnsupported:
-          '手机 / 平板只有安卓 Firefox 能安装此插件，请改用 Firefox。',
+          '移动端仅支持安卓 Firefox 安装此插件',
         /** Safari（含 iOS 上所有浏览器）：唯一「一条路都没有」的一档，别给按钮 */
         hintUnsupported:
-          '此浏览器无法安装插件。桌面端请用 Chrome、Edge 或 Firefox；移动端只有安卓 Firefox 能装。',
+          '当前浏览器不支持安装插件；桌面端请使用 Chrome、Edge 或 Firefox，移动端仅支持安卓 Firefox',
         /** 上面那句里夹着一个 <code>chrome://extensions/shortcuts</code>，拆成前后两半 */
-        shortcutsManagedPrefix: '插件快捷键由浏览器管理，网页无法改写或跳转到',
-        shortcutsManagedSuffix: '（浏览器会拦截 chrome:// 跳转）。请复制地址后粘贴到地址栏打开。',
+        shortcutsManagedPrefix: '插件快捷键由浏览器统一管理，请复制',
+        shortcutsManagedSuffix: '并粘贴至地址栏打开修改',
         /** Firefox 的快捷键不在 chrome://extensions/shortcuts（那个地址在 Firefox 上不存在） */
         shortcutsManagedSuffixFx:
-          '（about: 页面网页同样打不开）。打开后点右上角齿轮 ›「管理扩展快捷键」即可查看与修改。',
+          '并粘贴至地址栏打开，在右上角齿轮 ›「管理扩展快捷键」中修改',
         /** 下载 / 更新那一行右端那颗无边框刷新按钮：当场重探一次插件（版本、快捷键都在快照里） */
         recheckTitle: '重新检测插件',
         download: {
@@ -505,11 +513,11 @@ export default {
         updateHintFirefox: 'Firefox 会自动更新，也可在附加组件管理器里手动检查。',
         destinations: '投递目标',
         destinationsNote:
-          '插件解析的题目送往何处。两项可同时开启；关闭后仍会解析，只是不再向该侧发送。',
+          '控制插件解析题目后的投递去向，可同时开启',
         destinationWebPage: '发送到本网站',
-        destinationWebPageHint: '推到这个网站的标签页，直接存成题目文件',
+        destinationWebPageHint: '推送到本站标签页并自动创建题目文件',
         destinationLocalTools: '发送到本地工具',
-        destinationLocalToolsHint: '推给 VS Code 的 CPH、CP Editor 等本地接收工具',
+        destinationLocalToolsHint: '推送至 VS Code CPH、CP Editor 等本地工具',
         configSaveFailed: '保存失败：未收到插件回执，请确认插件已启用后重试',
         commandShortcuts: '插件快捷键',
         shortcutUnset: '未设置',
@@ -536,18 +544,21 @@ export default {
       },
 
       cloud: {
+        groupAccount: '账号',
+        groupDevice: '本机设备',
         groupNote:
-          '把本机偏好（编辑器、快捷键、界面、评测引擎等）存到云端；题目文件、测试样例与判题服务器地址不会上传。',
+          '把本机偏好（编辑器、快捷键、界面、评测引擎等）存到云端；题目文件、用例与评测服务器地址不会上传。',
         handle: {
           label: 'Codeforces 用户名',
+          hint: '绑定后可双向同步本机偏好，或直接导入公开配置',
         },
         handlePlaceholder: '例如 he-jie',
         login: '登录',
         loginTitle:
-          '在这台设备上登录该用户名；不会改动云端配置',
+          '在本机登录该用户名；不会改动云端配置',
         /**
          * 「导入」与「登录」并排在同一行，但两件事完全不同：导入是**取一份公开的云端配置**
-         * （GET /api/config/<handle> 本来就不需要鉴权），取完也不把这台设备绑到那个用户名上；
+         * （GET /api/config/<handle> 本来就不需要鉴权），取完也不把本机绑到那个用户名上；
          * 登录则要证明你是主人、且会建立绑定。标题里必须把「不需要验证」说出来，
          * 否则没人会知道还有这么一条不用取码的路。
          */
@@ -555,9 +566,9 @@ export default {
         importTitle: '只取回云端配置，无需验证；本机设置会被覆盖并重新加载',
         loginNoCloud: '已登录。云端暂无该用户名的配置 —— 点「上传本机设置」保存当前设置',
         loggedIn: '已登录。点「下载到本机」取回云端配置',
-        codeIntro: '云端已有你的配置。此步只确认身份，不会改动云端内容。',
+        codeIntro: '云端已有该账号配置，此步仅验证身份，不会修改云端内容。',
         codeIntroUpload:
-          '写入云端需先验证身份。验证成功后，本机会记住设备令牌，之后的写入无需再取码。',
+          '首次写入需验证身份；通过后本机将保存设备令牌，后续上传无需重复验证。',
         codeLabel: '验证码',
         /* 时效那半句（「10 分钟内有效」）交给倒计时那一行说，这里只留频率限制 —— 两处都在说
            「10 分钟」，排在同一行会读成重复（2026-10-19 排版收口） */
@@ -618,17 +629,17 @@ export default {
         cancel: '取消',
         boundTag: '已绑定',
         updatedAt: '云端最近更新：{time}',
-        neverUpdated: '这台设备还没往云端存过',
+        neverUpdated: '本机还没往云端存过',
         download: '下载到本机',
         downloadTitle: '用云端配置覆盖本机设置并重新加载',
         upload: '上传本机设置',
         uploadTitle:
           '用本机设置覆盖云端。已有设备令牌时直接写入，令牌失效才需重新取码',
         unbind: '解绑',
-        unbindTitle: '解绑这台设备',
-        unbindConfirmTitle: '解绑这台设备？',
+        unbindTitle: '解绑本机',
+        unbindConfirmTitle: '解绑本机？',
         unbindConfirmDesc:
-          '解绑后本机不再关联「{handle}」，可随时重新绑定；云端配置保留。',
+          '断开本机与「{handle}」的关联；云端配置保留，可随时重新绑定',
         applyConfirmTitle: '套用云端配置？',
         applyConfirmDesc:
           '本机设置将被「{handle}」的云端配置替换，随后页面重新加载。',
@@ -649,7 +660,7 @@ export default {
         copyUrl: '复制地址',
         copyUrlTitle: '复制公开取回地址，无需登录即可在别处取回这份配置',
         publicNotice:
-          '上传后这份配置是公开的：无需登录，在网址后接 cfid（如 www.998244353.best/he-jie）即可取回。上传即表示同意公开，同步内容仅限主题、快捷键、界面缩放等偏好。',
+          '上传后的配置公开只读，访问 /<cfid> 即可免登录取回；仅同步主题、快捷键等偏好，不含代码与评测地址。',
       },
 
       help: {
@@ -718,10 +729,11 @@ export default {
 
       /** 模板：新建文件时按语言填入的初始正文（状态在 services/fileTemplates.js） */
       templates: {
-        note: 'Fills new files with the matching template',
+        groupBasics: 'Basics',
+        groupLanguages: 'Language templates',
         enable: {
           label: 'Enable templates',
-          hint: 'When off, new code files start empty',
+          hint: 'Automatically fill new files with the matching language template; when off, new files start empty',
         },
         hint: 'Initial text for a new .{ext} file',
         lang: {
@@ -737,40 +749,41 @@ export default {
 
       /** Workspace (desktop only): open / switch a local folder as the current workspace */
       workspace: {
-        note: 'Where your code lives: the virtual workspace stores files in the browser; a local folder reads and writes your disk. Switching reloads the interface.',
+        note: 'Virtual workspace lives in browser storage; local folder reads and writes disk directly. Switching reloads the app',
         current: 'Current workspace',
         modeVirtual: 'Virtual workspace',
         modeFolder: 'Local folder',
         rootLabel: 'Folder path',
         flow: 'Open a folder',
-        note2: 'Use a local folder instead of the virtual workspace. Hidden entries and node_modules stay out of the tree.',
+        note2: 'Open a local directory as the workspace (ignores hidden files and node_modules)',
         choose: 'Choose folder',
         chooseTitle: 'Pick a local folder as the workspace; the interface reloads afterwards',
         switching: 'Switching…',
         chooseFailed: 'Could not open the folder: {message}',
         back: 'Back to virtual workspace',
         backTitle: 'Return to the virtual workspace in the browser; the interface reloads afterwards',
-        backHint: 'Files in the local folder are never deleted — you can switch back at any time.',
+        backHint: 'Files in your local folder remain untouched and can be reopened anytime',
       },
 
       appearance: {
+        groupInterface: 'Interface',
         theme: { label: 'Theme' },
-        fontSize: { label: 'Font size', hint: 'Code font size (default 14px, range 8–32)' },
+        fontSize: { label: 'Font size', hint: 'Code font size in px (8–32)' },
         uiScale: {
           label: 'Interface scale',
           hint: 'Scale the whole interface, including the editor',
         },
         panelPosition: {
           label: 'Sidebar position',
-          hint: 'Put the sidebar left or right of the editor',
+          hint: 'Dock the sidebar to the left or right of the editor',
         },
         narrowCollapseSide: {
-          label: 'Narrow-screen collapse edge',
-          hint: 'On narrow screens, dock the collapsed icon bar at the top or bottom',
+          label: 'Collapse side',
+          hint: 'Dock the collapsed sidebar rail at the top or bottom on narrow screens',
         },
         caseView: {
           label: 'Test case view',
-          hint: 'List every case as a card, or show them as tabs one at a time',
+          hint: 'Show all test cases as a scrollable list or one at a time in tabs',
         },
         fullscreenStatusBar: {
           label: 'Fullscreen status bar',
@@ -778,7 +791,7 @@ export default {
         },
         locale: {
           label: 'Interface language',
-          hint: 'Language of the interface and help; not the judge language',
+          hint: 'Language for the interface and help; does not affect judging',
         },
       },
 
@@ -798,34 +811,28 @@ export default {
         groupHover: 'Hover',
         groupPerformance: 'Performance',
 
-        fontFamily: { label: 'Font family', hint: 'The monospace font used by the code editor' },
+        fontFamily: { label: 'Font family', hint: 'Monospace font used by the code editor' },
         lineHeightRatio: { label: 'Line height', hint: 'Line spacing as a multiple of the font size' },
         fontLigatures: {
           label: 'Font ligatures',
-          hint: 'Render =>, != and similar as joined glyphs (needs font support; bundled fonts have it)',
+          hint: 'Render operator combinations such as => and != as ligatures (supported by bundled fonts)',
         },
         autoSave: {
           label: 'Auto save',
-          hint: 'Saves about a second after you stop typing, and when switching files or losing focus. Off means manual save only.',
+          hint: 'Save ~1s after typing stops, on file switch, or when the window loses focus',
         },
         tabSize: {
           label: 'Indent width',
-          hint: 'Visual width of a tab, also used for auto-indent (default: 4)',
+          hint: 'Display width of a tab and number of spaces per indent level',
         },
-        insertSpaces: {
-          label: 'Spaces instead of Tab',
-          hint: 'On inserts spaces for Tab; off inserts a real tab (default: off)',
-        },
+        insertSpaces: { label: 'Tab inserts spaces' },
         wordWrap: { label: 'Word wrap', hint: 'Wrap long lines instead of scrolling sideways' },
         wordWrapColumn: {
           label: 'Wrap column',
-          hint: 'Only for “Wrap at column”: lines wrap past this column (default: 80)',
+          hint: 'Column at which lines wrap when “Wrap at column” is active',
         },
-        bracketPairColorization: {
-          label: 'Bracket pair colouring',
-          hint: 'Give nested bracket pairs different colours',
-        },
-        indentGuides: { label: 'Indent guides', hint: 'Draw vertical lines at each indent level' },
+        bracketPairColorization: { label: 'Bracket pair colouring' },
+        indentGuides: { label: 'Indent guides' },
         bracketGuides: {
           label: 'Bracket guides',
           hint: 'Draw a line between the bracket pair at the cursor',
@@ -836,62 +843,62 @@ export default {
         },
         scrollBeyondLastLine: {
           label: 'Scroll past last line',
-          hint: 'Allow scrolling into empty space below the last line (default: off)',
+          hint: 'Allow scrolling past the last line of a file',
         },
-        smoothScrolling: { label: 'Smooth scrolling', hint: 'Animate scrolling' },
-        cursorStyle: { label: 'Cursor style', hint: 'Shape of the text insertion point' },
-        cursorBlinking: { label: 'Cursor blinking', hint: 'Blink animation of the insertion point' },
+        smoothScrolling: { label: 'Smooth scrolling' },
+        cursorStyle: { label: 'Cursor style' },
+        cursorBlinking: { label: 'Cursor blinking' },
         cursorSmoothCaretAnimation: {
           label: 'Smooth caret animation',
-          hint: 'Animate cursor movement while typing (default: off)',
+          hint: 'Smoothly animate cursor movement while typing',
         },
-        renderLineHighlight: { label: 'Current line highlight', hint: 'Highlight the cursor line' },
-        renderWhitespace: { label: 'Whitespace characters', hint: 'Show spaces and tabs' },
+        renderLineHighlight: { label: 'Highlight current line' },
+        renderWhitespace: { label: 'Show whitespace' },
         lineNumbers: {
           label: 'Line numbers',
-          hint: 'Show line numbers in the gutter; “Hidden in Markdown” hides them only for editorials (.md)',
+          hint: '“Hidden in Markdown” applies to editorials (.md) only.',
         },
         minimap: {
           label: 'Minimap',
-          hint: 'Scaled-down code overview on the right edge (default: off)',
+          hint: 'Show a scaled-down code overview on the right edge',
         },
-        padding: { label: 'Padding', hint: 'Space between content and border' },
-        scrollbarSize: { label: 'Scrollbar width', hint: 'Width of the editor scrollbars' },
+        padding: { label: 'Padding' },
+        scrollbarSize: { label: 'Scrollbar width' },
         statusBar: {
           label: 'Bottom status bar',
-          hint: 'Status bar at the editor bottom (file name, cursor position, language…); never shown for editorials (.md)',
+          hint: 'Shows file name, cursor position and language; always hidden in .md.',
         },
         lowPower: {
           label: 'Low-spec mode',
-          hint: 'Delays the background syntax check to 1.2s after you stop typing (0.3s by default), saving CPU on older machines; judging is unaffected',
+          hint: 'Delay background syntax checks from 0.3s to 1.2s to save CPU; judging is unaffected',
         },
         hover: {
           label: 'Function hover',
-          hint: 'Shows the signature and source comment when you hover a function name; touch screens do not trigger it',
+          hint: 'Show signature and doc comments when hovering a function name (desktop pointer only)',
         },
         semanticHover: {
           label: 'Semantic analysis',
-          hint: 'Uses the built-in clang to derive real types, so container members, struct fields and overloads work too. Cost: one compiler frontend run per hover (about 0.2–1s), plus a one-time ~30MB toolchain download on first use and ~23MiB resident memory (released after 5 idle minutes); with it off, hovering stays on the zero-cost static table. Falls back to basic hints while the compiler is busy',
+          hint: 'Use built-in clang to resolve real types, members, struct fields and overloads (~30MB one-time download, 0.2–1s per hover, ~23MiB RAM released after 5m idle)',
         },
         codeImageQuality: {
           label: 'Export quality',
-          hint: 'Sets the render scale only: higher is sharper and larger',
+          hint: 'Render scale for exported images — higher is sharper and larger',
         },
         codeImageDots: {
           label: 'Window dots',
-          hint: 'Draw three macOS-style dots in the card’s top-left corner',
+          hint: 'Show macOS-style window dots in the top-left corner',
         },
         codeImageLineNumbers: {
           label: 'Line numbers',
-          hint: 'Draw a line-number gutter left of the code (default: on)',
+          hint: 'Show line numbers along the left side of the exported code',
         },
         codeImageAsk: {
-          label: 'Ask copy or save every time',
-          hint: 'Prompt after the image is built; off runs “Default action” directly (default: on)',
+          label: 'Ask after export',
+          hint: 'Choose copy or save; when off, uses “Default action”.',
         },
         codeImageAction: {
           label: 'Default action',
-          hint: 'Used when “Ask copy or save every time” is off (default: copy)',
+          hint: 'Action used when the prompt is off.',
         },
       },
 
@@ -952,43 +959,44 @@ export default {
       },
 
       shortcut: {
-        run: { label: 'Run all test cases', hint: 'Works while the focus is in the editor' },
+        groupBindings: 'Keybindings',
+        run: { label: 'Run all test cases', hint: 'Works while focus is in the editor' },
         submitSolution: {
           label: 'Submit to Codeforces',
-          hint: 'Submits the current file to its contest; needs the browser extension and has no effect without a linked problem',
+          hint: 'Submit the current file to its contest (requires the browser extension and a linked problem)',
         },
         togglePanel: { label: 'Show / hide the sidebar' },
         switchPanel: { label: 'Switch sidebar panel', hint: 'Explorer ↔ Test cases' },
         toggleLayout: { label: 'Swap sidebar side' },
         splitEditor: {
-          label: 'Split editor / close empty pane',
-          hint: 'Splits the focused pane in two; pressing again while it is empty closes it. Up to four panes',
+          label: 'Split editor',
+          hint: 'Split the active pane (up to 4); press again on an empty pane to close it',
         },
         newCase: { label: 'Add a test case' },
         newFile: {
           label: 'New file',
-          hint: 'Reveals the explorer and starts an inline new file next to the current selection',
+          hint: 'Create a new file inline at the current explorer selection',
         },
         findFile: {
           label: 'Find file',
-          hint: 'Reveals the explorer and focuses the search box; matches file names and problem URLs',
+          hint: 'Focus the explorer search box to filter by file name or problem URL',
         },
         openSettings: { label: 'Open / close settings' },
         exportImage: {
           label: 'Export image',
-          hint: 'Exports the selection as PNG, or the whole file when nothing is selected; .md uses the editorial layout',
+          hint: 'Export the selection as PNG (or the whole file when empty; .md uses editorial layout)',
         },
         renameNode: {
-          label: 'Rename (file / folder)',
-          hint: 'Focus must be in the explorer; F2 works on macOS too',
+          label: 'Rename',
+          hint: 'Requires focus in the explorer (F2 also works on macOS)',
         },
         deleteNode: {
-          label: 'Delete (file / folder)',
-          hint: 'Focus must be in the explorer; deletes the whole selection when there is one · Delete also works',
+          label: 'Delete',
+          hint: 'Requires focus in the explorer; deletes the entire selection (Delete also works)',
         },
         selectAllNodes: {
-          label: 'Select all (explorer)',
-          hint: 'Focus must be in the explorer · selects the whole focused folder, subfolders included (root when on empty space)',
+          label: 'Select all',
+          hint: 'Selects all items in the current folder and subfolders; requires focus in the explorer',
         },
 
         restore: {
@@ -996,7 +1004,7 @@ export default {
           title: 'Restore default shortcuts',
         },
 
-        note: 'Click the field on the right, then press a key combination to rebind. Delete clears a binding, Esc cancels recording. Conflicting combinations are rejected with an explanation.',
+        note: 'Click a binding field and press a key combination to rebind. Press Delete to clear or Esc to cancel; conflicting bindings are rejected.',
 
         /** 固定键位徽标的悬浮提示（那三条固定动作已不在本列表展示，徽标分支保留待用） */
         fixedKey: 'Fixed shortcut — cannot be rebound',
@@ -1016,22 +1024,23 @@ export default {
       },
 
       judge: {
-        timeLimit: { label: 'Time limit', hint: 'Run phase only, excluding compilation' },
-        memoryLimit: { label: 'Memory limit', hint: 'Exceeding it reports MLE' },
+        groupRules: 'Execution & verdict',
+        timeLimit: { label: 'Time limit', hint: 'Per-case execution limit, excluding compilation' },
+        memoryLimit: { label: 'Memory limit', hint: 'Memory cap during execution; exceeding it reports MLE' },
         /** 同 zh-CN：输出比对方式，三档口径写在 hint 里，并说明按题覆盖优先 */
         checker: {
           label: 'Output check',
           hint:
-            'Line by line ignores trailing spaces; ignore whitespace compares tokens; strict compares every character. A problem’s own setting wins',
+            'Line-by-line ignores trailing spaces; ignore whitespace compares tokens; strict matches every character (problem setting takes precedence)',
         },
-        celebration: { label: 'Pass animation', hint: 'Confetti falls over the sample panel when every test case passes' },
+        celebration: { label: 'Pass animation', hint: 'Play a celebration effect when all test cases pass' },
         diffHighlights: {
           label: 'Highlight differences',
-          hint: 'Tints characters that differ from the expected output; off shows the verdict only',
+          hint: 'Highlight characters that differ between actual and expected output',
         },
         crossCheck: {
-          label: 'Re-run without optimisation',
-          hint: 'Recompiles at -O0 and reruns one case; a differing output is reported (catches undefined behaviour, costs an extra host)',
+          label: 'Re-run without optimization',
+          hint: 'Recompile at -O0 and compare outputs to catch undefined behavior (adds compile and memory overhead)',
         },
         engines: 'Judge engine',
       },
@@ -1113,13 +1122,14 @@ export default {
               (the button face shows the short word below; notification copy: services/installGuides.js) */
           guide: 'Install guide',
           /** Ghost button left of Install: same action, one-word label (title reuses the line above) */
-          guideButton: 'Guide',
+          guideButton: 'Show guide',
         },
         installAction: 'Install',
         installedAction: 'Installed',
       },
 
       extension: {
+        groupInstall: 'Installation',
         groupNote:
           'Pulls a single problem or a whole contest from an OJ into this site and into local tools, ' +
           'and handles Codeforces account checks, registration, virtual participation, submissions ' +
@@ -1130,25 +1140,25 @@ export default {
          * can be installed there is a completely different story.
          */
         hintFirefox:
-          'Click “Firefox version” to install from the add-ons store; coming back to this section (or reloading) re-detects it.',
+          'Click “Firefox version” to install from Add-ons; return here afterwards to auto-detect',
         hintEdge:
-          'Edge Add-ons is not available yet — use the generic steps: download and unzip → open edge://extensions → enable “Developer mode” → “Load unpacked” and pick the extracted folder.',
+          'Download and unzip → open edge://extensions → enable “Developer mode” → click “Load unpacked” and select the folder',
         hintChrome:
-          'Download and unzip → open chrome://extensions → enable “Developer mode” → “Load unpacked” and pick the extracted folder.',
+          'Download and unzip → open chrome://extensions → enable “Developer mode” → click “Load unpacked” and select the folder',
         hintChromium:
-          'Browser not recognised — use the generic steps: download and unzip → open the extension manager → enable “Developer mode” → “Load unpacked” and pick the extracted folder.',
+          'Download and unzip → open the extensions page → enable “Developer mode” → click “Load unpacked” and select the folder',
         hintMobileUnsupported:
-          'On phones and tablets, only Firefox for Android can install this extension — switch to Firefox.',
+          'On mobile, only Firefox for Android supports installing this extension',
         /** Safari (and every browser on iOS): the one bucket with no path at all — no buttons */
         hintUnsupported:
-          'This browser can’t install the extension. On desktop use Chrome, Edge or Firefox; on mobile only Firefox for Android can install it.',
+          'This browser cannot install the extension; use Chrome, Edge or Firefox on desktop, or Firefox on Android',
         shortcutsManagedPrefix:
-          'Extension shortcuts are managed by the browser: pages cannot rebind them or navigate to',
+          'Managed by the browser — copy',
         shortcutsManagedSuffix:
-          '(the browser blocks chrome:// navigation). Copy the address and paste it into the address bar.',
+          'and paste it into the address bar to edit',
         /** Firefox has no chrome://extensions/shortcuts — its shortcuts live in the Add-ons Manager */
         shortcutsManagedSuffixFx:
-          '(pages cannot open about: either). Open it, then use the gear menu › “Manage Extension Shortcuts”.',
+          'and paste it into the address bar, then open Gear › “Manage Extension Shortcuts”',
         /** Borderless refresh at the right of the download / update row — re-reads the board (version + shortcuts) */
         recheckTitle: 'Check for the extension again',
         download: {
@@ -1170,9 +1180,9 @@ export default {
         updateHintFirefox: 'Firefox updates it automatically; you can also check in the add-ons manager.',
         destinations: 'Delivery targets',
         destinationsNote:
-          'Where parsed problems go. Both can be on; turning one off still parses, it just stops sending there.',
+          'Choose where parsed problems are delivered; both targets can be enabled together',
         destinationWebPage: 'Send to this website',
-        destinationWebPageHint: 'Push to a tab of this site and save it as a problem file',
+        destinationWebPageHint: 'Push to an open tab of this site and save as a problem file',
         destinationLocalTools: 'Send to local tools',
         destinationLocalToolsHint: 'Push to local receivers such as CPH for VS Code or CP Editor',
         configSaveFailed: 'Could not save: no reply from the extension. Check that it is enabled and retry.',
@@ -1195,10 +1205,13 @@ export default {
       },
 
       cloud: {
+        groupAccount: 'Account',
+        groupDevice: 'This device',
         groupNote:
           'Store preferences (editor, shortcuts, interface, judge engine…) in the cloud; problem files, test cases and judge server addresses are never uploaded.',
         handle: {
           label: 'Codeforces handle',
+          hint: 'Bind your handle to sync preferences, or import a public config directly',
         },
         handlePlaceholder: 'e.g. he-jie',
         login: 'Sign in',
@@ -1212,9 +1225,9 @@ export default {
           'Signed in. No cloud copy for this handle yet — use “Upload local settings” to store the current setup',
         loggedIn: 'Signed in. Use “Download to this device” to pull the cloud copy',
         codeIntro:
-          'The cloud already has your settings. This step only confirms identity; the cloud copy is untouched.',
+          'A cloud config already exists for this handle. This step only verifies ownership and won’t modify it.',
         codeIntroUpload:
-          'Writing to the cloud requires verification. Once confirmed, this device stores a token, so later writes need no new code.',
+          'Verification is required before writing. Once verified, this device keeps a token for future uploads.',
         codeLabel: 'Verification code',
         /* See the zh-CN side: the validity clause now lives in the countdown line */
         codeHint: 'At most 5 codes per handle every 10 minutes',
@@ -1273,7 +1286,7 @@ export default {
         unbindTitle: 'Unbind this device',
         unbindConfirmTitle: 'Unbind this device?',
         unbindConfirmDesc:
-          'This device will no longer be linked to “{handle}”; you can rebind anytime. The cloud copy is kept.',
+          'Disconnects this device from “{handle}”; your cloud copy stays intact and you can rebind anytime',
         applyConfirmTitle: 'Apply cloud settings?',
         applyConfirmDesc:
           'Local settings will be replaced by the cloud copy for “{handle}”, then the page reloads.',
@@ -1296,7 +1309,7 @@ export default {
         copyUrl: 'Copy URL',
         copyUrlTitle: 'Copy the public fetch URL to retrieve this config elsewhere without signing in',
         publicNotice:
-          'Once uploaded, this copy is public: no sign-in needed — append the cfid to the site URL (e.g. www.998244353.best/he-jie) to fetch it. Uploading means agreeing to make it public; only preferences such as theme, shortcuts and UI scale are synced.',
+          'Uploaded configs are public and read-only at /<handle>. Syncs preferences only — no code, test cases, or judge URLs.',
       },
 
       help: {

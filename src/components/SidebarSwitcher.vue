@@ -246,16 +246,40 @@ const narrowRow = ref(false)
 const rowRoomy = ref(false)
 let rowObserver = null
 
-/** 「带标签」时整排按钮的宽度（px，已是缩放后的真实值） */
+/**
+ * 「带标签」时整排按钮的真实总宽（px，已是缩放后的真实值）。
+ *
+ * 不能靠「临时摘掉 `.is-compact` 量一次 offsetWidth 再装回去」：
+ * 段位现在带 CSS 宽度过渡，摘类那一拍读到的只是 t=0 的旧宽，而且会直接掐断
+ * 正在播放的收展动画。改为「当前总宽 − 当前胶囊宽 + 展开态胶囊理论宽」——
+ * 胶囊外的图标钮与间距不随 compact 变化，胶囊展开宽直接读 `--seg-w-full`，
+ * 无论处于展开态、紧凑态还是动画中途，结果恒定且不打断过渡。
+ */
 function labeledRowWidth() {
   const nav = navEl.value
   if (!nav) return 0
-  if (!nav.classList.contains('is-compact')) return nav.offsetWidth
-  nav.classList.remove('is-compact')
-  const width = nav.offsetWidth
-  nav.classList.add('is-compact')
-  return width
+  const navW = nav.getBoundingClientRect().width
+  if (navW <= 0) return 0
+  const pill = nav.querySelector('.sidebar-switcher__pill')
+  if (!pill) return navW
+  const segCount = pill.querySelectorAll('.sidebar-switcher__seg').length
+  if (segCount === 0) return navW
+
+  const rawSegFull = getComputedStyle(nav).getPropertyValue('--seg-w-full').trim()
+  const segFullVal = Number.parseFloat(rawSegFull)
+  if (!Number.isFinite(segFullVal) || segFullVal <= 0) return navW
+  const rootPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+  const segFullPx = rawSegFull.endsWith('rem') ? segFullVal * rootPx : segFullVal
+
+  const pillStyle = getComputedStyle(pill)
+  const pillPad =
+    (Number.parseFloat(pillStyle.paddingLeft) || 0) +
+    (Number.parseFloat(pillStyle.paddingRight) || 0)
+  const pillW = pill.getBoundingClientRect().width
+  return navW - pillW + pillPad + segCount * segFullPx
 }
+
+defineExpose({ labeledWidth: labeledRowWidth })
 
 /**
  * 重判一次「底栏带不带标签」。由三处触发：挂载、`ResizeObserver`（侧栏宽 / 整排自身宽）、
@@ -352,9 +376,11 @@ const HEAD_ICON_SIZE = 19
              （`folder-open`），收起时是合着的 `folder`（2026-11-12 用户要求）。
              折叠态那条图标栏不这样切，理由见 Sidebar 的 PANEL_TABS 注释 -->
         <AppIcon :name="panel.active ? panel.iconActive : panel.icon" size="16" />
-        <!-- 标签常驻 DOM、由 `is-compact` 用样式收起来（不是 v-if）：窄屏那条 85% 判据
-             要量「带标签时整排多宽」，见 measureRow 上面那段说明 -->
-        <span class="sidebar-switcher__label">{{ panel.shortLabel }}</span>
+        <!-- 标签常驻 DOM、由 `is-compact` 用 grid 0fr + opacity 收起（不是 v-if / display: none）：
+             文字连续收窄淡出，且不触发重排跳变 -->
+        <span class="sidebar-switcher__label">
+          <span class="sidebar-switcher__text">{{ panel.shortLabel }}</span>
+        </span>
       </span>
     </button>
 
@@ -406,15 +432,17 @@ const HEAD_ICON_SIZE = 19
      高度不能再长：面板头就是 35px，长一寸「与面板头同高」这条就破了 */
   height: 26px;
   flex: 0 0 auto;
-  /* 一段的尺寸：段的宽高与指示块的位移（= 一段宽，段间隔为 0）都只在这一处写。
+  /* 一段的尺寸：展开态与紧凑态宽在此统一声明（labeledRowWidth 直接读 --seg-w-full）。
      带标签 72px 的来历：图标 16 + 间距 5 + 文字（英文 Files/Tests 约 32px）+
      左右各 8px 内边距，中文（2 字）更宽松。紧凑模式回到重构前的 30px 纯图标格 */
-  --seg-w: 72px;
+  --seg-w-full: 72px;
+  --seg-w-compact: 30px;
+  --seg-w: var(--seg-w-full);
   --seg-h: 22px;
 }
 
 .sidebar-switcher.is-compact {
-  --seg-w: 30px;
+  --seg-w: var(--seg-w-compact);
 }
 
 /* 胶囊轨道，同时也是那颗 toggle 按钮本体：圆角 10px，与编辑区那张卡（App.vue 的 .pane，
@@ -438,6 +466,7 @@ const HEAD_ICON_SIZE = 19
   border-radius: 10px;
   background: color-mix(in srgb, var(--bg-control) 80%, var(--bg-panel));
   cursor: pointer;
+  overflow: hidden;
   transition: background-color 0.16s ease;
 }
 
@@ -472,49 +501,60 @@ const HEAD_ICON_SIZE = 19
 }
 
 /* 蓝色指示块：单实例后它是 pill 里的一个真实元素，active 变化只改 transform，
-   由 transition 补间 —— 位移量就是一段宽（段间隔 0）。首屏没有「上一次位置」，
-   transition 不会触发，天然没有旧版要防的「加载时白播一次」。
-   width 也挂过渡：切紧凑模式时它与段一起收，不会先跳变再滑 */
+   由 transition 补间。width 用 calc(50% - 2px)、位移用 translateX(100%)：
+   两段在展开 ↔ 紧凑过渡时逐帧缩放，指示块按百分比实时贴合当前段宽，
+   不另挂 width 过渡，杜绝「轨道已收、蓝块探头」的错拍。 */
 .sidebar-switcher__indicator {
   position: absolute;
   left: 2px;
   top: 2px;
-  width: var(--seg-w);
+  width: calc(50% - 2px);
   height: var(--seg-h);
   /* 与轨道同心：外圆角 10 − 内边距 2（改轨道圆角时这里要跟着算） */
   border-radius: 8px;
   background: var(--accent);
   pointer-events: none;
-  transition:
-    transform 0.26s cubic-bezier(0.22, 0.61, 0.36, 1),
-    width 0.18s ease;
+  transition: transform 240ms var(--ease-motion);
 }
 
 .sidebar-switcher__pill[data-active='tests'] .sidebar-switcher__indicator {
-  transform: translateX(var(--seg-w));
+  transform: translateX(100%);
 }
 
 /* 胶囊里的一段：纯视觉指示，没有自己的点击处理与 tabindex。
    z-index 把图标与文字抬到指示块之上；颜色切换压一点延迟 ——
-   指示块先滑到位，图标与文字随后点亮，就是 iOS 分段控件那个观感 */
+   指示块先滑到位，图标与文字随后点亮，就是 iOS 分段控件那个观感。
+   width 与 column-gap 走 --ease-motion：切紧凑 / 展开时整枚轨道连续缩放，
+   右侧的组件与设置钮跟着平滑滑行，不再跳变。 */
 .sidebar-switcher__seg {
   position: relative;
   z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  column-gap: 5px;
   width: var(--seg-w);
   height: var(--seg-h);
   /* 段位没有自己的背景，这圈圆角与指示块（8px）同值只为语义一致 */
   border-radius: 8px;
+  overflow: hidden;
   color: var(--text-dim);
-  transition: color 0.12s ease;
+  transition:
+    color 0.12s ease,
+    width 200ms var(--ease-motion),
+    column-gap 200ms var(--ease-motion);
+}
+
+.sidebar-switcher__seg > svg {
+  flex: 0 0 auto;
 }
 
 .sidebar-switcher__seg.is-active {
   color: var(--text-on-accent);
-  transition: color 0.16s ease 0.06s;
+  transition:
+    color 0.16s ease 0.06s,
+    width 200ms var(--ease-motion),
+    column-gap 200ms var(--ease-motion);
 }
 
 /* 外置段（2026-11-20）：评测岛在编辑区里，这一段读作「它现在在哪」，不是「另一个待选面板」。
@@ -527,7 +567,9 @@ const HEAD_ICON_SIZE = 19
   opacity: 0.72;
   transition:
     color 0.12s ease,
-    opacity 0.16s ease;
+    opacity 0.16s ease,
+    width 200ms var(--ease-motion),
+    column-gap 200ms var(--ease-motion);
 }
 
 :where(html.is-hoverable) .sidebar-switcher__pill:hover .sidebar-switcher__seg.is-detached {
@@ -570,7 +612,7 @@ const HEAD_ICON_SIZE = 19
 }
 
 .sidebar-switcher.is-compact .sidebar-switcher__seg[data-panel='tests']::after {
-  display: none;
+  opacity: 0;
 }
 
 /* 「文件」段的文件夹：Lucide 的 folder 墨迹在 24 viewBox 里是 y 3→20，重心只比网格中心
@@ -580,16 +622,34 @@ const HEAD_ICON_SIZE = 19
    0.25 个单位）：与合着的 folder 同一档大小，切换时不会忽大忽小，同样不需要补偿。 */
 
 .sidebar-switcher__label {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-width: 0;
   font-size: 12px;
   line-height: 1;
-  white-space: nowrap;
+  transition: grid-template-columns 200ms var(--ease-motion);
 }
 
-/* 纯图标档：标签收起（**用样式收，不用 v-if** —— 窄屏那条 85% 判据靠它量宽度，
-   见 measureRow 的注释；v-if 一收就量不出带标签的那一份了）。
-   段位宽度本来就由 `--seg-w` 钉住，标签退出流不影响排布。 */
+.sidebar-switcher__text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 1;
+  transition: opacity 180ms var(--ease-fade);
+}
+
+/* 纯图标档：标签以 grid 0fr + opacity 连续收起，段位间距同步归零，
+   图标平缓回到 30px 方格正中。 */
+.sidebar-switcher.is-compact .sidebar-switcher__seg {
+  column-gap: 0;
+}
+
 .sidebar-switcher.is-compact .sidebar-switcher__label {
-  display: none;
+  grid-template-columns: 0fr;
+}
+
+.sidebar-switcher.is-compact .sidebar-switcher__text {
+  opacity: 0;
 }
 
 /* 胶囊外的独立图标钮（抽题 / 设置，窄屏另有「收起侧栏」复用同一套）：

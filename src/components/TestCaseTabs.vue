@@ -585,14 +585,26 @@ const MENU_OFFSET_X = 8
  */
 function openTabMenuAt(id, anchorEl, origin = null) {
   if (!props.cases.some((item) => item.id === id)) return
-  const tab = anchorEl?.getBoundingClientRect()
-  const row = tabsRowEl.value?.getBoundingClientRect()
-  // 胶囊滚出左缘时 rect 是负的（被裁剪了），先把横坐标拉回轨内，免得菜单贴到分隔条另一侧
-  const baseX = row && tab ? Math.max(tab.left, row.left) : (tab?.left ?? 0)
+  let policy
+  if (origin) {
+    // 工作台样例行横贯整条轨：必须保留跟光标 / 指尖位置起菜单，绝不贴行下沿
+    policy = { preset: 'cursor', x: origin.x, y: origin.y }
+  } else {
+    const tab = anchorEl?.getBoundingClientRect() ?? null
+    const row = tabsRowEl.value?.getBoundingClientRect() ?? null
+    policy = {
+      preset: 'element-box',
+      side: 'below',
+      align: 'left',
+      anchorRect: tab ?? row,
+      clipRect: row,
+      offsetX: MENU_OFFSET_X,
+      anchorGap: MENU_GAP,
+      flipY: true,
+    }
+  }
   menu.value = {
-    x: origin ? origin.x : baseX + MENU_OFFSET_X,
-    // 胶囊量不到时退回轨底（理论上不会发生：菜单只从胶囊身上开）
-    y: origin ? origin.y : ((tab ?? row)?.bottom ?? 0) + MENU_GAP,
+    policy,
     caseId: id,
     items: [
       // 运行放在第一项（2026-11-20 用户要求）：右击一条样例最常见的诉求是「只跑它」
@@ -911,8 +923,7 @@ onBeforeUnmount(() => {
          理由见 openTabMenuAt 上面那段。 -->
     <ContextMenu
       v-if="menu"
-      :x="menu.x"
-      :y="menu.y"
+      :policy="menu.policy"
       :items="menu.items"
       @select="onMenuSelect"
       @close="menu = null"
@@ -1094,8 +1105,7 @@ onBeforeUnmount(() => {
 
     <ContextMenu
       v-if="menu"
-      :x="menu.x"
-      :y="menu.y"
+      :policy="menu.policy"
       :items="menu.items"
       @select="onMenuSelect"
       @close="menu = null"

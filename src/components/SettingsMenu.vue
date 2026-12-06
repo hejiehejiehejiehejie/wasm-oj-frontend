@@ -44,12 +44,8 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import LoadingSpinner from './LoadingSpinner.vue'
 import MenuScrim from './MenuScrim.vue'
-import {
-  appViewportBox,
-  isTouchPointer,
-  onViewportChange,
-} from '../composables/useMobileKeyboard.js'
-import { usePopoverLayer } from '../composables/usePopoverLayer.js'
+import { isTouchPointer, onViewportChange } from '../composables/useMobileKeyboard.js'
+import { resolveSubmenuRect, usePopoverLayer } from '../composables/usePopoverLayer.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { t } from '../i18n/index.js'
 import { SETTINGS_MENU_ROWS } from '../services/settingsMenu.js'
@@ -140,40 +136,30 @@ function bindSubRoot(el, index) {
 }
 
 /**
- * 期望的那个点。
+ * 一级菜单的声明式定位策略。
  *
  * `beside` 的朝向判据取「锚点在视口的哪一半」而不是「侧边栏的首选项」：要躲的是屏幕边缘，
  * 而那条图标栏本来就贴在边缘上，与用户把侧边栏放左还是放右无关。
- * `align` 说明这个点是浮层的哪条边 —— 右缘对齐时由 usePopoverLayer 在量到宽度后
- * 左移一个身位（见那里的注释），这里不必先把宽度搞到手。
+ * 窄屏折叠态由 `dock-bottom` 主动长在按钮上方（中线判据收在 `usePopoverLayer.js` 里）；
+ * 宽屏竖排栏用 `element-box(beside)`，只靠视口夹紧，不被强行抬到半空。
  */
-const desired = computed(() => {
-  const rect = props.anchor
+const policy = computed(() => {
   if (props.placement === 'beside') {
-    const onLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2
-    const align = onLeftHalf ? 'left' : 'right'
-    const x = onLeftHalf ? rect.right + GAP : rect.left - GAP
-    /* 只有**窄屏折叠态**才整块往上长（2026-12-01）。窄屏那条图标栏是横过来通栏贴边的
-       （App.vue 的 `:where(html.is-narrow) .workspace.is-collapsed :deep(.activity-bar)`，
-       贴顶还是贴底由 `cp.narrowCollapseSide` 定）：菜单若照旧从按钮顶往下长，会被视口底
-       往上夹到贴着底边，正好盖住同一条栏上旁边的按钮 —— 而那几颗正是唯一的入口。
-       所以上半屏以外的锚点改成下缘对齐、长在按钮上方。
-       ⚠️ 判据必须带上 `isNarrowLayout()`：宽屏那条图标栏是**竖排**的，齿轮贴底只是这一栏
-       的正常长相，菜单往下被夹一点并不会挡住谁（2026-11-18 就是按这个定的）。上一版漏了
-       这个限定，宽屏的菜单被整块抬到半空，用户当场报「位置有些高」。 */
-    const above = isNarrowLayout() && rect.top + rect.height / 2 > window.innerHeight / 2
-    return above
-      ? { x, y: rect.top - GAP, align, alignY: 'bottom' }
-      : { x, y: rect.top, align, alignY: 'top' }
+    return isNarrowLayout()
+      ? { preset: 'dock-bottom', anchorRect: props.anchor, anchorGap: GAP }
+      : { preset: 'element-box', side: 'beside', anchorRect: props.anchor, anchorGap: GAP }
   }
-  return { x: rect.right, y: rect.bottom + GAP, align: 'right', alignY: 'top' }
+  return {
+    preset: 'element-box',
+    side: 'below',
+    align: 'right',
+    anchorRect: props.anchor,
+    anchorGap: GAP,
+  }
 })
 
 const { root, position, ready, flipped } = usePopoverLayer({
-  x: () => desired.value.x,
-  y: () => desired.value.y,
-  align: () => desired.value.align,
-  alignY: () => desired.value.alignY,
+  policy,
   onDismiss: () => emit('close'),
   // 二级 Teleport 到了 body，不再是主盒的子孙 —— 点它 / 焦点落进去都得算「还在菜单里」
   alsoInside: () => subRoot.value,
@@ -691,39 +677,26 @@ async function placeSubmenu() {
   const el = subRoot.value
   const row = rowElement()
   if (!el || !row) return null
-  const box = appViewportBox()
   const rect = row.getBoundingClientRect()
-  const width = el.offsetWidth || el.getBoundingClientRect().width
-  const scale = menuScaleOf(el)
-
-  // 二级贴着一级的哪条边：基准取**一级盒子的边框盒**，不是那一行 ——
-  // 行比盒子窄 1px 边框，拿行算出来的二级会压在一级的边线上。
   const menuRect = root.value?.getBoundingClientRect() ?? rect
-  const middle = (box.left + box.right) / 2
-  const toRight = menuRect.left + menuRect.width / 2 < middle
-  let left = toRight ? menuRect.right : menuRect.left - width
-  left = Math.max(box.left + GAP, Math.min(left, box.right - width - GAP))
-
-  // 量自然高度前先把身上的 max-height 让开，否则「视口长回去、上限该撤掉」永远发现不了
-  const applied = el.style.maxHeight
-  el.style.maxHeight = 'none'
-  const natural = el.offsetHeight || el.getBoundingClientRect().height
-  el.style.maxHeight = applied
-  const span = box.bottom - box.top - GAP * 2
-  const capped = span > 0 && natural > span
-  const height = capped ? span : natural
-
-  // 上沿与那一行对齐后再让出一截容器内边距：让一级 / 二级的第一个条目在自己那一侧看齐
-  // （旧 CSS 靠 translateY(-6px * scale)，换算成绝对坐标就是这个 inset）
-  const wantTop = rect.top - 6 * scale
-  const top = Math.max(box.top + GAP, Math.min(wantTop, box.bottom - height - GAP))
-
+  const scale = menuScaleOf(el)
+  const placed = resolveSubmenuRect(el, {
+    menuRect,
+    rowRect: rect,
+    gap: GAP,
+    offsetY: -6 * scale,
+  })
   subPos.value = {
-    left: `${left}px`,
-    top: `${top}px`,
-    maxHeight: capped ? `${span}px` : undefined,
+    left: `${placed.left}px`,
+    top: `${placed.top}px`,
+    maxHeight: placed.maxHeight,
   }
-  return { left, top, width, height }
+  return {
+    left: placed.left,
+    top: placed.top,
+    width: placed.width,
+    height: placed.height,
+  }
 }
 
 /**

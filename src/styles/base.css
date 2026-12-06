@@ -650,7 +650,6 @@
      它同时负责「二级菜单叠在一级菜单上」那处边界 —— 两级面同色同透明度，
      不靠这圈影就完全分不开（见 HANDOFF / 子菜单实测）。 */
   --menu-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.055),
     0 0 1px rgba(0, 0, 0, 0.8),
     0 0 2px rgba(0, 0, 0, 0.4),
     0 8px 16px rgba(0, 0, 0, 0.3),
@@ -713,6 +712,23 @@
      约 1.3（改前 1.7）。浅色那支同一天往反方向调了同样的量，两套主题保持同构 */
   --scrollbar-thumb: #35353a;
   --scrollbar-thumb-hover: #45454b;
+
+  /* 设置页语义面（2026-12-06，设置页重构任务书 1：令牌底座）。
+     用「相对白 / 相对黑」的低百分比色而不是固定实色：十套主题的底平面明度各不相同，
+     固定值换套主题就会过重或看不见；相对色能在每套主题上自动得到一致的「微浮一阶」。
+     深色基础（不带 data-scheme 即深色）由 dark / midnight / dusk / forest / oled 自动透传：
+     - --settings-surface：轻面块底（分组卡 / 面块容器）；
+     - --settings-surface-strong：导航激活 / 引擎选中底，比 surface 再重一档；
+     - --settings-row-hover：无框行 / 导航悬停底；
+     - --settings-nav-active-border：导航激活边，深浅统一无框；
+     - --settings-btn-bg / --settings-btn-bg-hover：次按钮柔底及悬停。
+     contrast 主题在下方显式覆写为高对比实色，别在这里分支。 */
+  --settings-surface: color-mix(in srgb, #fff 3%, transparent);
+  --settings-surface-strong: color-mix(in srgb, #fff 6.5%, transparent);
+  --settings-row-hover: color-mix(in srgb, #fff 3.2%, transparent);
+  --settings-nav-active-border: transparent;
+  --settings-btn-bg: color-mix(in srgb, #fff 6%, transparent);
+  --settings-btn-bg-hover: color-mix(in srgb, #fff 10%, transparent);
 
   --ui-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', system-ui, sans-serif;
@@ -1071,7 +1087,6 @@
      ⚠️ 再压就要退了：.16 / .08 实测跳变 30，比改之前的单圈 .15 只高 3 个色阶，等于白改。
      ⚠️ 也别往上加：浅色没有「面比底亮」可用（面已 254），全靠这圈影。 */
   --menu-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.75),
     0 0 1px rgba(0, 0, 0, 0.22),
     0 0 2px rgba(0, 0, 0, 0.11),
     0 8px 16px rgba(0, 0, 0, 0.06),
@@ -1102,6 +1117,16 @@
      浅色里滑块的「更淡」= 更亮，与深色那支方向相反、改动量对齐（见 :root 里那两条） */
   --scrollbar-thumb: #d5d5d5;
   --scrollbar-thumb-hover: #c0c0c0;
+
+  /* 设置页语义面（对应 :root 那组，浅色基础：light / paper / leaf / mist 自动透传）。
+     浅色方向相反 —— 白底上「提亮」读不出来，统一改用相对黑的微压版；
+     名字与深色段完全一致，组件只读变量、不需要按明暗分支。 */
+  --settings-surface: color-mix(in srgb, #000 2.4%, transparent);
+  --settings-surface-strong: color-mix(in srgb, #000 5.5%, transparent);
+  --settings-row-hover: color-mix(in srgb, #000 2.8%, transparent);
+  --settings-nav-active-border: transparent;
+  --settings-btn-bg: color-mix(in srgb, #000 4.5%, transparent);
+  --settings-btn-bg-hover: color-mix(in srgb, #000 8%, transparent);
 
   color-scheme: light;
 }
@@ -1839,6 +1864,16 @@
     inset 0 0 0 1px var(--menu-edge),
     0 4px 12px rgba(0, 0, 0, 0.55),
     0 12px 24px -4px rgba(0, 0, 0, 0.7);
+
+  /* 设置页语义面（对应 :root 那组）：高对比主题显式覆写为不透明实色 ——
+     纯黑底上半透明白会把下面的黑灰进来，读不出「面」；导航激活边的无框约定也解除，
+     改回本主题的 --border-soft，遵守「线必须看得见」。 */
+  --settings-surface: #0c0c0c;
+  --settings-surface-strong: #181818;
+  --settings-row-hover: #141414;
+  --settings-nav-active-border: var(--border-soft);
+  --settings-btn-bg: #141414;
+  --settings-btn-bg-hover: #222222;
 
   --scrollbar-thumb: #6a6a6a;
   --scrollbar-thumb-hover: #8a8a8a;

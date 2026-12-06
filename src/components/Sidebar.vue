@@ -253,6 +253,7 @@ const rootEl = ref(null)
 const compact = ref(false)
 const verdictCompact = ref(false)
 const headEl = ref(null)
+const switcherRef = ref(null)
 let compactObserver = null
 
 /**
@@ -269,21 +270,26 @@ function headFitWithLabels() {
   const head = headEl.value
   // 窄屏页头是 display: contents（没有自己的盒子），那一档不吃 compact —— 底栏另有判据
   if (!head || head.getClientRects().length === 0) return null
-  const nav = head.querySelector('.sidebar-switcher')
   const ctx = head.querySelector('.sidebar__context')
-  if (!nav || !ctx) return null
+  if (!ctx) return null
 
-  const wasCompact = nav.classList.contains('is-compact')
-  if (wasCompact) nav.classList.remove('is-compact')
-  const navBox = nav.getBoundingClientRect()
-  const ctxBox = ctx.getBoundingClientRect()
-  if (wasCompact) nav.classList.add('is-compact')
+  // 直接读切换器在展开态下的理论总宽，不再临时摘掉 .is-compact 强刷布局，
+  // 否则段位正在播放的 200ms 宽度过渡会被同步掐断、且 t=0 读到的仍是紧凑旧宽。
+  const expandedNavW = switcherRef.value?.labeledWidth?.() ?? 0
+  if (expandedNavW <= 0) return null
 
-  // ctx 贴右（margin-left: auto），右缘就是页头内容区的右沿；按固定预留算余量，
-  // 此刻是哪个面板、结论文案多长都不影响判据（见上面 ①）
-  const slack = ctxBox.right - navBox.right - CONTEXT_RESERVE * uiScale.value
-  // 同一行时 ctx 在 nav 里垂直居中（ctx.top < nav.bottom），折到第二行才会掉到它下面
-  const wrapped = slack < 0 || ctxBox.top >= navBox.bottom - 0.5
+  const headBox = head.getBoundingClientRect()
+  const headStyle = getComputedStyle(head)
+  const headPadLeft = Number.parseFloat(headStyle.paddingLeft) || 0
+  const headPadRight = Number.parseFloat(headStyle.paddingRight) || 0
+  const headGap = Number.parseFloat(headStyle.columnGap) || 0
+  const headContentW = headBox.width - headPadLeft - headPadRight
+  const ctxW = ctx.getBoundingClientRect().width
+
+  // 按固定预留算余量，此刻是哪个面板、结论文案多长都不影响判据（见上面 ①）
+  const slack = headContentW - expandedNavW - CONTEXT_RESERVE * uiScale.value
+  // 实际右侧内容在展开态下是否会挤出单行（等价于原先临时摘类后量 ctxBox.top >= navBox.bottom）
+  const wrapped = slack < 0 || expandedNavW + headGap + ctxW > headContentW + 0.5
   return { wrapped, slack }
 }
 
@@ -416,7 +422,7 @@ defineExpose({
       :class="{ 'is-scrolled': headScrolled }"
       @contextmenu="onHeadContextMenu"
     >
-      <div class="sidebar__switcher"><SidebarSwitcher /></div>
+      <div class="sidebar__switcher"><SidebarSwitcher ref="switcherRef" /></div>
       <span id="sidebar-context" class="sidebar__context"></span>
     </header>
 

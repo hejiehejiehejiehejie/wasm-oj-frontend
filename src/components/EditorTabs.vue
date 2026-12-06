@@ -805,7 +805,7 @@ function onStripLongPress({ id, gid, x, y }) {
     return
   }
   const item = stripItemOf(id)
-  if (item) openTabMenuAt(item, x, y + 12)
+  if (item) openTabMenuAt(item, { preset: 'cursor', x, y, offsetY: 12 })
 }
 
 /**
@@ -964,12 +964,24 @@ function buildTabMenuItems(item) {
  */
 function openTabMenu(event, item) {
   event.preventDefault()
-  openTabMenuAt(item, event.clientX, event.clientY)
+  const anchorRect =
+    event.currentTarget instanceof Element ? event.currentTarget.getBoundingClientRect() : null
+  openTabMenuAt(item, {
+    preset: anchorRect ? 'element-y' : 'cursor',
+    x: event.clientX,
+    y: event.clientY,
+    anchorRect,
+  })
 }
 
-/** 在指定位置弹页签菜单（右键与触屏长按共用；长按拿不到 MouseEvent，只有坐标） */
-function openTabMenuAt(item, x, y) {
-  menu.value = { x, y, tabId: item.id, items: buildTabMenuItems(item) }
+/**
+ * 在指定位置弹页签菜单（右键与触屏长按共用；长按拿不到 MouseEvent，只有坐标）。
+ * @param {{preset: string, x: number, y: number, anchorRect?: DOMRect|null, offsetY?: number}} policy
+ *   声明式定位策略：右键给 `element-y`（纵向贴页签上下沿，绝不压住文件名），
+ *   长按给 `cursor` + `offsetY: 12`（落在指尖下方）。
+ */
+function openTabMenuAt(item, policy) {
+  menu.value = { policy, tabId: item.id, items: buildTabMenuItems(item) }
 }
 
 function onMenuSelect(id) {
@@ -2046,8 +2058,7 @@ function onTabEnter(el, done) {
     <!-- 页签右键菜单（通用件，文件树同款）：打开题目（有 meta.url 才有）+ 分组 + 关闭 -->
     <ContextMenu
       v-if="menu"
-      :x="menu.x"
-      :y="menu.y"
+      :policy="menu.policy"
       :items="menu.items"
       @select="onMenuSelect"
       @close="menu = null"

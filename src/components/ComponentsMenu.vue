@@ -58,29 +58,24 @@ const emit = defineEmits(['close'])
 
 const GAP = 4
 
-/** 期望的那个点（算法与 SettingsMenu 一致，上翻只在窄屏折叠态，见那边注释） */
-const desired = computed(() => {
-  const rect = props.anchor
+/** 声明式定位策略（与 SettingsMenu 同一口径，上翻只在窄屏折叠态，见那边注释） */
+const policy = computed(() => {
   if (props.placement === 'beside') {
-    const onLeftHalf = rect.left + rect.width / 2 < window.innerWidth / 2
-    const align = onLeftHalf ? 'left' : 'right'
-    const x = onLeftHalf ? rect.right + GAP : rect.left - GAP
-    // 窄屏折叠态那条图标栏是横过来通栏贴边的，锚点在下半屏 → 菜单整块长在按钮**上方**、
-    // 下缘对齐锚点，否则被视口底往上夹之后正好盖住同一条栏上旁边的按钮（2026-12-01 用户报）。
-    // 宽屏是竖排栏，不带这个限定会把菜单抬到半空 —— 那边照旧只靠 usePopoverLayer 夹。
-    const above = isNarrowLayout() && rect.top + rect.height / 2 > window.innerHeight / 2
-    return above
-      ? { x, y: rect.top - GAP, align, alignY: 'bottom' }
-      : { x, y: rect.top, align, alignY: 'top' }
+    return isNarrowLayout()
+      ? { preset: 'dock-bottom', anchorRect: props.anchor, anchorGap: GAP }
+      : { preset: 'element-box', side: 'beside', anchorRect: props.anchor, anchorGap: GAP }
   }
-  return { x: rect.right, y: rect.bottom + GAP, align: 'right', alignY: 'top' }
+  return {
+    preset: 'element-box',
+    side: 'below',
+    align: 'right',
+    anchorRect: props.anchor,
+    anchorGap: GAP,
+  }
 })
 
 const { root, position, ready, flipped } = usePopoverLayer({
-  x: () => desired.value.x,
-  y: () => desired.value.y,
-  align: () => desired.value.align,
-  alignY: () => desired.value.alignY,
+  policy,
   onDismiss: () => emit('close'),
 })
 

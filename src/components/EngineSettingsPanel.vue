@@ -75,7 +75,7 @@ function applyBase() {
 
 <template>
   <div class="engine-panel">
-    <!-- 引擎列表：整块可点，选中态靠左侧色条 + 描边区分 -->
+    <!-- 引擎列表（方案 A）：去外框与行间分割线，改为左置 14px 扁平单选圆点流 -->
     <div class="engine-list">
       <button
         v-for="item in choices"
@@ -85,12 +85,14 @@ function applyBase() {
         :aria-pressed="item.id === judge.id"
         @click="chooseEngine(item.id)"
       >
-        <span class="engine__head">
-          <span class="engine__label">{{ t(item.labelKey) }}</span>
-          <span v-if="!item.executesCode" class="engine__badge">{{ t('engine.notExecutes') }}</span>
-          <AppIcon v-if="item.id === judge.id" name="check" :size="13" />
+        <span class="engine__radio" aria-hidden="true"></span>
+        <span class="engine__body">
+          <span class="engine__head">
+            <span class="engine__label">{{ t(item.labelKey) }}</span>
+            <span v-if="!item.executesCode" class="engine__badge">{{ t('engine.notExecutes') }}</span>
+          </span>
+          <span class="engine__hint">{{ t(item.hintKey) }}</span>
         </span>
-        <span class="engine__hint">{{ t(item.hintKey) }}</span>
       </button>
     </div>
 
@@ -103,15 +105,17 @@ function applyBase() {
          `v-if` 不再带 `v-else`，所以删掉之后下面直接是自检那一行。 -->
     <div v-if="!localEngine" class="engine-field">
       <span class="engine-field__label">{{ t('engine.baseLabel') }}</span>
-      <input
-        v-model="draftBase"
-        class="engine-field__input"
-        spellcheck="false"
-        @keydown.enter="submitBaseOnEnter"
-      />
-      <button class="engine-button engine-button--solid" @click="applyBase">
-        {{ t('app.save') }}
-      </button>
+      <div class="engine-field__row">
+        <input
+          v-model="draftBase"
+          class="engine-field__input"
+          spellcheck="false"
+          @keydown.enter="submitBaseOnEnter"
+        />
+        <button class="engine-button engine-button--solid" @click="applyBase">
+          {{ t('app.save') }}
+        </button>
+      </div>
     </div>
 
     <div class="engine-probe">
@@ -137,54 +141,100 @@ function applyBase() {
 .engine-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 4px 18px 18px;
+  gap: 12px;
+  padding: 0 0 18px;
 }
 
 .engine-list {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
-  overflow: hidden;
+  gap: 2px;
 }
 
 .engine {
-  display: block;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  column-gap: 10px;
+  align-items: start;
   width: 100%;
-  padding: 11px 14px;
+  padding: 9px 24px;
+  border-radius: 4px;
   text-align: left;
-  border-left: 3px solid transparent;
-  transition: background-color 0.15s ease;
-}
-
-.engine + .engine {
-  border-top: 1px solid var(--border-faint);
+  transition: background-color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .engine:hover {
-  background: var(--bg-panel);
+  background: var(--settings-row-hover);
 }
 
-/* 设置页不再有外层大卡（2026-10-24），选中项也跟着只抬一档亮度；
-   真正区分它的是左侧那根 accent 竖线，而不是一整块高对比底色 */
+.engine:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
+}
+
+/* 方案 A：无外框单选流，选中态以单选圆点实心 accent 为主锚点，辅以极淡平铺底 */
 .engine.is-active {
-  background: var(--bg-panel);
-  border-left-color: var(--accent);
+  background: var(--settings-surface);
+}
+
+:where(html.is-hoverable) .engine.is-active:hover {
+  background: var(--settings-row-hover);
+}
+
+.engine__radio {
+  position: relative;
+  box-sizing: border-box;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-field);
+  transition: border-color 140ms var(--ease-fade), background-color 140ms var(--ease-fade);
+}
+
+.engine__radio::after {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0;
+  transform: scale(0.5);
+  transition: opacity 140ms var(--ease-fade), transform 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .engine:hover .engine__radio {
+  border-color: var(--text-faint);
+}
+
+.engine.is-active .engine__radio,
+:where(html.is-hoverable) .engine.is-active:hover .engine__radio {
+  border-color: var(--accent);
+}
+
+.engine.is-active .engine__radio::after {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.engine__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
 }
 
 .engine__head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   color: var(--text);
 }
 
 .engine__label {
-  flex: 1 1 auto;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.4;
 }
 
@@ -199,45 +249,61 @@ function applyBase() {
 
 .engine__hint {
   display: block;
-  margin-top: 3px;
-  font-size: 12px;
-  line-height: 1.55;
+  margin-top: 2px;
+  font-size: 12.5px;
+  line-height: 1.5;
   color: var(--text-dim);
 }
 
 .engine-field {
   display: flex;
-  align-items: center;
-  gap: 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 4px 24px 0;
 }
 
 .engine-field__label {
-  flex: 0 0 auto;
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.engine-field__row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 420px;
 }
 
 .engine-field__input {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 7px 9px;
-  border-radius: 6px;
-  background: var(--bg-input);
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
+  background: var(--bg-field);
   border: 1px solid var(--border);
   color: var(--text);
   font-family: var(--mono-font);
   font-size: 12px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .engine-field__input:hover {
+  border-color: var(--text-faint);
 }
 
 .engine-field__input:focus-visible {
   outline: none;
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .engine-note {
   margin: 0;
+  padding: 0 24px;
   font-size: 12px;
   line-height: 1.6;
   color: var(--text-dim);
@@ -247,6 +313,7 @@ function applyBase() {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  padding: 0 24px;
 }
 
 .engine-probe__message {
@@ -273,19 +340,28 @@ function applyBase() {
   justify-content: center;
   gap: 5px;
   flex: 0 0 auto;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-control);
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 4px;
+  border: 1px solid var(--border-soft);
+  background: var(--settings-btn-bg);
   color: var(--text);
   font-size: 12.5px;
   white-space: nowrap;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), border-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .engine-button:hover:not(:disabled) {
-  background: var(--bg-control-hover);
+  background: var(--settings-btn-bg-hover);
+  border-color: var(--border);
+}
+
+.engine-button:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .engine-button:disabled {
@@ -332,25 +408,22 @@ function applyBase() {
   background: var(--accent-hover);
 }
 
-/* 窄面板：引擎地址那一行与服务地址输入并排放不下，整组退回上下排 */
-@container settings (max-width: 26rem) {
-  .engine-panel {
+/* 极窄面板（约 360px 以下）：统一收紧左右留白至 12px，与主设置页对齐。 */
+@container settings (max-width: 22.5rem) {
+  .engine,
+  .engine-note,
+  .engine-field,
+  .engine-probe {
     padding-left: 12px;
     padding-right: 12px;
   }
 
-  .engine-field {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 6px;
+  .engine-field__row {
+    flex-wrap: wrap;
   }
 
   .engine-field__input {
     width: 100%;
-  }
-
-  .engine-field .engine-button {
-    align-self: flex-start;
   }
 
   .engine-probe {

@@ -13,14 +13,14 @@ export default {
       /** 引擎显示名与一行说明；`notExecutes` 是「不执行代码」那枚小徽标 */
       wasm: {
         label: '本地 WASM 沙箱',
-        hint: '在浏览器中编译运行，代码不出本机。首次需下载运行时（C++ 约 31MB / Python 约 24MB）。',
+        hint: '在浏览器本地编译运行，代码不出本机；首次使用需下载运行时（C++ 约 31MB / Python 约 24MB）',
         ready: '沙箱可用。首次运行需下载运行时（C++ 约 31MB / Python 约 24MB），之后常驻缓存。',
         noIsolation: '页面缺少跨域隔离，SharedArrayBuffer 不可用；请为 dev server 配置 COOP / COEP 响应头。',
         unavailable: '本地沙箱不可用：{message}',
       },
       native: {
         label: '本机原生编译器',
-        hint: '桌面端专用：用本机已装的编译器运行，无需下载运行时；支持 C++ 与 Python。',
+        hint: '使用本机已安装的编译器直接运行（桌面端专用，支持 C++ 与 Python）',
         ready: '本机编译链可用（C++ 与 Python）',
         cppUnavailable: 'C++ 编译器不可用：{message}{hint}',
         cppHintMac: '（macOS 可运行 xcode-select --install）',
@@ -36,7 +36,7 @@ export default {
       },
       piston: {
         label: 'Piston',
-        hint: '推荐自建：docker run -p 2000:2000 ghcr.io/piston-cli/piston:stable，然后填 http://localhost:2000',
+        hint: '连接自建 Piston 服务（例：docker run -p 2000:2000 ghcr.io/piston-cli/piston:stable）',
         cancelled: '已取消',
         unreachable: '连不上 {base}（{text}）',
         available: '服务可用，{ms}ms',
@@ -45,7 +45,7 @@ export default {
       },
       judge0: {
         label: 'Judge0',
-        hint: '填自建地址；公共沙箱（如 https://ce.judge0.com）会吞掉标准输入，仅供试跑。',
+        hint: '连接自建 Judge0 服务；公共实例（如 ce.judge0.com）会忽略标准输入，仅作试跑',
         internal: 'Judge0 内部错误',
         statusCode: '状态码 {code}',
         available: '服务可用，{ms}ms',
@@ -56,13 +56,13 @@ export default {
       },
       echo: {
         label: '自检（不执行代码）',
-        hint: '回显标准输入，仅用于联调界面。',
+        hint: '直接回显标准输入，仅用于界面联调',
         ready: '内置引擎，无需服务',
       },
       /** 引擎卡片上的小徽标：该引擎不真正执行代码 */
       notExecutes: '不执行代码',
       /** 不兑现内存上限的引擎（native / piston）在说明区补的一句（判定规范 §8） */
-      noMemoryLimit: '该引擎不兑现内存上限，不会判 MLE。',
+      noMemoryLimit: '当前引擎不支持内存限制，不会判定 MLE',
       /** 服务地址输入框的标签与保存按钮 */
       baseLabel: '服务地址',
       selfTest: '自检',
@@ -119,7 +119,7 @@ export default {
         label: '预下载本地运行环境',
         switchTitle:
           '预下载 {title}：下次启动且浏览器空闲时自动下载（本机已有则跳过）',
-        note: '该运行环境会在下次启动、浏览器空闲时自动下载；本机已有则跳过。开关随账号同步。',
+        note: '勾选的运行环境会在下次启动空闲时后台下载（已存在则跳过），选项随账号同步',
       },
       /**
        * 离线诊断（第三步）：只读本机状态，一键复制 JSON。
@@ -127,7 +127,7 @@ export default {
        */
       diagnostics: {
         title: '离线诊断',
-        hint: '只读取本机状态，不修改任何缓存；真机验收或报障时直接复制 JSON。',
+        hint: '仅读取本机缓存与 Service Worker 状态，排查离线问题时可一键复制 JSON',
         refresh: '刷新',
         refreshing: '读取中…',
         copy: '复制诊断 JSON',
@@ -273,7 +273,7 @@ export default {
     engine: {
       wasm: {
         label: 'Local WASM sandbox',
-        hint: 'Runs in your browser; your code stays on this machine. The first run downloads the runtime (C++ ≈ 31MB / Python ≈ 24MB).',
+        hint: 'Compiles and runs locally in your browser; first run downloads the runtime (C++ ~31MB / Python ~24MB)',
         ready:
           'Sandbox available. The first run downloads the runtime (C++ ≈ 31MB / Python ≈ 24MB), then it is cached.',
         noIsolation:
@@ -282,7 +282,7 @@ export default {
       },
       native: {
         label: 'Native compiler (desktop)',
-        hint: 'Desktop only: uses the compilers already on this machine — no runtime download. Supports C++ and Python.',
+        hint: 'Uses compilers already installed on this machine (desktop only; C++ and Python)',
         ready: 'The native toolchain is available (C++ and Python)',
         cppUnavailable: 'The C++ compiler is unavailable: {message}{hint}',
         cppHintMac:
@@ -301,7 +301,7 @@ export default {
       },
       piston: {
         label: 'Piston',
-        hint: 'Self-hosting is recommended: docker run -p 2000:2000 ghcr.io/piston-cli/piston:stable, then enter http://localhost:2000',
+        hint: 'Connect to a self-hosted Piston server (e.g. docker run -p 2000:2000 ghcr.io/piston-cli/piston:stable)',
         cancelled: 'Cancelled',
         unreachable: 'Cannot reach {base} ({text})',
         available: 'Service is up, {ms}ms',
@@ -309,7 +309,7 @@ export default {
       },
       judge0: {
         label: 'Judge0',
-        hint: 'Use a self-hosted address; public sandboxes such as https://ce.judge0.com swallow stdin and are for quick tests only.',
+        hint: 'Connect to a self-hosted Judge0 server; public instances (e.g. ce.judge0.com) drop stdin',
         internal: 'Judge0 internal error',
         statusCode: 'Status {code}',
         available: 'Service is up, {ms}ms',
@@ -325,7 +325,7 @@ export default {
       },
       notExecutes: 'Does not run code',
       /** 同 zh-CN：不兑现内存上限的引擎提示 */
-      noMemoryLimit: 'This engine does not enforce the memory limit and never reports MLE.',
+      noMemoryLimit: 'This engine does not enforce memory limits and will not report MLE',
       baseLabel: 'Service URL',
       selfTest: 'Test connection',
       checking: 'Testing…',
@@ -376,12 +376,12 @@ export default {
         label: 'Preload local runtimes',
         switchTitle:
           'Preload {title}: download it in the background on the next start (skipped if already present)',
-        note: 'Downloads the runtime in the background on the next start if it is missing. These switches sync with your account.',
+        note: 'Checked runtimes download in the background on next start if missing; synced with your account',
       },
       /** Offline diagnostics: read-only local state, copied as JSON */
       diagnostics: {
         title: 'Offline diagnostics',
-        hint: 'Reads local state without touching any cache. Copy the JSON when testing on a real device or reporting a problem.',
+        hint: 'Read-only snapshot of local cache and Service Worker state; copy as JSON when reporting offline issues',
         refresh: 'Refresh',
         refreshing: 'Reading…',
         copy: 'Copy diagnostic JSON',

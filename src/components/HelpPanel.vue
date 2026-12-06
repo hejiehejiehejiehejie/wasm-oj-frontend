@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { locale, messages, t } from '../i18n/index.js'
 import { openTestsGuide } from '../services/testsGuide.js'
+import AppIcon from './AppIcon.vue'
 
 /**
  * HelpPanel —— 「帮助」这一组设置的正文。
@@ -21,19 +22,35 @@ const GROUPS = computed(() => messages('help').groups)
 /** 完整指南是中 / 英两份静态页，跟着界面语言跳（英文那份见 Task: guide.en.html） */
 const guideHref = computed(() => (locale.value === 'en' ? '/guide.en.html' : '/guide.html'))
 
-// 正文里用 **…** 标记加粗。不走 v-html：文案里会出现 <vector> 这类头文件名，
+// 正文里用 **…** 标记加粗、`…` 标记行内代码。不走 v-html：文案里会出现 <vector> 这类头文件名，
 // 交给 HTML 解析会被当成标签吃掉。
 function segments(text) {
-  return String(text)
-    .split(/\*\*(.+?)\*\*/g)
-    .map((part, index) => ({ text: part, bold: index % 2 === 1 }))
-    .filter((part) => part.text !== '')
+  const parts = []
+  const source = String(text)
+  const pattern = /\*\*(.+?)\*\*|`([^`]+)`/g
+  let lastIndex = 0
+  let match
+  while ((match = pattern.exec(source)) !== null) {
+    if (match.index > lastIndex) {
+      parts.push({ type: 'text', text: source.slice(lastIndex, match.index) })
+    }
+    if (match[1] !== undefined) {
+      parts.push({ type: 'bold', text: match[1] })
+    } else if (match[2] !== undefined) {
+      parts.push({ type: 'code', text: match[2] })
+    }
+    lastIndex = pattern.lastIndex
+  }
+  if (lastIndex < source.length) {
+    parts.push({ type: 'text', text: source.slice(lastIndex) })
+  }
+  return parts
 }
 </script>
 
 <template>
   <div class="help-content">
-    <!-- 站点提示：置顶一条。它不是帮助条目，讲的是站点自己的进度，所以不走卡片那套版式 -->
+    <!-- 站点提示：置顶一条，采用与云端验证流一致的 2px 左侧 accent 竖线无框提示条 -->
     <p class="help-notice">
       {{ t('settings.help.notice') }}
       <a
@@ -51,16 +68,22 @@ function segments(text) {
       <ul class="help-list">
         <li v-for="item in group.items" :key="item.name" class="help-item">
           <p class="help-item__name">{{ item.name }}</p>
-          <p class="help-item__role">{{ item.role }}</p>
+          <p class="help-item__role">
+            <template v-for="(part, partIndex) in segments(item.role)" :key="partIndex">
+              <strong v-if="part.type === 'bold'" class="help-bold">{{ part.text }}</strong>
+              <code v-else-if="part.type === 'code'" class="help-code">{{ part.text }}</code>
+              <span v-else>{{ part.text }}</span>
+            </template>
+          </p>
 
           <!-- 操作指南：数字列表（1. 2. 3.） -->
           <ol v-if="item.steps?.length" class="help-item__steps">
             <li v-for="(step, index) in item.steps" :key="index">
-              <span
-                v-for="(part, partIndex) in segments(step)"
-                :key="partIndex"
-                :class="{ 'is-bold': part.bold }"
-              >{{ part.text }}</span>
+              <template v-for="(part, partIndex) in segments(step)" :key="partIndex">
+                <strong v-if="part.type === 'bold'" class="help-bold">{{ part.text }}</strong>
+                <code v-else-if="part.type === 'code'" class="help-code">{{ part.text }}</code>
+                <span v-else>{{ part.text }}</span>
+              </template>
             </li>
           </ol>
 
@@ -82,13 +105,11 @@ function segments(text) {
           <!-- 要点 / 口径 / 限制：圆点列表 -->
           <ul v-if="item.notes?.length" class="help-item__points">
             <li v-for="(note, index) in item.notes" :key="index">
-              <!-- 正文里用 **…** 标记加粗。不走 v-html：文案里会出现 <vector> 这类
-                   头文件名，交给 HTML 解析会被当成标签吃掉 -->
-              <span
-                v-for="(part, partIndex) in segments(note)"
-                :key="partIndex"
-                :class="{ 'is-bold': part.bold }"
-              >{{ part.text }}</span>
+              <template v-for="(part, partIndex) in segments(note)" :key="partIndex">
+                <strong v-if="part.type === 'bold'" class="help-bold">{{ part.text }}</strong>
+                <code v-else-if="part.type === 'code'" class="help-code">{{ part.text }}</code>
+                <span v-else>{{ part.text }}</span>
+              </template>
             </li>
           </ul>
         </li>
@@ -96,10 +117,14 @@ function segments(text) {
     </section>
 
     <div class="help-actions">
-      <button type="button" class="guide-link guide-link--action" @click="openTestsGuide">
-        {{ t('settings.help.replayTestsGuide') }}
+      <button type="button" class="help-button" @click="openTestsGuide">
+        <AppIcon name="reset" :size="13" />
+        <span>{{ t('settings.help.replayTestsGuide') }}</span>
       </button>
-      <a class="guide-link" :href="guideHref">{{ t('settings.help.guideLink') }}</a>
+      <a class="help-button" :href="guideHref">
+        <span>{{ t('settings.help.guideLink') }}</span>
+        <AppIcon name="external" :size="12" />
+      </a>
     </div>
   </div>
 </template>
@@ -108,26 +133,35 @@ function segments(text) {
 .help-content {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 2px 18px 18px;
+  padding: 0 0 20px;
 }
 
-/* 置顶的站点提示：左侧一道主色竖条 + 淡底，一眼能与下面的问答卡片区分开
-   —— 它不是一条帮助内容，说的是站点本身。地址会很长，允许在任意处断行 */
+/* 置顶的站点提示：与云端验证块（.cloud-flow）统一为无四边描边、4px 圆角、2px 左侧 accent 竖线 */
 .help-notice {
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border-hairline);
-  border-left: 2px solid var(--accent);
-  border-radius: 6px;
-  background: var(--bg-panel);
-  font-size: 12px;
-  line-height: 1.65;
+  position: relative;
+  margin: 2px 24px 4px;
+  padding: 10px 14px 10px 16px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--settings-surface);
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.6;
   color: var(--text-dim);
 }
 
+.help-notice::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
 .help-notice__link {
-  color: var(--accent);
+  color: var(--accent-strong);
   text-decoration: none;
   word-break: break-all;
 }
@@ -136,53 +170,64 @@ function segments(text) {
   text-decoration: underline;
 }
 
+/* 与主设置页分组标题（.setting-subtitle）保持完全一致的字阶与留白节奏 */
 .help-group__title {
-  margin: 0 0 8px;
-  font-size: 12px;
+  margin: 0;
+  padding: 26px 24px 8px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--text-dim);
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.help-notice + .help-group .help-group__title {
+  padding-top: 20px;
 }
 
 .help-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* 每条功能一张卡：名称 / 作用 / 操作要点，三层信息靠字号与颜色拉开层次 */
+/* 去卡片化：与主设置页 .setting-row 统一为无框流式行，对齐 24px 左轴 */
 .help-item {
-  padding: 12px 14px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
-  background: var(--bg-panel);
+  padding: 10px 24px;
+  border-radius: 4px;
+  transition: background-color 140ms var(--ease-fade);
 }
 
-/* 小标题一律是疑问句（见 GROUPS 的体例说明） */
+:where(html.is-hoverable) .help-item:hover {
+  background: var(--settings-row-hover);
+}
+
+/* 条目标题与 .setting-row__label 同一字阶（13.5px / 600） */
 .help-item__name {
-  margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 500;
+  margin: 0 0 3px;
+  font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.4;
   color: var(--text);
 }
 
+/* 简述与 .setting-row__hint 同一字阶（12.5px / 400） */
 .help-item__role {
   margin: 0;
   font-size: 12.5px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--text-dim);
 }
 
-/* 操作步骤：必须是有序列表（1. 2. 3.） */
+/* 操作步骤与要点列表 */
 .help-item__steps,
 .help-item__points {
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.65;
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
   color: var(--text-dim);
 }
 
@@ -192,7 +237,7 @@ function segments(text) {
 }
 
 .help-item__points {
-  padding-left: 15px;
+  padding-left: 16px;
   list-style: disc;
 }
 
@@ -201,38 +246,49 @@ function segments(text) {
   margin-top: 2px;
 }
 
-.help-item .is-bold {
+.help-bold {
   font-weight: 600;
   color: var(--text);
 }
 
-/* 口径表：判定码、性能实测这类「多列短值」。窄宽度下整张表自己横向滚，
-   不挤压所在的设置分组（同 guide.html 的 .table-wrap 思路）。 */
+/* 行内代码胶囊：与主设置页 .setting-code 同一规范 */
+.help-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--bg-control);
+  font-family: var(--mono-font);
+  font-size: 11px;
+  color: var(--text);
+}
+
+/* 口径表：纯扁平 4px 圆角，窄宽度下整张表横向滚动，不挤压正文 */
 .help-table-wrap {
   margin-top: 8px;
   overflow-x: auto;
   border: 1px solid var(--border-hairline);
-  border-radius: 6px;
+  border-radius: 4px;
+  background: var(--settings-surface);
 }
 
 .help-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
+  font-variant-numeric: tabular-nums;
   color: var(--text-dim);
 }
 
 .help-table th,
 .help-table td {
-  padding: 6px 8px;
+  padding: 6px 10px;
   text-align: left;
   border-bottom: 1px solid var(--border-faint);
 }
 
 .help-table th {
-  background: var(--bg-panel-head);
-  color: var(--text-dim);
+  background: var(--bg-control);
+  color: var(--text);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -247,32 +303,61 @@ function segments(text) {
   white-space: nowrap;
 }
 
-/* 底部两条出口：重看交互式评测岛引导 / 完整指南（静态页） */
+/* 底部出口：与全站 28px / 4px 扁平按钮统一控件语言，左对齐 24px 主轴 */
 .help-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 16px;
+  gap: 8px;
+  padding: 20px 24px 0;
 }
 
-/* 指向根目录 guide.html：设置里只放精简版，完整版是那一页 */
-.guide-link {
-  font-size: 13px;
-  color: var(--accent);
-  text-decoration: none;
-}
-
-/* 重看引导是一颗真按钮：清掉按钮默认的边框 / 底色，只借 .guide-link 的字色 */
-.guide-link--action {
-  padding: 0;
-  border: 0;
-  background: transparent;
+.help-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--border-soft);
+  border-radius: 4px;
+  background: var(--settings-btn-bg);
+  color: var(--text);
   font-family: inherit;
+  font-size: 12.5px;
+  text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), border-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade);
 }
 
-:where(html.is-hoverable) .guide-link:hover {
-  color: var(--accent-hover);
-  text-decoration: underline;
+:where(html.is-hoverable) .help-button:hover {
+  background: var(--settings-btn-bg-hover);
+  border-color: var(--border);
+}
+
+.help-button:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* 极窄档（与主设置页的 22.5rem 同一断点）：统一收紧左右留白至 12px */
+@container settings (max-width: 22.5rem) {
+  .help-notice {
+    margin-left: 12px;
+    margin-right: 12px;
+    padding-left: 14px;
+    padding-right: 12px;
+  }
+
+  .help-group__title,
+  .help-item,
+  .help-actions {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
 }
 </style>

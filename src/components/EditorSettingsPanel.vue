@@ -250,7 +250,6 @@ const EDITOR_GROUPS = [
       {
         key: 'insertSpaces',
         labelKey: 'settings.editor.insertSpaces.label',
-        hintKey: 'settings.editor.insertSpaces.hint',
         control: 'switch',
       },
       {
@@ -269,13 +268,11 @@ const EDITOR_GROUPS = [
       {
         key: 'bracketPairColorization',
         labelKey: 'settings.editor.bracketPairColorization.label',
-        hintKey: 'settings.editor.bracketPairColorization.hint',
         control: 'switch',
       },
       {
         key: 'indentGuides',
         labelKey: 'settings.editor.indentGuides.label',
-        hintKey: 'settings.editor.indentGuides.hint',
         control: 'switch',
       },
       {
@@ -299,7 +296,6 @@ const EDITOR_GROUPS = [
       {
         key: 'smoothScrolling',
         labelKey: 'settings.editor.smoothScrolling.label',
-        hintKey: 'settings.editor.smoothScrolling.hint',
         control: 'switch',
       },
     ],
@@ -310,14 +306,12 @@ const EDITOR_GROUPS = [
       {
         key: 'cursorStyle',
         labelKey: 'settings.editor.cursorStyle.label',
-        hintKey: 'settings.editor.cursorStyle.hint',
         control: 'select',
         options: CURSOR_STYLES,
       },
       {
         key: 'cursorBlinking',
         labelKey: 'settings.editor.cursorBlinking.label',
-        hintKey: 'settings.editor.cursorBlinking.hint',
         control: 'select',
         options: CURSOR_BLINKINGS,
       },
@@ -330,14 +324,12 @@ const EDITOR_GROUPS = [
       {
         key: 'renderLineHighlight',
         labelKey: 'settings.editor.renderLineHighlight.label',
-        hintKey: 'settings.editor.renderLineHighlight.hint',
         control: 'select',
         options: LINE_HIGHLIGHTS,
       },
       {
         key: 'renderWhitespace',
         labelKey: 'settings.editor.renderWhitespace.label',
-        hintKey: 'settings.editor.renderWhitespace.hint',
         control: 'select',
         options: WHITESPACE_MODES,
       },
@@ -362,14 +354,12 @@ const EDITOR_GROUPS = [
       {
         key: 'padding',
         labelKey: 'settings.editor.padding.label',
-        hintKey: 'settings.editor.padding.hint',
         control: 'select',
         options: PADDINGS,
       },
       {
         key: 'scrollbarSize',
         labelKey: 'settings.editor.scrollbarSize.label',
-        hintKey: 'settings.editor.scrollbarSize.hint',
         control: 'select',
         options: SCROLLBAR_SIZES,
       },
@@ -475,6 +465,7 @@ const CODE_IMAGE_ROWS = [
 const SHELL_ROWS = [
   {
     key: 'uiScale',
+    groupTitleKey: 'settings.appearance.groupInterface',
     labelKey: 'settings.appearance.uiScale.label',
     hintKey: 'settings.appearance.uiScale.hint',
     control: 'select',
@@ -2783,7 +2774,7 @@ function confirmUnbind() {
         class="setting-group"
       >
         <p class="setting-group__title">{{ t('settings.section.workspace') }}</p>
-        <p class="setting-group__note">{{ t('settings.workspace.note') }}</p>
+        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.section.workspace') }}</p>
 
         <div class="setting-row setting-row--action">
           <span class="setting-row__main">
@@ -2850,6 +2841,7 @@ function confirmUnbind() {
         <p v-if="workspaceError" class="setting-group__note setting-group__note--warn">
           {{ workspaceError }}
         </p>
+        <p class="setting-group__note">{{ t('settings.workspace.note') }}</p>
       </section>
 
       <!-- 外观：主题、六条界面偏好（缩放 / 语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图 /
@@ -2875,93 +2867,113 @@ function confirmUnbind() {
             {{ t(row.groupTitleKey) }}
           </p>
 
-          <!-- 主题色卡与两段切换这两行必须是 div 而不是 label：label 会把第一个可标记后代
-               （第一张卡 / 第一颗段钮）认成自己的控件，点标题空白处等于点了它 -->
+          <!-- 主题色卡、两段切换与复选框行必须是 div 而不是 label：
+               外层 label 会把第一个可标记后代认成自己的控件，点标题空白处等于误点它；
+               布尔行由内部 .setting-check 自己的 label 承接点击热区。 -->
           <component
-            :is="row.control === 'themeGrid' || row.control === 'toggle' ? 'div' : 'label'"
+            :is="
+              row.control === 'themeGrid' ||
+              row.control === 'toggle' ||
+              !row.control ||
+              row.control === 'switch'
+                ? 'div'
+                : 'label'
+            "
             class="setting-row"
             :class="[
-              `setting-row--${row.control}`,
+              `setting-row--${row.control || 'switch'}`,
               { 'is-modified': isModified(row) },
             ]"
             :role="row.control === 'themeGrid' ? 'group' : undefined"
             :aria-label="row.control === 'themeGrid' ? t(row.labelKey) : undefined"
           >
-            <span v-if="!row.hideLabel || row.hintKey" class="setting-row__main">
-              <span v-if="!row.hideLabel" class="setting-row__head">
+            <template v-if="!row.control || row.control === 'switch'">
+              <span v-if="!row.hideLabel && row.hintKey" class="setting-row__head">
                 <span class="setting-row__label">{{ t(row.labelKey) }}</span>
               </span>
-              <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
-            </span>
-
-            <span class="setting-row__control">
-              <input
-                v-if="row.control === 'number'"
-                class="number-input"
-                type="number"
-                step="1"
-                :min="rangeOf(row)[0]"
-                :max="rangeOf(row)[1]"
-                :value="rowValue(row)"
-                @change="setNumber(row, $event)"
-              />
-
-              <span v-else-if="row.control === 'themeGrid'" class="theme-groups">
-                <span v-for="group in themeGroups" :key="group.scheme" class="theme-group">
-                  <button
-                    v-for="item in group.items"
-                    :key="item.id"
-                    type="button"
-                    class="theme-card"
-                    :class="{ 'is-on': rowValue(row) === item.id }"
-                    :aria-pressed="rowValue(row) === item.id"
-                    :title="t(item.labelKey)"
-                    @click="rowSelect(row, item.id)"
-                  >
-                    <!-- 预览块的四格颜色从样式表读（见 swatchFor），改 CSS 就自动跟着变 -->
-                    <span class="theme-card__preview" :style="{ background: swatchFor(item)[0] }">
-                      <span class="theme-card__panel" :style="{ background: swatchFor(item)[1] }"></span>
-                      <span class="theme-card__accent" :style="{ background: swatchFor(item)[2] }"></span>
-                      <span class="theme-card__line" :style="{ background: swatchFor(item)[3] }"></span>
-                    </span>
-                    <span class="theme-card__name">{{ t(item.labelKey) }}</span>
-                  </button>
+              <label class="setting-check">
+                <button
+                  type="button"
+                  class="check-box"
+                  :class="{ 'is-on': settings[row.key] }"
+                  role="checkbox"
+                  :aria-checked="settings[row.key]"
+                  :aria-label="t(row.labelKey)"
+                  @click="set(row.key, !settings[row.key])"
+                >
+                  <AppIcon v-if="settings[row.key]" name="check" :size="12" :stroke-width="2.6" />
+                </button>
+                <span :class="row.hintKey ? 'setting-row__hint' : 'setting-row__label'">
+                  {{ t(row.hintKey || row.labelKey) }}
                 </span>
+              </label>
+            </template>
+
+            <template v-else>
+              <span v-if="!row.hideLabel || row.hintKey" class="setting-row__main">
+                <span v-if="!row.hideLabel" class="setting-row__head">
+                  <span class="setting-row__label">{{ t(row.labelKey) }}</span>
+                </span>
+                <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
               </span>
 
-              <span v-else-if="row.control === 'select'" class="select">
-                <select :value="rowValue(row)" @change="rowSelect(row, $event.target.value)">
-                  <option v-for="item in row.options" :key="item.id" :value="item.id">
-                    {{ rowOptionLabel(row, item) }}
-                  </option>
-                </select>
-                <AppIcon name="chevron" :size="12" class="select__chevron" />
+              <span class="setting-row__control">
+                <input
+                  v-if="row.control === 'number'"
+                  class="number-input"
+                  type="number"
+                  step="1"
+                  :min="rangeOf(row)[0]"
+                  :max="rangeOf(row)[1]"
+                  :value="rowValue(row)"
+                  @change="setNumber(row, $event)"
+                />
+
+                <span v-else-if="row.control === 'themeGrid'" class="theme-groups">
+                  <span v-for="group in themeGroups" :key="group.scheme" class="theme-group">
+                    <button
+                      v-for="item in group.items"
+                      :key="item.id"
+                      type="button"
+                      class="theme-card"
+                      :class="{ 'is-on': rowValue(row) === item.id }"
+                      :aria-pressed="rowValue(row) === item.id"
+                      :title="t(item.labelKey)"
+                      @click="rowSelect(row, item.id)"
+                    >
+                      <!-- 预览块的四格颜色从样式表读（见 swatchFor），改 CSS 就自动跟着变 -->
+                      <span class="theme-card__preview" :style="{ background: swatchFor(item)[0] }">
+                        <span class="theme-card__panel" :style="{ background: swatchFor(item)[1] }"></span>
+                        <span class="theme-card__accent" :style="{ background: swatchFor(item)[2] }"></span>
+                        <span class="theme-card__line" :style="{ background: swatchFor(item)[3] }"></span>
+                      </span>
+                      <span class="theme-card__name">{{ t(item.labelKey) }}</span>
+                    </button>
+                  </span>
+                </span>
+
+                <span v-else-if="row.control === 'select'" class="select">
+                  <select :value="rowValue(row)" @change="rowSelect(row, $event.target.value)">
+                    <option v-for="item in row.options" :key="item.id" :value="item.id">
+                      {{ rowOptionLabel(row, item) }}
+                    </option>
+                  </select>
+                  <AppIcon name="chevron" :size="12" class="select__chevron" />
+                </span>
+
+                <!-- 两档一键切换（侧边栏位置 / 窄屏折叠方向）：一颗钮显示当前档（如「左侧」），
+                     点一下翻到另一档，没有下拉这一层。 -->
+                <button
+                  v-else-if="row.control === 'toggle'"
+                  type="button"
+                  class="toggle-seg"
+                  :aria-label="`${t(row.labelKey)}：${rowOptionLabel(row, currentOption(row))}`"
+                  @click="rowSelect(row, otherOptionId(row))"
+                >
+                  {{ rowOptionLabel(row, currentOption(row)) }}
+                </button>
               </span>
-
-              <!-- 两档一键切换（侧边栏位置 / 窄屏折叠方向）：一颗钮显示当前档（如「左侧」），
-                   点一下翻到另一档，没有下拉这一层。 -->
-              <button
-                v-else-if="row.control === 'toggle'"
-                type="button"
-                class="toggle-seg"
-                :aria-label="`${t(row.labelKey)}：${rowOptionLabel(row, currentOption(row))}`"
-                @click="rowSelect(row, otherOptionId(row))"
-              >
-                {{ rowOptionLabel(row, currentOption(row)) }}
-              </button>
-
-              <button
-                v-else
-                class="switch"
-                :class="{ 'is-on': settings[row.key] }"
-                role="switch"
-                :aria-checked="settings[row.key]"
-                :aria-label="t(row.labelKey)"
-                @click="set(row.key, !settings[row.key])"
-              >
-                <span class="switch__thumb"></span>
-              </button>
-            </span>
+            </template>
           </component>
         </template>
       </section>
@@ -2978,56 +2990,69 @@ function confirmUnbind() {
             {{ t(group.titleKey) }}
           </p>
 
-          <label
+          <component
+            :is="!row.control || row.control === 'switch' ? 'div' : 'label'"
             v-for="row in group.rows"
             :key="row.key"
             class="setting-row"
-            :class="[`setting-row--${row.control}`, { 'is-modified': isModified(row) }]"
+            :class="[`setting-row--${row.control || 'switch'}`, { 'is-modified': isModified(row) }]"
           >
-            <span class="setting-row__main">
-              <span class="setting-row__head">
+            <template v-if="!row.control || row.control === 'switch'">
+              <span v-if="row.hintKey" class="setting-row__head">
                 <span class="setting-row__label">{{ t(row.labelKey) }}</span>
               </span>
-              <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
-            </span>
-
-            <span class="setting-row__control">
-              <input
-                v-if="row.control === 'number'"
-                class="number-input"
-                type="number"
-                step="1"
-                :min="rangeOf(row)[0]"
-                :max="rangeOf(row)[1]"
-                :value="settings[row.key]"
-                @change="setNumber(row, $event)"
-              />
-
-              <span v-else-if="row.control === 'select'" class="select">
-                <select
-                  :value="settings[row.key]"
-                  @change="set(row.key, coerce(row, $event.target.value))"
+              <label class="setting-check">
+                <button
+                  type="button"
+                  class="check-box"
+                  :class="{ 'is-on': settings[row.key] }"
+                  role="checkbox"
+                  :aria-checked="settings[row.key]"
+                  :aria-label="t(row.labelKey)"
+                  @click="set(row.key, !settings[row.key])"
                 >
-                  <option v-for="item in row.options" :key="item.id" :value="item.id">
-                    {{ item.labelKey ? t(item.labelKey, item.labelParams) : item.label }}
-                  </option>
-                </select>
-                <AppIcon name="chevron" :size="12" class="select__chevron" />
+                  <AppIcon v-if="settings[row.key]" name="check" :size="12" :stroke-width="2.6" />
+                </button>
+                <span :class="row.hintKey ? 'setting-row__hint' : 'setting-row__label'">
+                  {{ t(row.hintKey || row.labelKey) }}
+                </span>
+              </label>
+            </template>
+
+            <template v-else>
+              <span class="setting-row__main">
+                <span class="setting-row__head">
+                  <span class="setting-row__label">{{ t(row.labelKey) }}</span>
+                </span>
+                <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
               </span>
 
-              <button
-                v-else
-                class="switch"
-                :class="{ 'is-on': settings[row.key] }"
-                role="switch"
-                :aria-checked="settings[row.key]"
-                :aria-label="t(row.labelKey)"
-                @click="set(row.key, !settings[row.key])"
-              >
-                <span class="switch__thumb"></span>
-              </button>
-            </span>
-          </label>
+              <span class="setting-row__control">
+                <input
+                  v-if="row.control === 'number'"
+                  class="number-input"
+                  type="number"
+                  step="1"
+                  :min="rangeOf(row)[0]"
+                  :max="rangeOf(row)[1]"
+                  :value="settings[row.key]"
+                  @change="setNumber(row, $event)"
+                />
+
+                <span v-else-if="row.control === 'select'" class="select">
+                  <select
+                    :value="settings[row.key]"
+                    @change="set(row.key, coerce(row, $event.target.value))"
+                  >
+                    <option v-for="item in row.options" :key="item.id" :value="item.id">
+                      {{ item.labelKey ? t(item.labelKey, item.labelParams) : item.label }}
+                    </option>
+                  </select>
+                  <AppIcon name="chevron" :size="12" class="select__chevron" />
+                </span>
+              </span>
+            </template>
+          </component>
         </template>
       </section>
 
@@ -3040,25 +3065,29 @@ function confirmUnbind() {
         class="setting-group"
       >
         <p class="setting-group__title">{{ t('settings.section.templates') }}</p>
-        <p class="setting-group__note">{{ t('settings.templates.note') }}</p>
+        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.templates.groupBasics') }}</p>
 
-        <div class="setting-row setting-row--template">
+        <div class="setting-row setting-row--switch">
           <span class="setting-row__head">
             <span class="setting-row__label">{{ t('settings.templates.enable.label') }}</span>
+          </span>
+          <label class="setting-check">
             <button
               type="button"
-              class="switch setting-row__switch"
+              class="check-box"
               :class="{ 'is-on': templatesEnabled }"
-              role="switch"
+              role="checkbox"
               :aria-checked="templatesEnabled"
               :aria-label="t('settings.templates.enable.label')"
               @click="setTemplatesEnabled(!templatesEnabled)"
             >
-              <span class="switch__thumb"></span>
+              <AppIcon v-if="templatesEnabled" name="check" :size="12" :stroke-width="2.6" />
             </button>
-          </span>
-          <span class="setting-row__hint">{{ t('settings.templates.enable.hint') }}</span>
+            <span class="setting-row__hint">{{ t('settings.templates.enable.hint') }}</span>
+          </label>
         </div>
+
+        <p class="setting-subtitle">{{ t('settings.templates.groupLanguages') }}</p>
 
         <div
           v-for="id in TEMPLATE_LANGUAGE_IDS"
@@ -3127,9 +3156,7 @@ function confirmUnbind() {
         class="setting-group"
       >
         <p class="setting-group__title">{{ t('settings.section.shortcuts') }}</p>
-        <p class="setting-group__note">
-          {{ t('settings.shortcut.note') }}
-        </p>
+        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.shortcut.groupBindings') }}</p>
 
         <div
           v-for="action in settingsShortcutActions"
@@ -3172,10 +3199,15 @@ function confirmUnbind() {
             </button>
           </span>
         </div>
+
+        <p class="setting-group__note">
+          {{ t('settings.shortcut.note') }}
+        </p>
       </section>
 
       <section v-if="paneRendered('judge')" v-bind="paneProps('judge')" class="setting-group">
         <p class="setting-group__title">{{ t('settings.section.judge') }}</p>
+        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.judge.groupRules') }}</p>
 
         <label class="setting-row setting-row--select">
           <span class="setting-row__main">
@@ -3241,48 +3273,46 @@ function confirmUnbind() {
              这一条决定「判错之后要不要把不同的字符染出来」。只关显示，不改判定：
              关掉时 TestCaseCard 的 diffMarks 直接返回 null，连 outputDiff 都不进。 -->
         <div class="setting-row setting-row--switch">
-          <span class="setting-row__main">
-            <span class="setting-row__head">
-              <span class="setting-row__label">{{ t('settings.judge.diffHighlights.label') }}</span>
-            </span>
-            <span class="setting-row__hint">{{ t('settings.judge.diffHighlights.hint') }}</span>
+          <span class="setting-row__head">
+            <span class="setting-row__label">{{ t('settings.judge.diffHighlights.label') }}</span>
           </span>
-          <span class="setting-row__control">
+          <label class="setting-check">
             <button
-              class="switch"
+              type="button"
+              class="check-box"
               :class="{ 'is-on': settings.diffHighlights }"
-              role="switch"
+              role="checkbox"
               :aria-checked="settings.diffHighlights"
               :aria-label="t('settings.judge.diffHighlights.label')"
               @click="set('diffHighlights', !settings.diffHighlights)"
             >
-              <span class="switch__thumb"></span>
+              <AppIcon v-if="settings.diffHighlights" name="check" :size="12" :stroke-width="2.6" />
             </button>
-          </span>
+            <span class="setting-row__hint">{{ t('settings.judge.diffHighlights.hint') }}</span>
+          </label>
         </div>
 
         <!-- 全部样例通过时的纸屑（2026-10-23 加，落点就在样例栏那块面板里）。摆在时限 / 内存 / 比对之后、
              引擎之前：它讲的是「评测结果怎么反馈」，与上面几条同属「这一次怎么判」。
              开关本体在 services/confetti.js，关掉后连那块 canvas 都不建。 -->
         <div class="setting-row setting-row--switch">
-          <span class="setting-row__main">
-            <span class="setting-row__head">
-              <span class="setting-row__label">{{ t('settings.judge.celebration.label') }}</span>
-            </span>
-            <span class="setting-row__hint">{{ t('settings.judge.celebration.hint') }}</span>
+          <span class="setting-row__head">
+            <span class="setting-row__label">{{ t('settings.judge.celebration.label') }}</span>
           </span>
-          <span class="setting-row__control">
+          <label class="setting-check">
             <button
-              class="switch"
+              type="button"
+              class="check-box"
               :class="{ 'is-on': settings.celebration }"
-              role="switch"
+              role="checkbox"
               :aria-checked="settings.celebration"
               :aria-label="t('settings.judge.celebration.label')"
               @click="set('celebration', !settings.celebration)"
             >
-              <span class="switch__thumb"></span>
+              <AppIcon v-if="settings.celebration" name="check" :size="12" :stroke-width="2.6" />
             </button>
-          </span>
+            <span class="setting-row__hint">{{ t('settings.judge.celebration.hint') }}</span>
+          </label>
         </div>
 
         <!-- 关闭优化重跑比对（2026-11-01 加）。默认关：它要另开一颗宿主（+22 MiB）并对同一份
@@ -3290,24 +3320,23 @@ function confirmUnbind() {
              关掉时 runner 的 crossCheckBest 第一行就返回，那颗宿主压根不会被建起来 ——
              所以这一行的代价是真的可省，不是「关了个显示」。 -->
         <div class="setting-row setting-row--switch">
-          <span class="setting-row__main">
-            <span class="setting-row__head">
-              <span class="setting-row__label">{{ t('settings.judge.crossCheck.label') }}</span>
-            </span>
-            <span class="setting-row__hint">{{ t('settings.judge.crossCheck.hint') }}</span>
+          <span class="setting-row__head">
+            <span class="setting-row__label">{{ t('settings.judge.crossCheck.label') }}</span>
           </span>
-          <span class="setting-row__control">
+          <label class="setting-check">
             <button
-              class="switch"
+              type="button"
+              class="check-box"
               :class="{ 'is-on': settings.crossCheck }"
-              role="switch"
+              role="checkbox"
               :aria-checked="settings.crossCheck"
               :aria-label="t('settings.judge.crossCheck.label')"
               @click="set('crossCheck', !settings.crossCheck)"
             >
-              <span class="switch__thumb"></span>
+              <AppIcon v-if="settings.crossCheck" name="check" :size="12" :stroke-width="2.6" />
             </button>
-          </span>
+            <span class="setting-row__hint">{{ t('settings.judge.crossCheck.hint') }}</span>
+          </label>
         </div>
 
         <p class="setting-subtitle">{{ t('settings.judge.engines') }}</p>
@@ -3338,7 +3367,7 @@ function confirmUnbind() {
         <div v-if="!appIsInstalled" class="setting-rows">
           <!-- 安装到设备是网页版独有的入口：桌面端本身就是个独立应用，没有「再装一次」
                这回事，也没有 beforeinstallprompt（见 HANDOFF 第 14 节第 5 条） -->
-          <div v-if="!isDesktop" class="setting-row setting-row--action">
+          <div v-if="!isDesktop" class="setting-row">
             <span class="setting-row__main">
               <span class="setting-row__head">
                 <span class="setting-row__label">{{ t('settings.app.install.label') }}</span>
@@ -3350,19 +3379,6 @@ function confirmUnbind() {
               </span>
             </span>
             <span class="setting-row__control setting-row__control--pair">
-              <!-- 引导：把这一栏的安装步骤改成通知再发一遍（`installGuides.js` 的 fireSectionGuide）。
-                   与状态无关 —— 已经装好了也照样有话说，而且**不看「自动弹过」的记录**；
-                   「有 API 却拿不到入口」那一格（见下面 installUnavailable）正是靠它才能变成通知，
-                   那一格 2026-10-12 起已退出自动弹（见 installGuides.js 的 available），这里是它唯一的出口。
-                   2026-11-10：原来它自成一行（左边一句「用通知再演示一遍安装步骤」），现在收回主按钮左边、
-                   走幽灵样式 —— 一句话说明和一个次要动作不值得各占一行。 -->
-              <button
-                class="ghost-button"
-                :title="t('settings.app.install.guide')"
-                @click="fireSectionGuide('app')"
-              >
-                <span>{{ t('settings.app.install.guideButton') }}</span>
-              </button>
               <button
                 class="download-button is-primary"
                 :disabled="!canInstall"
@@ -3372,12 +3388,25 @@ function confirmUnbind() {
                 <AppIcon name="install" :size="15" />
                 <span>{{ t(installButtonKey) }}</span>
               </button>
+              <!-- 引导：把这一栏的安装步骤改成通知再发一遍（`installGuides.js` 的 fireSectionGuide）。
+                   与状态无关 —— 已经装好了也照样有话说，而且**不看「自动弹过」的记录**；
+                   「有 API 却拿不到入口」那一格（见下面 installUnavailable）正是靠它才能变成通知，
+                   那一格 2026-10-12 起已退出自动弹（见 installGuides.js 的 available），这里是它唯一的出口。
+                   2026-11-10：原来它自成一行（左边一句「用通知再演示一遍安装步骤」），现在收回主按钮旁、
+                   走幽灵样式 —— 一句话说明和一个次要动作不值得各占一行。 -->
+              <button
+                class="ghost-button"
+                :title="t('settings.app.install.guide')"
+                @click="fireSectionGuide('app')"
+              >
+                <span>{{ t('settings.app.install.guideButton') }}</span>
+              </button>
             </span>
           </div>
 
           <!-- 上面那颗按钮灰着、状态词却说「当前浏览器支持」时，补一句「为什么 + 去哪儿清」
                （见 installUnavailable）。正常能装、以及本来就不支持这两种情况下都不出现。 -->
-          <div v-if="!isDesktop && installUnavailable" class="setting-row setting-row--action">
+          <div v-if="!isDesktop && installUnavailable" class="setting-row">
             <span class="setting-row__main">
               <span class="setting-row__hint">
                 {{ t('settings.app.install.blockedPrefix') }}
@@ -3426,7 +3455,7 @@ function confirmUnbind() {
         <div v-if="!isDesktop" class="runtime-list">
           <div v-for="entry in runtimeEntries" :key="entry.id" class="runtime-row">
             <span class="runtime-row__icon" :class="`is-${entry.icon}`">
-              <AppIcon :name="entry.icon" :size="17" />
+              <AppIcon :name="entry.icon" :size="16" />
             </span>
             <span class="runtime-row__text">
               <span class="runtime-row__title">{{ t(entry.titleKey) }}</span>
@@ -3576,7 +3605,7 @@ function confirmUnbind() {
                「下载」与「卸载」都挂在这一行。 -->
           <div class="runtime-row">
             <span class="runtime-row__icon is-codeforces">
-              <AppIcon name="codeforces" :size="17" />
+              <AppIcon name="codeforces" :size="16" />
             </span>
             <span class="runtime-row__text">
               <span class="runtime-row__title">{{ t('cf.view.title') }}</span>
@@ -3627,7 +3656,7 @@ function confirmUnbind() {
                  别顺手删（它还在 AppIcon 的表里供别处使用）。
                  `is-countdown` 只做上色：本地运行环境那三行与上面抽题 / 比赛两行都是蓝色系，
                  这一行留在基础的 --text-dim 会读成「未安装」（2026-10-25 用户要求与上方几个一致）。 -->
-            <span class="runtime-row__icon is-countdown"><AppIcon name="clock" :size="17" /></span>
+            <span class="runtime-row__icon is-countdown"><AppIcon name="clock" :size="16" /></span>
             <span class="runtime-row__text">
               <span class="runtime-row__title">{{ t('countdown.title') }}</span>
               <span class="runtime-row__hint">
@@ -3672,9 +3701,15 @@ function confirmUnbind() {
         class="setting-group"
       >
         <p class="setting-group__title">{{ t('settings.section.extension') }}</p>
-        <p class="setting-group__note">{{ t('settings.extension.groupNote') }}</p>
 
-        <div class="setting-rows">
+        <p
+          v-if="extensionActionVisible || extensionOutdated"
+          class="setting-subtitle setting-subtitle--first"
+        >
+          {{ t('settings.extension.groupInstall') }}
+        </p>
+
+        <div v-if="extensionActionVisible" class="setting-rows">
           <!-- 原来这里还有一行「安装状态 + 重新检测」，2026-11-10 用户要求去掉：装好之后它是
                整页唯一的一行，而「装没装」从下面几块的长相上已经看得出来（没装才出现「下载
                插件」，装了才有「投递目标 / 插件快捷键」）。
@@ -3687,7 +3722,7 @@ function confirmUnbind() {
                探到旧版 → 怎么换新。**旧版这一档不能把这行收掉** —— Chromium 这边没有
                商店入口，按钮一收，装了旧版的人就再没有任何拿到新包的途径了（只能干看着
                下面那句「本站最新是 vX」）。只有「装了且是最新版」才收起来 -->
-          <div v-if="extensionActionVisible" class="setting-row setting-row--action">
+          <div v-if="extensionActionVisible" class="setting-row">
             <span class="setting-row__main">
               <span class="setting-row__head">
                 <span class="setting-row__label">{{ t(extensionActionLabelKey) }}</span>
@@ -3768,8 +3803,12 @@ function confirmUnbind() {
         <template v-if="extensionInfo">
           <!-- 旧版扩展不上报 config，写也写不动，整组藏起来比亮出一排假开关好 -->
           <template v-if="extensionInfo.config">
-            <p class="setting-subtitle">{{ t('settings.extension.destinations') }}</p>
-            <p class="setting-group__note">{{ t('settings.extension.destinationsNote') }}</p>
+            <p
+              class="setting-subtitle"
+              :class="{ 'setting-subtitle--first': !extensionActionVisible && !extensionOutdated }"
+            >
+              {{ t('settings.extension.destinations') }}
+            </p>
 
             <div class="setting-rows">
               <div
@@ -3777,38 +3816,42 @@ function confirmUnbind() {
                 :key="destination.key"
                 class="setting-row setting-row--switch"
               >
-                <span class="setting-row__main">
-                  <span class="setting-row__head">
-                    <span class="setting-row__label">{{ t(destination.labelKey) }}</span>
-                  </span>
-                  <span class="setting-row__hint">{{ t(destination.hintKey) }}</span>
+                <span class="setting-row__head">
+                  <span class="setting-row__label">{{ t(destination.labelKey) }}</span>
                 </span>
-                <span class="setting-row__control">
+                <label class="setting-check">
                   <button
-                    class="switch"
+                    type="button"
+                    class="check-box"
                     :class="{ 'is-on': destinationOn(destination.key) }"
-                    role="switch"
+                    role="checkbox"
                     :aria-checked="destinationOn(destination.key)"
                     :aria-label="t(destination.labelKey)"
                     :disabled="destinationSaving === destination.key"
                     @click="toggleDestination(destination.key)"
                   >
-                    <span class="switch__thumb"></span>
+                    <AppIcon v-if="destinationOn(destination.key)" name="check" :size="12" :stroke-width="2.6" />
                   </button>
-                </span>
+                  <span class="setting-row__hint">{{ t(destination.hintKey) }}</span>
+                </label>
               </div>
             </div>
+
+            <p class="setting-group__note">{{ t('settings.extension.destinationsNote') }}</p>
 
             <p v-if="destinationFailed" class="setting-group__note setting-group__note--warn">
               {{ t('settings.extension.configSaveFailed') }}
             </p>
           </template>
 
-          <p class="setting-subtitle">{{ t('settings.extension.commandShortcuts') }}</p>
-          <p class="setting-group__note">
-            {{ t('settings.extension.shortcutsManagedPrefix') }}
-            <code class="setting-code">{{ SHORTCUTS_URL }}</code>
-            {{ t(shortcutsSuffixKey) }}
+          <p
+            class="setting-subtitle"
+            :class="{
+              'setting-subtitle--first':
+                !extensionActionVisible && !extensionOutdated && !extensionInfo.config,
+            }"
+          >
+            {{ t('settings.extension.commandShortcuts') }}
           </p>
 
           <div class="setting-rows">
@@ -3828,34 +3871,24 @@ function confirmUnbind() {
                 </kbd>
               </span>
             </div>
+          </div>
 
-            <div class="setting-row setting-row--action">
-              <span class="setting-row__main">
-                <span class="setting-row__head">
-                  <span class="setting-row__label">{{ t('settings.extension.shortcutsPage') }}</span>
-                </span>
-                <span class="setting-row__hint">
-                  {{
-                    t(
-                      shortcutsCopied
-                        ? 'settings.extension.shortcutsCopiedHint'
-                        : 'settings.extension.shortcutsHint',
-                    )
-                  }}
-                </span>
-              </span>
-              <span class="setting-row__control">
-                <button
-                  class="ghost-button"
-                  :class="{ 'is-copied': shortcutsCopied }"
-                  :title="t(shortcutsTitleKey)"
-                  @click="copyShortcutsUrl"
-                >
-                  <AppIcon :name="shortcutsCopied ? 'check' : 'copy'" :size="13" />
-                  <span>{{ t(shortcutsCopied ? 'settings.extension.copied' : 'settings.extension.copyUrl') }}</span>
-                </button>
-              </span>
-            </div>
+          <div class="setting-group__note setting-group__note--inline">
+            <span>
+              {{ t('settings.extension.shortcutsManagedPrefix') }}
+              <code class="setting-code">{{ SHORTCUTS_URL }}</code>
+              {{ t(shortcutsSuffixKey) }}
+            </span>
+            <button
+              type="button"
+              class="ghost-button"
+              :class="{ 'is-copied': shortcutsCopied }"
+              :title="t(shortcutsTitleKey)"
+              @click="copyShortcutsUrl"
+            >
+              <AppIcon :name="shortcutsCopied ? 'check' : 'copy'" :size="13" />
+              <span>{{ t(shortcutsCopied ? 'settings.extension.copied' : 'settings.extension.copyUrl') }}</span>
+            </button>
           </div>
 
           <!-- 键位空着时补一句「为什么 + 去哪儿绑」：只留一个「未设置」会让人以为站点读不到插件
@@ -3876,47 +3909,48 @@ function confirmUnbind() {
       <div v-if="paneRendered('cloud')" v-bind="paneProps('cloud')">
       <section class="setting-group">
         <p class="setting-group__title">{{ t('settings.section.cloud') }}</p>
-        <p class="setting-group__note">{{ t('settings.cloud.groupNote') }}</p>
+        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.cloud.groupAccount') }}</p>
 
-        <!-- 取过码：这一步要用户去 Codeforces 改 Last name，所以把码、步骤、代填收进同一张卡片
-             （2026-10-19 重排：原先码卡 / 警告 / 按钮 / 步骤 / 页脚五块各占一段，读起来像流水账）。 -->
+        <!-- 取过码：一体化 2px 左侧 accent 引导流，把说明、验证码、步骤、代填与验证按钮收在同一纵向流里，
+             去掉内部横割线与散落外部的按钮栏。 -->
         <template v-if="cloudCode">
-          <!-- 登录那条路要额外说一句：这一步只是证明身份，云端内容不会被改。 -->
-          <p v-if="cloudCodeMode === 'login'" class="setting-group__note">
-            {{ t('settings.cloud.codeIntro') }}
-          </p>
-          <!-- 上传这条同理要说清「为什么刚登录过还要再验一次」：服务端把验证与保存做成
-               同一个接口，登录时那枚码在写回云端原文时就已经用掉了，没有会话可续。 -->
-          <p v-else class="setting-group__note">
-            {{ t('settings.cloud.codeIntroUpload') }}
-          </p>
-
           <div class="cloud-flow">
-            <div class="cloud-flow__head">
-              <span class="cloud-flow__label">{{ t('settings.cloud.codeLabel') }}</span>
-              <button
-                type="button"
-                class="download-button cloud-flow__copy"
-                :class="{ 'is-copied': codeCopied }"
-                :title="t('settings.cloud.copyCodeTitle')"
-                @click="copyCloudCode"
-              >
-                <AppIcon :name="codeCopied ? 'check' : 'copy'" :size="13" />
-                <span>{{ t(codeCopied ? 'settings.cloud.copied' : 'settings.cloud.copyCode') }}</span>
-              </button>
-            </div>
-            <code class="cloud-flow__code">{{ cloudCode }}</code>
-            <!-- 时效一行说完：剩多久（活倒计时）+ 取码的频率限制。原先「10 分钟内有效」与
-                 倒计时各占一行、说的是同一件事，合成一行后不再重复。 -->
-            <p class="cloud-flow__meta">
-              <span class="cloud-flow__timer" :class="{ 'is-expired': cloudCodeCountdown.expired }">
-                {{ t(cloudCodeCountdown.key, cloudCodeCountdown.params) }}
-              </span>
-              <span class="cloud-flow__dot" aria-hidden="true">·</span>
-              <span class="cloud-flow__hint">{{ t('settings.cloud.codeHint') }}</span>
+            <!-- 登录 / 上传身份确认说明 -->
+            <p class="cloud-flow__intro">
+              {{
+                cloudCodeMode === 'login'
+                  ? t('settings.cloud.codeIntro')
+                  : t('settings.cloud.codeIntroUpload')
+              }}
             </p>
 
-            <div class="cloud-flow__block">
+            <!-- 验证码核心区：标签 + 等宽码块紧贴「复制」按钮 + 倒计时与频控 -->
+            <div class="cloud-flow__section">
+              <span class="cloud-flow__label">{{ t('settings.cloud.codeLabel') }}</span>
+              <div class="cloud-flow__code-row">
+                <code class="cloud-flow__code">{{ cloudCode }}</code>
+                <button
+                  type="button"
+                  class="download-button cloud-flow__copy"
+                  :class="{ 'is-copied': codeCopied }"
+                  :title="t('settings.cloud.copyCodeTitle')"
+                  @click="copyCloudCode"
+                >
+                  <AppIcon :name="codeCopied ? 'check' : 'copy'" :size="13" />
+                  <span>{{ t(codeCopied ? 'settings.cloud.copied' : 'settings.cloud.copyCode') }}</span>
+                </button>
+              </div>
+              <p class="cloud-flow__meta">
+                <span class="cloud-flow__timer" :class="{ 'is-expired': cloudCodeCountdown.expired }">
+                  {{ t(cloudCodeCountdown.key, cloudCodeCountdown.params) }}
+                </span>
+                <span class="cloud-flow__dot" aria-hidden="true">·</span>
+                <span class="cloud-flow__hint">{{ t('settings.cloud.codeHint') }}</span>
+              </p>
+            </div>
+
+            <!-- 操作步骤 -->
+            <div class="cloud-flow__section">
               <p class="cloud-flow__sub">{{ t('settings.cloud.codeSteps') }}</p>
               <ol class="cloud-flow__steps">
                 <li>
@@ -3945,12 +3979,8 @@ function confirmUnbind() {
               </ol>
             </div>
 
-            <!-- 代填只在装了扩展（且扩展自报 fill-code 能力）时出现；没装的用户看到的就是上面那两步。
-                 它是**抄近道**，所以排成描边次按钮 —— 实心 accent 只留给最后那颗「验证」。
-                 码过期后一并禁用：往 Codeforces 上写一枚已经作废的码只是白跑一趟。
-                 扩展能回报「保存完了」时（fill-saved）这颗连验证一起做完，文案随之换成链路版，
-                 但**仍然**是次按钮：那一轮里真正「落定」的仍是下面那颗验证（见 fillCodeChained）。 -->
-            <div v-if="canFillCode" class="cloud-flow__block cloud-flow__block--fill">
+            <!-- 扩展自动代填（次按钮，实心 accent 留给下方「验证」） -->
+            <div v-if="canFillCode" class="cloud-flow__fill-row">
               <span
                 class="cloud-flow__status"
                 :class="cloudCfHint.tone && `cloud-flow__status--${cloudCfHint.tone}`"
@@ -3969,17 +3999,63 @@ function confirmUnbind() {
                 <span>{{ cloudFillLabel }}</span>
               </button>
             </div>
+
+            <p v-if="cloudError" class="cloud-flow__feedback cloud-flow__feedback--warn">
+              {{ cloudError }}
+            </p>
+            <p v-else-if="cloudNotice" class="cloud-flow__feedback cloud-flow__feedback--ok">
+              {{ cloudNotice }}
+            </p>
+
+            <!-- 验证动作行：左对齐，主按钮在左、取消在右，紧跟状态提示下方 -->
+            <div class="cloud-flow__actions">
+              <button
+                v-if="cloudCodeCountdown.expired"
+                type="button"
+                class="download-button cloud-primary"
+                :disabled="cloudBusy"
+                @click="runCloud('refresh', refreshCloudCode)"
+              >
+                <LoadingSpinner v-if="cloudPending === 'refresh'" :size="12" />
+                <span>{{ t('settings.cloud.refreshCode') }}</span>
+              </button>
+              <button
+                v-else
+                type="button"
+                class="download-button cloud-primary"
+                :disabled="cloudBusy"
+                @click="runCloud('verify', confirmCloudCode)"
+              >
+                <LoadingSpinner v-if="cloudPending === 'verify'" :size="12" />
+                <AppIcon v-else name="check" :size="13" />
+                <span>
+                  {{
+                    cloudCodeMode === 'upload'
+                      ? t('settings.cloud.verifyUpload')
+                      : t('settings.cloud.verifyLogin')
+                  }}
+                </span>
+              </button>
+              <button
+                type="button"
+                class="download-button"
+                :disabled="cloudBusy"
+                @click="cancelCloudCode"
+              >
+                {{ t('settings.cloud.cancel') }}
+              </button>
+            </div>
           </div>
         </template>
 
-        <!-- 未绑定：填用户名 → 登录。登录只认领这个用户名，不会往云端写任何东西：
-             云端已有那份配置时走取码验证（验证完内容原样不动），云端为空时直接认领。 -->
+        <!-- 未绑定：标准 1A 单轴设置行（标题 → 说明 → 240px 输入框 + 主「登录」+ 次「导入」）。 -->
         <template v-else-if="!cloudAccount.handle">
-          <div class="setting-row setting-row--select cloud-account">
+          <div class="setting-row cloud-account">
             <span class="setting-row__main">
               <span class="setting-row__head">
                 <span class="setting-row__label">{{ t('settings.cloud.handle.label') }}</span>
               </span>
+              <span class="setting-row__hint">{{ t('settings.cloud.handle.hint') }}</span>
             </span>
             <span class="setting-row__control cloud-field">
               <input
@@ -3995,16 +4071,6 @@ function confirmUnbind() {
               />
               <button
                 type="button"
-                class="download-button"
-                :disabled="cloudBusy"
-                :title="t('settings.cloud.importTitle')"
-                @click="runCloud('import', importCloudByHandle)"
-              >
-                <LoadingSpinner v-if="cloudPending === 'import'" :size="12" />
-                <span>{{ t('settings.cloud.import') }}</span>
-              </button>
-              <button
-                type="button"
                 class="download-button cloud-primary"
                 :disabled="cloudBusy"
                 :title="t('settings.cloud.loginTitle')"
@@ -4013,18 +4079,31 @@ function confirmUnbind() {
                 <LoadingSpinner v-if="cloudPending === 'login'" :size="12" />
                 <span>{{ t('settings.cloud.login') }}</span>
               </button>
+              <button
+                type="button"
+                class="download-button"
+                :disabled="cloudBusy"
+                :title="t('settings.cloud.importTitle')"
+                @click="runCloud('import', importCloudByHandle)"
+              >
+                <LoadingSpinner v-if="cloudPending === 'import'" :size="12" />
+                <span>{{ t('settings.cloud.import') }}</span>
+              </button>
             </span>
           </div>
         </template>
 
-        <!-- 已绑定：下载 / 重新上传。用户名与云端更新时间都在这一行里。
-             「解绑」不在这张卡里 —— 它是这一栏唯一的不可逆操作，挪到页尾的危险区域。 -->
+        <!-- 已绑定：拆成两条职责分明的标准 1A 设置行 ——
+             第 1 条管身份状态与同步动作，第 2 条管公开取回地址与公开说明。 -->
         <template v-else>
-          <div class="setting-row setting-row--action cloud-account">
+          <div class="setting-row cloud-account">
             <span class="setting-row__main">
               <span class="setting-row__head">
                 <span class="setting-row__label">{{ cloudAccount.handle }}</span>
-                <span class="setting-row__key">{{ t('settings.cloud.boundTag') }}</span>
+                <span class="app-status is-ok">
+                  <span class="app-status__dot"></span>
+                  <span>{{ t('settings.cloud.boundTag') }}</span>
+                </span>
               </span>
               <span class="setting-row__hint">{{ cloudUpdatedHint }}</span>
             </span>
@@ -4053,12 +4132,17 @@ function confirmUnbind() {
                 <span>{{ t('settings.cloud.upload') }}</span>
               </button>
             </span>
+          </div>
 
-            <!-- 公开取回地址栏：把散落在脚注里的「网址后接 cfid」那句彩蛋收进卡片底部，
-                 做成终端风等宽地址框，后缀 /<handle> 高亮、可一键复制。
-                 未绑定时 cloudPublicUrl 为空，这一段整体不渲染。 -->
-            <div v-if="cloudPublicUrl" class="cloud-account__url">
-              <span class="cloud-account__url-label">{{ t('settings.cloud.publicUrlLabel') }}</span>
+          <!-- 公开取回地址：独立成一条 1A 设置行，将公开声明归位为此项的说明文字 -->
+          <div v-if="cloudPublicUrl" class="setting-row cloud-url-row">
+            <span class="setting-row__main">
+              <span class="setting-row__head">
+                <span class="setting-row__label">{{ t('settings.cloud.publicUrlLabel') }}</span>
+              </span>
+              <span class="setting-row__hint">{{ t('settings.cloud.publicNotice') }}</span>
+            </span>
+            <span class="setting-row__control cloud-url-row__control">
               <code class="cloud-account__url-pill">
                 <span class="cloud-account__url-base">{{ cloudPublicOrigin }}</span>/<strong>{{ cloudAccount.handle }}</strong>
               </code>
@@ -4072,72 +4156,31 @@ function confirmUnbind() {
                 <AppIcon :name="cloudUrlCopied ? 'check' : 'copy'" :size="13" />
                 <span>{{ t(cloudUrlCopied ? 'settings.cloud.copied' : 'settings.cloud.copyUrl') }}</span>
               </button>
-            </div>
+            </span>
           </div>
         </template>
 
-        <p v-if="cloudError" class="setting-group__note setting-group__note--warn">
-          {{ cloudError }}
-        </p>
-        <p v-else-if="cloudNotice" class="setting-group__note setting-group__note--ok">
-          {{ cloudNotice }}
-        </p>
+        <template v-if="!cloudCode">
+          <p v-if="cloudError" class="setting-group__note setting-group__note--warn">
+            {{ cloudError }}
+          </p>
+          <p v-else-if="cloudNotice" class="setting-group__note setting-group__note--ok">
+            {{ cloudNotice }}
+          </p>
+        </template>
 
-        <!-- 取码那一步的主按钮：排在状态行**下面** —— 「已填好…点下面的按钮完成验证」那句
-             说的就是它，按钮得真的在它下面（2026-10-19 重排前按钮在上面，读着自相矛盾）。 -->
-        <div v-if="cloudCode" class="cloud-footer">
-          <button
-            type="button"
-            class="download-button"
-            :disabled="cloudBusy"
-            @click="cancelCloudCode"
-          >
-            {{ t('settings.cloud.cancel') }}
-          </button>
-          <!-- 过期了就不再给「验证」：那一步必然被服务端打回「已过期或未获取」，
-               直接摆成下一步该做的事 —— 重新取一枚。 -->
-          <button
-            v-if="cloudCodeCountdown.expired"
-            type="button"
-            class="download-button cloud-primary"
-            :disabled="cloudBusy"
-            @click="runCloud('refresh', refreshCloudCode)"
-          >
-            <LoadingSpinner v-if="cloudPending === 'refresh'" :size="12" />
-            <span>{{ t('settings.cloud.refreshCode') }}</span>
-          </button>
-          <button
-            v-else
-            type="button"
-            class="download-button cloud-primary"
-            :disabled="cloudBusy"
-            @click="runCloud('verify', confirmCloudCode)"
-          >
-            <LoadingSpinner v-if="cloudPending === 'verify'" :size="12" />
-            <AppIcon v-else name="check" :size="13" />
-            <span>
-              {{
-                cloudCodeMode === 'upload'
-                  ? t('settings.cloud.verifyUpload')
-                  : t('settings.cloud.verifyLogin')
-              }}
-            </span>
-          </button>
-        </div>
-
-        <!-- 公开性声明：必须放在「上传」之前能看到的位置（它就在三态 UI 正下方）。
-             云端的读接口没有任何鉴权，所以「上传」这一个动作本身就等于同意公开 ——
-             这句话不写清楚，用户会觉得上传只是「备份到自己账号下」。 -->
-        <p class="setting-group__note">{{ t('settings.cloud.publicNotice') }}</p>
+        <!-- 未绑定或验证码流程时，在账号区末尾展示公开性声明；已绑定时已并入「公开取回地址」说明。 -->
+        <p v-if="!cloudAccount.handle || cloudCode" class="setting-group__note">
+          {{ t('settings.cloud.publicNotice') }}
+        </p>
 
         <!-- 预下载：它是**偏好**而不是「这台设备下好了没有」，所以归在云同步这边，
              不跟「本地运行环境」那张事实清单混同 —— 那边的每一行都在回答「现在本机有没有」。
              排在登录之后：这一栏第一眼要看到的是「怎么把配置同步过来 / 传上去」。
              桌面端没有那套自托管运行时（同上），这一组偏好一并收起。 -->
         <template v-if="!isDesktop">
-          <p class="setting-subtitle setting-subtitle--code">{{ t('runtime.autoPreload.label') }}</p>
-          <!-- 只有标题 + 开关，没必要占满 640px 整行：收成紧凑多列小卡片，点整卡切换。
-               开启态卡片带微弱 accent 亮边框，一眼看出哪些已勾。 -->
+          <p class="setting-subtitle">{{ t('runtime.autoPreload.label') }}</p>
+          <!-- 无框扁平复选框清单：与外观 / 编辑器页的 2A 布尔行对齐同一条 24px 左缘。 -->
           <div class="bento-grid">
             <div
               v-for="item in RUNTIMES"
@@ -4152,20 +4195,20 @@ function confirmUnbind() {
               @keydown.enter="toggleAutoPreload(item.id)"
               @keydown.space.prevent="toggleAutoPreload(item.id)"
             >
-              <span class="bento-item__icon"><AppIcon :name="item.icon" :size="16" /></span>
-              <span class="bento-item__label">{{ t(item.titleKey) }}</span>
               <button
                 type="button"
-                class="switch"
+                class="check-box"
                 :class="{ 'is-on': isAutoPreload(item.id) }"
-                role="switch"
+                role="checkbox"
                 :aria-checked="isAutoPreload(item.id)"
                 :aria-label="t('runtime.autoPreload.switchTitle', { title: t(item.titleKey) })"
                 :title="t('runtime.autoPreload.switchTitle', { title: t(item.titleKey) })"
                 @click.stop="toggleAutoPreload(item.id)"
               >
-                <span class="switch__thumb"></span>
+                <AppIcon v-if="isAutoPreload(item.id)" name="check" :size="12" :stroke-width="2.6" />
               </button>
+              <span class="bento-item__icon" :class="`is-${item.icon}`"><AppIcon :name="item.icon" :size="15" /></span>
+              <span class="bento-item__label">{{ t(item.titleKey) }}</span>
             </div>
           </div>
           <p class="setting-group__note">{{ t('runtime.autoPreload.note') }}</p>
@@ -4178,7 +4221,7 @@ function confirmUnbind() {
              **两行之间不留说明段落**：说明一旦插在行与行中间，`.setting-row + .setting-row`
              那条分割线就因为不再是相邻兄弟而消失，而且两行本来就是一个整齐的开关组，
              注释放进 tooltip 与分组末尾就够了。 -->
-        <p class="setting-subtitle setting-subtitle--code">{{ t('cf.module.autoInstall.label') }}</p>
+        <p class="setting-subtitle">{{ t('cf.module.autoInstall.label') }}</p>
         <div class="bento-grid">
           <div
             class="bento-item"
@@ -4191,20 +4234,20 @@ function confirmUnbind() {
             @keydown.enter="toggleCfAutoInstall"
             @keydown.space.prevent="toggleCfAutoInstall"
           >
-            <span class="bento-item__icon is-codeforces"><AppIcon name="codeforces" :size="16" /></span>
-            <span class="bento-item__label">{{ t('cf.view.title') }}</span>
             <button
               type="button"
-              class="switch"
+              class="check-box"
               :class="{ 'is-on': cfAutoInstall }"
-              role="switch"
+              role="checkbox"
               :aria-checked="cfAutoInstall"
               :aria-label="t('cf.module.autoInstall.switchTitle')"
               :title="t('cf.module.autoInstall.switchTitle')"
               @click.stop="toggleCfAutoInstall"
             >
-              <span class="switch__thumb"></span>
+              <AppIcon v-if="cfAutoInstall" name="check" :size="12" :stroke-width="2.6" />
             </button>
+            <span class="bento-item__icon is-codeforces"><AppIcon name="codeforces" :size="15" /></span>
+            <span class="bento-item__label">{{ t('cf.view.title') }}</span>
           </div>
           <div
             class="bento-item"
@@ -4217,29 +4260,29 @@ function confirmUnbind() {
             @keydown.enter="toggleCountdownAutoInstall"
             @keydown.space.prevent="toggleCountdownAutoInstall"
           >
-            <span class="bento-item__icon is-countdown"><AppIcon name="clock" :size="16" /></span>
-            <span class="bento-item__label">{{ t('countdown.title') }}</span>
             <button
               type="button"
-              class="switch"
+              class="check-box"
               :class="{ 'is-on': countdownAutoInstall }"
-              role="switch"
+              role="checkbox"
               :aria-checked="countdownAutoInstall"
               :aria-label="t('countdown.module.autoInstall.switchTitle')"
               :title="t('countdown.module.autoInstall.switchTitle')"
               @click.stop="toggleCountdownAutoInstall"
             >
-              <span class="switch__thumb"></span>
+              <AppIcon v-if="countdownAutoInstall" name="check" :size="12" :stroke-width="2.6" />
             </button>
+            <span class="bento-item__icon is-countdown"><AppIcon name="clock" :size="15" /></span>
+            <span class="bento-item__label">{{ t('countdown.title') }}</span>
           </div>
         </div>
       </section>
 
-      <!-- 危险区域（2026-10-24 按设置页规范加）：只收「一旦点了就得重新走一遍证明」的操作。
-           解绑只断本机与这个用户名的关联、云端配置保留（见 confirmUnbind），但重新绑回来要再走
-           取码 → 改 Last name，所以它够格待在这里；下载 / 上传这类可重复操作留在上面的主卡。 -->
+      <!-- 解绑操作（无红框普通设置行）：只断本机与这个用户名的关联、云端配置保留（见 confirmUnbind），
+           按钮常态中性、悬停/聚焦/按下变红，与应用页「卸载」按钮同一克制语言。 -->
       <section v-if="cloudAccount.handle" class="danger-zone" :aria-label="t('settings.cloud.unbindTitle')">
-        <div class="setting-row setting-row--action">
+        <p class="setting-subtitle">{{ t('settings.cloud.groupDevice') }}</p>
+        <div class="setting-row">
           <span class="setting-row__main">
             <span class="setting-row__label">{{ t('settings.cloud.unbindTitle') }}</span>
             <span class="setting-row__hint">
@@ -4420,7 +4463,9 @@ function confirmUnbind() {
      观感就是「切一栏、内容整体挪一下」。both-edges 让两边对称预留，居中不再受滚动条影响。
      覆盖式滚动条的环境里它不占位（gutter 为 0），照样是对称的。 */
   scrollbar-gutter: stable both-edges;
-  padding: 4px 0 18px;
+  /* 单列顶栏（2026-12-06）：上内边距归 0，目录吸顶时贴住滚动容器上沿，
+     滚动正文从它背后穿过也不会露出 4px 的缝。 */
+  padding: 0 0 18px;
   /* 「目录 / 内容」默认单列，编辑区够宽时再升级成两栏。宽度判断交给容器查询：
      设置视图活在编辑区里，它的宽度只是编辑区宽度的一部分，拿视口 media query 当代理是错的。
      写成「默认单列 + min-width 升级」而不是「默认两栏 + max-width 降级」：不支持容器查询的
@@ -4553,38 +4598,61 @@ function confirmUnbind() {
 }
 
 .settings-nav {
+  /* 窄屏顶栏：目录整条吸在设置滚动容器顶部，隐藏原生横向滚动条。
+     背景取编辑区实底，滚动的正文从下面穿过时不透字；z-index 只压在正文之上，
+     不碰取景框 / 轨道的定位与裁切。 */
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
   flex-direction: row;
-  gap: 3px;
+  gap: 2px;
   flex: 0 0 auto;
   max-width: 100%;
   overflow-x: auto;
-  padding: 10px 18px 2px;
+  scrollbar-width: none;
+  padding: 8px 24px;
+  background: var(--bg-editor-pane);
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.settings-nav::-webkit-scrollbar {
+  display: none;
 }
 
 .settings-nav__item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   flex: 0 0 auto;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 6px;
+  height: 28px;
+  padding: 0 9px;
+  /* 透明边与激活项的实边同宽：悬停 / 选中切换时文字不跳 1px */
+  border: 1px solid transparent;
+  border-radius: 4px;
   color: var(--text-dim);
   font-size: 13px;
   text-align: left;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade),
+    border-color 140ms var(--ease-fade);
 }
 
-:where(html.is-hoverable) .settings-nav__item:hover {
-  background: var(--bg-hover);
+:where(html.is-hoverable) .settings-nav__item:hover:not(.settings-nav__item--active) {
+  background: var(--settings-row-hover);
   color: var(--text);
 }
 
 .settings-nav__item--active {
-  background: var(--bg-control);
+  background: var(--settings-surface-strong);
+  border: 1px solid var(--settings-nav-active-border);
   color: var(--text);
   font-weight: 500;
+}
+
+/* 激活项的图标单独走 --accent-text：与文字同色会读不出「当前分类」，又不能改用
+   整块 accent 面（导航是常驻件，不该抢正文）。AppIcon 的根就是 svg，直接染 currentColor。 */
+.settings-nav__item--active svg {
+  color: var(--accent-text);
 }
 
 .settings-nav__label {
@@ -4609,7 +4677,7 @@ function confirmUnbind() {
   .settings-view__inner {
     flex-direction: row;
     align-items: flex-start;
-    gap: 16px;
+    gap: 0;
   }
 
   .settings-nav {
@@ -4617,23 +4685,34 @@ function confirmUnbind() {
     top: 0;
     flex-direction: column;
     gap: 2px;
-    width: 168px;
+    width: 176px;
     max-width: none;
     overflow: visible;
-    padding: 12px 12px 12px 18px;
+    padding: 16px 12px 16px 16px;
+    /* 宽屏目录是左栏静态列表，吸顶条那套底色 / 下边线只属于窄屏 */
+    background: transparent;
+    border-bottom: none;
   }
 
   .settings-nav__item {
     flex: 0 1 auto;
-    height: 32px;
+    height: 28px;
+    padding: 0 8px;
   }
 
   .settings-panes {
     flex: 1 1 auto;
-    max-width: 640px;
+    max-width: 660px;
+    /* 左栏目录与正文之间的 1px 纵分界线（参考 VS Code），不加横向 padding 以保持轨道对齐 */
+    border-left: 1px solid var(--border-divider);
     /* 两栏时没有横滑（手势只在单栏生效，见脚本的 isSingleColumn），
        把 touch-action 还回默认，别白白收掉这一块的双指缩放 */
     touch-action: auto;
+  }
+
+  .settings-pane {
+    padding-top: 16px;
+    padding-bottom: 36px;
   }
 
   /* 两栏时没有「翻页」这回事：内容就在右边那一栏**原地换掉**，不该有横向位移。
@@ -4643,53 +4722,48 @@ function confirmUnbind() {
      窄屏相邻页那 220ms 的横移由同一个 watch 给，那里翻页是语义的一部分。 */
 }
 
+/* 分类主标题视觉隐藏（保留无障碍语义）：常驻导航激活项本身已标明当前分类，
+   正文顶部不再重复大标题回声，把首屏空间还给小节标题与设置项。 */
 .setting-group__title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 分组标题（参考 VS Code 二级节标题）：主标题隐藏后成为页面真正的一级骨架，
+   16px / 600 / --text 清晰分段，靠留白而非横线建立节奏。 */
+.setting-subtitle {
   margin: 0;
-  /* 页头：与下面所有设置项拉开两档以上。留白收到 8px —— 紧跟其后的行自带 14px 上内边距，
-     两者相加正好是标题与正文之间的呼吸量，不额外堆 margin。 */
-  padding: 2px 18px 8px;
-  font-size: 18px;
+  padding: 26px 24px 8px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: 0.01em;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
   color: var(--text);
 }
 
-/* 分组眉标：把「主题」「代码图片」这类小节分开，统一成「12px / 500 / 灰」的低调小标题，
-   字距略放宽。与设置项标题（14px / 500 / --text）只差字号与颜色，不再和它抢亮度 ——
-   原来 600 的粗体让它比行标题还显眼，层级是反的。用留白而不是实线分割：上方 30px
-   明显大于普通行距，下方只留 4px，紧贴该组第一行。 */
-.setting-subtitle {
-  margin: 0;
-  padding: 30px 18px 4px;
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.03em;
-  color: var(--text-dim);
-}
-
-/* 紧跟页面主标题的第一组眉标：页头自己已经交代了间距，不用再顶 30px */
+/* 紧跟页顶的第一组小节标题：不再顶出 26px 大留白 */
 .setting-subtitle--first {
-  padding-top: 10px;
-}
-
-/* 「// 预下载本地运行环境」这类开关偏好的小节标题：前缀等宽斜杠 + 小方块，
-   借一点代码编辑器里的注释符号，给纯文字标题压上「这是工具」的辨识度。
-   只加在云同步页三处开关组标题上（class 显式标注），不污染其他页的小节标题。 */
-.setting-subtitle--code::before {
-  content: '//';
-  margin-right: 7px;
-  font-family: var(--mono-font);
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  color: var(--accent-strong);
+  padding-top: 2px;
 }
 
 .setting-group__note {
-  margin: 0 18px 10px;
-  font-size: 12px;
+  margin: 0 24px 14px;
+  font-size: 12.5px;
   line-height: 1.6;
   color: var(--text-dim);
+}
+
+.setting-row + .setting-group__note,
+.setting-rows + .setting-group__note,
+.bento-grid + .setting-group__note {
+  margin-top: 6px;
 }
 
 /* 写扩展配置失败的提示：排版与说明一致，只换警示色 */
@@ -4697,58 +4771,53 @@ function confirmUnbind() {
   color: var(--warn);
 }
 
-/* 设置行：直接排在页面底色上，行与行之间只留一条 5% 白的分割线，
-   悬浮时铺一层极浅的抬起色（相当于卡片底色），不抢控件本身。
-   文字走三级灰度：标题 --text / 描述 --text-dim / 键名 --text-faint 等宽。 */
+/* 设置行（VS Code 单轴纵向扁平流）：
+   去掉行间横分割线，靠字阶与留白自然分断；常规配置项为「标题 → 说明 → 左对齐控件」，
+   动作/实体列表行由 .setting-row--action 维持紧凑横排。 */
 .setting-row {
   position: relative;
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
-  gap: 24px;
-  padding: 14px 18px;
-  border-radius: 0;
-  transition: background-color 0.15s ease;
+  gap: 6px;
+  padding: 10px 24px;
+  border-radius: 4px;
+  transition: background-color 140ms var(--ease-fade);
+}
+
+.setting-row + .setting-row,
+.setting-rows .setting-row + .setting-row {
+  margin-top: 4px;
 }
 
 :where(html.is-hoverable) .setting-row:hover {
-  background: var(--bg-panel);
+  background: var(--settings-row-hover);
 }
 
-/* 相邻行之间的分割线：只画在行与行直接相接的地方，标题 / 说明后面不画。
-   画成行上的 border-top 时，线是跟着整行盒走的 —— 行左右各有 18px 内边距，
-   于是线比文字左缘多出 18px、比右侧控件再多出一截，整排看着像没对齐的表格。
-   改用伪元素，把线收回文字列里（内缩量与行的左右内边距相等）。
-   用 `::after` 而不是 `border`：线不占布局、hover 底色铺满时也不会被框住。 */
-.setting-row + .setting-row::after,
-.setting-rows .setting-row + .setting-row::after,
-.runtime-row + .runtime-row::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 18px;
-  right: 18px;
-  height: 1px;
-  background: var(--border-divider);
-  pointer-events: none;
-}
-
-/* 「已改动」指示线：只有当前值偏离默认值时才出现，小圆角贴在行左侧 */
+/* 「已改动」指示线（参考 VS Code 左侧 2px 竖标）：贴在行左侧，
+   可折叠模板行锁定首行 20px 高，避免展开代码框时拉成 300px 长蓝柱。 */
 .setting-row.is-modified::before {
   content: '';
   position: absolute;
-  left: 0;
+  left: 6px;
   top: 10px;
   bottom: 10px;
   width: 2px;
-  border-radius: 0 2px 2px 0;
+  border-radius: 0;
   background: var(--accent);
+}
+
+.setting-row--template.is-modified::before {
+  top: 12px;
+  bottom: auto;
+  height: 20px;
 }
 
 .setting-row__main {
   display: flex;
   flex-direction: column;
-  /* 标题与说明紧贴（2px），靠字号 / 灰度分档，不再靠间距硬撑 */
-  gap: 2px;
+  /* 标题与说明紧贴（3px），靠字号 / 灰度分档，不再靠间距硬撑 */
+  gap: 3px;
   flex: 1 1 auto;
   min-width: 0;
 }
@@ -4762,10 +4831,10 @@ function confirmUnbind() {
   min-width: 0;
 }
 
-/* 第一级：主标题 —— 这是什么。14px / Medium，与描述拉开一档纯度 */
+/* 第一级：主标题 —— 13.5px / Semibold，与 12.5px 正文说明拉开清晰阶差 */
 .setting-row__label {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.4;
   color: var(--text);
 }
@@ -4798,9 +4867,9 @@ function confirmUnbind() {
   overflow-wrap: anywhere;
 }
 
-/* 第二级：描述 —— 有什么用。12px / 400，比标题低一档字号与灰度 */
+/* 第二级：描述 —— 12.5px / 400，紧贴标题下方 */
 .setting-row__hint {
-  font-size: 12px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--text-dim);
 }
@@ -4809,45 +4878,56 @@ function confirmUnbind() {
   display: flex;
   align-items: center;
   flex: 0 0 auto;
+  max-width: 100%;
 }
 
-/* 同一行并排两颗按钮（插件下载行：站内 zip + Firefox 商店外链）。
-   可折行，窄面板下不让左边的标签被挤没（不折行时靠右对齐，与原单按钮摆法一致） */
+/* 同一行并排多颗按钮：默认靠左对齐（1A 纵向单轴），仅在横向动作行内靠右。 */
 .setting-row__control--pair {
   flex-wrap: wrap;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 6px;
   max-width: 100%;
 }
 
-/* 输入框 / 下拉：规范 1 的「左文右操作」——文字在左、控件贴行尾。
-   控件本身不折行；描述再长也只撑左边那一栏。 */
-.setting-row--select,
-.setting-row--number {
-  align-items: flex-start;
+.setting-row--action .setting-row__control--pair {
+  justify-content: flex-end;
 }
 
-/* 30px 高的控件与 20px 的标题行视觉居中对齐（只挪控件，不挪描述） */
-.setting-row--select .setting-row__control,
-.setting-row--number .setting-row__control {
-  margin-top: -4px;
+.setting-group__note--inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
 
-/* 开关：标签在左、开关孤立地靠右上 */
+/* 布尔复选框行（2A）：参考 VS Code —— 有说明时「标题在上，18×18 扁平复选框 + 说明在下」；
+   无说明时复选框与标题单行居中并排。点击文字由 <label class="setting-check"> 直达按钮。 */
 .setting-row--switch {
-  align-items: flex-start;
-  justify-content: space-between;
+  gap: 5px;
 }
 
-.setting-row--switch .setting-row__control {
+.setting-check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 9px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.setting-check:has(> .setting-row__label) {
+  align-items: center;
+}
+
+.setting-check .check-box {
+  margin-top: 1px;
+}
+
+.setting-check:has(> .setting-row__label) .check-box {
   margin-top: 0;
 }
 
-/* 主题色卡网格：整行改成纵向 —— 标题与说明在上，色卡在下面铺满整行。
-   一张卡 = 一块预览（底色 + 右侧面板条 + 强调色条 + 正文线）+ 主题名。
-   预览块里的颜色来自 THEMES 的 swatch（别的主题的色值，读不到当前主题的变量）。 */
+/* 主题色卡网格：纯扁平铺开，去掉外层重框，深/浅两组靠净距自然分开。 */
 .setting-row--themeGrid {
-  flex-direction: column;
   align-items: stretch;
   gap: 10px;
 }
@@ -4856,49 +4936,56 @@ function confirmUnbind() {
   width: 100%;
 }
 
-/* 深色一组、浅色一组；组内列数按可用宽度弹性铺（auto-fill + 最小卡宽），
-   宽度不够就换行，不再为了「一行塞满」把卡片压扁 */
+/* 深色一组、浅色一组；组内列数按可用宽度弹性铺（auto-fill + 最小卡宽） */
 .theme-groups {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 
 .theme-group {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
 }
 
+/* 色卡：纯扁平 1px 细边小格，选中态只换 1px accent 边 + 极淡底染，零阴影。 */
 .theme-card {
   display: flex;
   flex-direction: column;
   gap: 6px;
   padding: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-hairline);
   border-radius: 6px;
-  background: var(--bg-card);
+  background: var(--settings-surface);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 140ms var(--ease-fade), background-color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .theme-card:hover {
-  border-color: var(--text-faint);
-  background: var(--bg-control);
+  border-color: var(--border);
+  background: var(--settings-row-hover);
+}
+
+.theme-card:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .theme-card.is-on {
   border-color: var(--accent);
-  background: var(--bg-card);
+  background: var(--accent-face-soft);
 }
 
+/* 预览块在浅色主题下与页面底几乎同色，补一圈发丝边才立得住 */
 .theme-card__preview {
   position: relative;
   display: block;
-  height: 46px;
+  height: 44px;
+  border: 1px solid var(--border-hairline);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -4917,7 +5004,7 @@ function confirmUnbind() {
   bottom: 8px;
   width: 26px;
   height: 4px;
-  border-radius: 2px;
+  border-radius: 0;
 }
 
 .theme-card__line {
@@ -4926,7 +5013,7 @@ function confirmUnbind() {
   top: 10px;
   width: 36px;
   height: 3px;
-  border-radius: 2px;
+  border-radius: 0;
   opacity: 0.85;
 }
 
@@ -4939,17 +5026,19 @@ function confirmUnbind() {
 
 .theme-card.is-on .theme-card__name {
   color: var(--text);
+  font-weight: 500;
 }
 
-/* 动作行（按钮 / 录制框 / 链接）：标签在左、控件在右并垂直居中 */
+/* 动作行（按钮 / 快捷键录制框 / 链接）：实体列表保留简洁左文右控件横排 */
 .setting-row--action {
+  flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  min-height: 52px;
+  gap: 16px;
+  min-height: 44px;
 }
 
-/* 行里只剩右侧控件（没有 `.setting-row__main`）时用它：那个「靠左文字 flex:1 把控件挤到行尾」
-   的排列方式没了载体，`space-between` 会把孤零零的控件顶到最左，所以显式改成贴右 */
+/* 行里只剩右侧控件（没有 `.setting-row__main`）时用它：显式贴右 */
 .setting-row--end {
   justify-content: flex-end;
 }
@@ -4963,157 +5052,169 @@ function confirmUnbind() {
 }
 
 .select select {
+  -webkit-appearance: none;
+  -moz-appearance: none;
   appearance: none;
-  min-width: 150px;
-  padding: 6px 30px 6px 11px;
-  border-radius: 6px;
-  /* 表单面统一走 --bg-field：深色默认下是相对暗槽（纯黑 26%），
-     在停靠岛 / 浮层上都稳定下陷，不再出现「某一态比底色亮、某一态比底色暗」。 */
+  box-sizing: border-box;
+  height: 28px;
+  min-width: 240px;
+  max-width: 100%;
+  padding: 0 28px 0 9px;
+  border-radius: 4px;
   background: var(--bg-field);
   border: 1px solid var(--border);
   font-size: 12.5px;
   color: var(--text);
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 140ms var(--ease-fade), background-color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .select select:hover {
-  background: var(--bg-control);
+  border-color: var(--text-faint);
 }
 
 .select__chevron {
   position: absolute;
-  right: 9px;
+  right: 8px;
   pointer-events: none;
   color: var(--text-dim);
 }
 
-/* 两档一键切换（侧边栏位置 / 窄屏折叠方向）：一颗小钮显示当前档（如「左侧」），
-   点一下翻到另一档。底色与 select / 输入框同走 --bg-field，描边走 --border，
-   颜色全部走变量、两套主题各取各的。 */
+/* 两档一键切换（侧边栏位置 / 窄屏折叠方向）：纯扁平 28px / 4px 控件 */
 .toggle-seg {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
-  padding: 5px 12px;
-  border-radius: 6px;
+  box-sizing: border-box;
+  min-width: 72px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 4px;
   background: var(--bg-field);
   border: 1px solid var(--border);
   font-size: 12.5px;
-  line-height: 1.4;
+  line-height: 1;
   color: var(--text);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: background-color 140ms var(--ease-fade), border-color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .toggle-seg:hover {
-  background: var(--bg-control);
+  background: var(--settings-btn-bg);
+  border-color: var(--text-faint);
 }
 
 .toggle-seg:focus-visible {
   outline: none;
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .number-input {
-  width: 84px;
-  padding: 6px 9px;
-  border-radius: 6px;
+  box-sizing: border-box;
+  width: 120px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
   background: var(--bg-field);
   border: 1px solid var(--border);
   font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
   color: var(--text);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 140ms var(--ease-fade);
 }
 
-/* 规范 5：输入 / 下拉获焦时只提亮边框 + 一圈淡光晕，不要浏览器默认的粗蓝圈 */
+:where(html.is-hoverable) .number-input:hover {
+  border-color: var(--text-faint);
+}
+
+/* VS Code 锐利纯扁平获焦：仅 1px --focus 边框，不叠模糊光晕 */
 .select select:focus-visible,
 .number-input:focus-visible,
 .text-input:focus-visible,
 .setting-textarea:focus-visible {
   outline: none;
   border-color: var(--focus);
-  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
-.switch {
+/* 纯扁平 18×18 / 4px 复选框（参考 VS Code，零阴影、零渐变、非胶囊） */
+.check-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
-  position: relative;
-  width: 34px;
-  height: 19px;
-  border-radius: 999px;
-  background: var(--bg-control);
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
   border: 1px solid var(--border);
-  transition: background-color 0.18s ease, border-color 0.18s ease;
+  background: var(--bg-field);
+  color: var(--text-on-accent);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), border-color 140ms var(--ease-fade);
 }
 
-.switch__thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 13px;
-  height: 13px;
-  border-radius: 50%;
-  background: var(--text-dim);
-  transition: transform 0.18s ease, background-color 0.18s ease;
+:where(html.is-hoverable) .setting-check:hover .check-box:not(:disabled),
+:where(html.is-hoverable) .check-box:hover:not(:disabled) {
+  border-color: var(--text-dim);
 }
 
-/* 规范 4：关闭态是一块融进卡片的暗灰轨道。
-   打开态不走纯实心 accent（满屏高饱和色块抢注意力），改成「低饱和半透明 accent 底 + 1px
-   高亮描边」，圆点提亮。半透明底色随主题走，深色下是克制的微光、浅色下同样不刺眼。 */
-.switch.is-on {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
-}
-
-.switch.is-on .switch__thumb {
-  transform: translateX(15px);
+.check-box.is-on {
+  border-color: var(--accent);
   background: var(--accent);
 }
 
+:where(html.is-hoverable) .setting-check:hover .check-box.is-on:not(:disabled),
+:where(html.is-hoverable) .check-box.is-on:hover:not(:disabled) {
+  border-color: var(--accent-hover);
+  background: var(--accent-hover);
+}
+
+.check-box:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
+}
+
+.check-box:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 /* ---------- 本地运行环境 ---------- */
-/* 运行环境那一组行：容器只是一列，外框已经由整栏那张卡给过了 */
 .runtime-list {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-/* 一行：图标方块 + 标题 / 状态 + 行尾按钮。左右内边距与 .setting-row 对齐，
-   好让图标方块和同栏其他行的文字落在同一条左边线上 */
 .runtime-row {
-  /* 相邻行的分割线是 `::after`（见 .setting-row 那条），没有定位就没有可锚的盒，
-     线会跑到外层取景框上去 */
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 62px;
-  padding: 12px 18px;
-  border-radius: 0;
-  transition: background-color 0.15s ease;
+  gap: 10px;
+  min-height: 44px;
+  padding: 8px 24px;
+  border-radius: 4px;
+  transition: background-color 140ms var(--ease-fade);
 }
 
-/* 行 hover：整行变色太重，改成 60% 透明的抬升 —— 微变色而非色块铺满，
-   与下载按钮的 transition-colors 节奏一致（2026-11-09 视觉精炼） */
+.runtime-row + .runtime-row {
+  margin-top: 2px;
+}
+
 :where(html.is-hoverable) .runtime-row:hover {
-  background: color-mix(in srgb, var(--bg-hover) 60%, transparent);
+  background: var(--settings-row-hover);
 }
 
-/* 图标方块：比行内文字大一号，好认。
-   去背景填充、只留 1px 极细描边 —— 实心色块会让这一组图标看起来像「功能按钮」，
-   纯描边更接近线性图标的克制质感（2026-11-09 视觉精炼：配合整体的微质感方向）。 */
+/* 裸 16px 矢量图标：去掉 36×36 描边方块，压紧行高融入 IDE 扁平清单 */
 .runtime-row__icon {
   position: relative;
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
-  border-radius: 6px;
-  border: 1px solid var(--border-hairline);
+  width: 18px;
+  height: 18px;
   color: var(--text-dim);
-  background: transparent;
 }
 
 /* 语言标志用各自的官方色，其它图标仍跟随主题文字色 */
@@ -5144,17 +5245,15 @@ function confirmUnbind() {
 .runtime-row__text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   flex: 1 1 auto;
   min-width: 0;
 }
 
 .runtime-row__title {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: 13.5px;
+  font-weight: 600;
   line-height: 1.4;
-  /* 标题收紧字距（tracking-tight 的克制版）：拉开与正文（--text-dim）的明度对比 */
-  letter-spacing: -0.01em;
   color: var(--text);
 }
 
@@ -5164,7 +5263,7 @@ function confirmUnbind() {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  line-height: 1.55;
+  line-height: 1.45;
   color: var(--text-dim);
 }
 
@@ -5179,7 +5278,7 @@ function confirmUnbind() {
 
 /* ---------- 离线诊断（编译器分组末尾） ---------- */
 .toolchain-diagnostics {
-  padding: 0 18px 12px;
+  padding: 4px 24px 12px;
 }
 
 /* 标题按钮撑满整行，箭头靠右：收起时它只是一行「离线诊断」，不与上面的
@@ -5193,7 +5292,7 @@ function confirmUnbind() {
 
 .toolchain-diagnostics__chevron {
   margin-left: auto;
-  transition: transform 0.16s ease;
+  transition: transform 160ms var(--ease-motion);
 }
 
 .toolchain-diagnostics__chevron.is-open {
@@ -5204,10 +5303,10 @@ function confirmUnbind() {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
-  background: var(--bg-field);
+  margin-top: 4px;
+  padding: 10px 12px;
+  border-radius: 4px;
+  background: var(--settings-surface);
 }
 
 .toolchain-diagnostics__hint,
@@ -5252,6 +5351,8 @@ function confirmUnbind() {
 .toolchain-diagnostics__row dd {
   margin: 0;
   min-width: 0;
+  font-family: var(--mono-font);
+  font-size: 11.5px;
   color: var(--text);
   overflow-wrap: anywhere;
 }
@@ -5279,20 +5380,28 @@ function confirmUnbind() {
   justify-content: center;
   gap: 5px;
   flex: 0 0 auto;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--bg-control);
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 4px;
+  border: 1px solid var(--border-soft);
+  background: var(--settings-btn-bg);
   color: var(--text);
   font-size: 12.5px;
   white-space: nowrap;
-  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease,
-    box-shadow 0.16s ease;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), border-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .download-button:hover:not(:disabled) {
-  background: var(--bg-control-hover);
+  background: var(--settings-btn-bg-hover);
+  border-color: var(--border);
+}
+
+.download-button:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .download-button:disabled {
@@ -5301,27 +5410,32 @@ function confirmUnbind() {
 }
 
 /* 无边框的图标按钮 —— 目前只有「浏览器插件」那一行右端的刷新。
-   与 .download-button 同高（30px），和左边几颗描边按钮在同一条基线上；区别是不出描边、
-   不占文字宽度，静止时看着就是一个图标，只在 hover 时铺一层底色。
-   摘掉描边是刻意的：它做的是「重读一次快照」这种次要动作，不该跟「下载 / 更新」争注意力 */
+   与 .download-button 同高（28px / 4px），静止时只露图标，hover 时铺一层浅底。 */
 .setting-refresh {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
   color: var(--text-dim);
-  transition: background-color 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .setting-refresh:hover:not(:disabled) {
-  background: var(--bg-control-hover);
+  background: var(--settings-btn-bg);
   color: var(--text);
+}
+
+.setting-refresh:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .setting-refresh:disabled {
@@ -5377,7 +5491,7 @@ function confirmUnbind() {
   display: inline-flex;
   flex: 0 0 auto;
   color: var(--text-faint);
-  transition: transform 0.18s ease, color 0.15s ease;
+  transition: transform 180ms var(--ease-motion), color 150ms var(--ease-fade);
 }
 
 .setting-row__fold-toggle[aria-expanded='false'] .setting-row__chevron {
@@ -5400,7 +5514,7 @@ function confirmUnbind() {
 .setting-row__fold {
   display: grid;
   grid-template-rows: 1fr;
-  transition: grid-template-rows 0.2s ease;
+  transition: grid-template-rows 200ms var(--ease-motion);
 }
 
 .setting-row__fold:not(.is-open) {
@@ -5420,19 +5534,22 @@ function confirmUnbind() {
   overflow: hidden;
   padding-top: 10px;
   visibility: visible;
-  transition: visibility 0s linear, padding 0.2s ease;
+  transition: visibility 0s var(--ease-fade), padding 200ms var(--ease-motion);
 }
 
 .setting-row__fold:not(.is-open) .setting-row__fold-inner {
   padding-top: 0;
   visibility: hidden;
-  transition: visibility 0s linear 0.2s, padding 0.2s ease;
+  transition: visibility 0s var(--ease-fade) 200ms, padding 200ms var(--ease-motion);
 }
 
-/* 「恢复默认」＝幽灵按钮：位置推到最后（语言名 + 箭头那一颗占左边），高度比正文按钮矮一档 */
+/* 「恢复默认」＝幽灵按钮：位置推到最后（语言名 + 箭头那一颗占左边），
+   与其它紧凑辅助件同档：26px 定高 / 4px 圆角 */
 .setting-row__restore {
   margin-left: auto;
-  height: 24px;
+  box-sizing: border-box;
+  height: 26px;
+  border-radius: 4px;
 }
 
 /* 总开关那颗：与「恢复默认」同一摆法（推到行尾）。别照抄 .setting-row__control，
@@ -5446,11 +5563,12 @@ function confirmUnbind() {
    想给用户留一条「拉高」的路就得在这里显式写回 vertical。 */
 .setting-textarea {
   display: block;
+  box-sizing: border-box;
   width: 100%;
   height: 220px;
   padding: 10px 11px;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-soft);
   background: var(--bg-field);
   color: var(--text);
   font-family: var(--mono-font);
@@ -5461,7 +5579,11 @@ function confirmUnbind() {
   overflow: auto;
   resize: vertical;
   tab-size: 4;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 150ms var(--ease-fade), box-shadow 150ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .setting-textarea:hover {
+  border-color: var(--border);
 }
 
 .download-button.is-failed {
@@ -5470,28 +5592,70 @@ function confirmUnbind() {
   background: transparent;
 }
 
-/* 卸载 / 解绑：危险动作直接用「红字 + 透明底 + 淡红描边」（规范 6），
-   不再等悬停才变色 —— 用户在点之前就该看出这是不可逆的那一类。
-   is-danger 只是语义别名，解绑按钮用它，样式与卸载完全同源。 */
-.download-button.is-uninstall,
-.download-button.is-danger {
-  color: var(--danger-text);
-  border-color: var(--danger-border);
-  background: transparent;
+/* 卸载：常态中性扁平，悬停 / 键盘聚焦 / 触屏按下时显露危险色，避免已就绪页满屏红框 */
+.download-button.is-uninstall {
+  color: var(--text-dim);
+  border-color: var(--border-soft);
+  background: var(--settings-btn-bg);
 }
 
-:where(html.is-hoverable) .download-button.is-uninstall:hover:not(:disabled),
-:where(html.is-hoverable) .download-button.is-danger:hover:not(:disabled) {
+:where(html.is-hoverable) .download-button.is-uninstall:hover:not(:disabled) {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.download-button.is-uninstall:focus-visible:not(:disabled) {
+  outline: 1px solid var(--danger-text);
+  outline-offset: 1px;
   color: var(--danger-text);
   border-color: var(--danger-text);
   background: var(--danger-bg);
 }
 
-.download-button.is-uninstall:disabled,
+.download-button.is-uninstall:active:not(:disabled) {
+  color: var(--danger-text);
+  border-color: var(--danger-text);
+  background: var(--danger-bg-hover);
+}
+
+.download-button.is-uninstall:disabled {
+  color: var(--text-faint);
+  border-color: var(--border-soft);
+  background: var(--settings-btn-bg);
+}
+
+/* 解绑等危险动作：与应用页「卸载」一致，常态中性扁平，悬停 / 聚焦 / 按下显露危险色 */
+.download-button.is-danger {
+  color: var(--text-dim);
+  border-color: var(--border-soft);
+  background: var(--settings-btn-bg);
+}
+
+:where(html.is-hoverable) .download-button.is-danger:hover:not(:disabled) {
+  color: var(--danger-text);
+  border-color: var(--danger-border);
+  background: var(--danger-bg);
+}
+
+.download-button.is-danger:focus-visible:not(:disabled) {
+  outline: 1px solid var(--danger-text);
+  outline-offset: 1px;
+  color: var(--danger-text);
+  border-color: var(--danger-text);
+  background: var(--danger-bg);
+}
+
+.download-button.is-danger:active:not(:disabled) {
+  color: var(--danger-text);
+  border-color: var(--danger-text);
+  background: var(--danger-bg-hover);
+}
+
 .download-button.is-danger:disabled {
   color: var(--text-faint);
-  border-color: var(--border);
-  background: transparent;
+  border-color: var(--border-soft);
+  background: var(--settings-btn-bg);
 }
 
 .is-spinning {
@@ -5508,6 +5672,7 @@ function confirmUnbind() {
   justify-content: center;
   gap: 5px;
   flex: 0 0 auto;
+  box-sizing: border-box;
   height: 26px;
   padding: 0 8px;
   border: 0;
@@ -5516,12 +5681,18 @@ function confirmUnbind() {
   color: var(--text-dim);
   font-size: 12px;
   white-space: nowrap;
-  transition: background-color 0.16s ease, color 0.16s ease;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .ghost-button:hover:not(:disabled) {
-  background: var(--bg-control-hover);
+  background: var(--settings-btn-bg);
   color: var(--text);
+}
+
+.ghost-button:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .ghost-button:disabled {
@@ -5539,21 +5710,20 @@ a.download-button {
   text-decoration: none;
 }
 
-/* 插件快捷键的键位徽标：与 HotkeyRecorder 的录制框同观感（描边、同高、同圆角），
-   区别只在只读展示，所以不带悬浮态。未分配时用最弱灰度，与录制框的 is-empty 一致。
-   字体用 --ui-font 而不是 --mono-font：等宽字体没有 ⌘ ⇧ ⌥ 这几个字形，浏览器会逐个
-   回退到别的字体，符号和字母的大小/粗细就对不齐了（徽标里看着参差不齐） */
+/* 纯扁平快捷键徽标（28px / 4px）：字体用 --ui-font 保持 ⌘ ⇧ ⌥ 符号与字母齐平 */
 .shortcut-key {
   display: inline-flex;
   align-items: center;
-  height: 30px;
-  padding: 0 11px;
+  box-sizing: border-box;
+  height: 28px;
+  padding: 0 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--bg-field);
   color: var(--text);
   font-family: var(--ui-font);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
@@ -5561,14 +5731,47 @@ a.download-button {
   color: var(--text-faint);
 }
 
-/* 快捷键分组里的只读键位徽标（`fixed`）：跟同一列的录制框对齐（.hotkey 是 28px /
-   圆角 4 / 最小 124px）；.shortcut-key 本身的 30px 是配「组件」分组那些 30px 按钮的。
-   当前没有渲染对象（三条 `fixed` 都 `hideInSettings`），规则连同那一支模板一起留着待用 */
 .shortcut-key.is-fixed {
   justify-content: center;
-  min-width: 124px;
+  min-width: 108px;
   height: 28px;
   border-radius: 4px;
+}
+
+/* 快捷键录制框（HotkeyRecorder）：统一纯扁平 28px / 4px 样式，
+   悬停设备下清除 × 常态隐去，行悬停或聚焦时显现（触屏保持常显）。 */
+.setting-row :deep(.hotkey) {
+  min-width: 108px;
+  height: 28px;
+  border-radius: 4px;
+  border-color: var(--border);
+  background: var(--bg-field);
+  font-variant-numeric: tabular-nums;
+}
+
+:where(html.is-hoverable) .setting-row :deep(.hotkey:hover) {
+  background: var(--settings-btn-bg);
+  border-color: var(--text-faint);
+}
+
+.setting-row :deep(.hotkey:focus-visible),
+.setting-row :deep(.hotkey.is-recording) {
+  outline: none;
+  border-color: var(--focus);
+  background: var(--accent-face-soft);
+}
+
+:where(html.is-hoverable) .setting-row :deep(.hotkey-clear) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--ease-fade), background-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .setting-row:hover :deep(.hotkey-clear),
+:where(html.is-hoverable) .setting-row:focus-within :deep(.hotkey-clear) {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .setting-code {
@@ -5585,15 +5788,21 @@ a.download-button {
 /* 用户名输入框：与 .number-input 同观感，只是宽度按「he-jie」这种短 handle 给，
    并允许在窄面板里收缩（min-width: 0），免得把旁边的按钮顶出去 */
 .text-input {
+  box-sizing: border-box;
   min-width: 0;
   width: 168px;
-  padding: 6px 10px;
-  border-radius: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 4px;
   background: var(--bg-field);
   border: 1px solid var(--border);
   font-size: 12.5px;
   color: var(--text);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .text-input:hover {
+  border-color: var(--text-faint);
 }
 
 .text-input::placeholder {
@@ -5609,106 +5818,73 @@ a.download-button {
   max-width: 100%;
 }
 
-/* 登录 / 绑定那一行是这一栏的主操作，但默认的 setting-row 与下面的「预下载」各项长得一模一样，
-   排在第一个也照样被读成一串平级选项。所以给它一块内嵌的小卡片：只比页面亮一档，
-   细描边，不再用左侧 accent 竖条那种装饰。深浅两套主题都只用既有变量，不新增颜色。
-
-   版式是**纵向两段**（2026-10-23 重排）：上面「用户名 + 已绑定 + 云端最近更新」吃满整宽，
-   下面一排按钮自己占一行。原先已绑定那张卡沿用 .setting-row--action 的「标签在左、控件在右」，
-   而三颗按钮（下载到本机 / 上传本机设置 / 解绑）自身就要 294px —— 编辑器窄到 300px 上下时
-   （用户 2026-10-23 的截图），flex 先把 __main 压成 0px，于是用户名断成 he- / jie、
-   「已绑定」竖排三行、「云端最近更新：…」竖着排了十几行。改成纵向后信息块不再与按钮抢宽度，
-   窄了只往下长，宽了也不会在中间空出一大片。
-   ⚠️ 别退回 --action 的两端对齐：卡片是竖着长的，按钮要跟着文字靠左才落在同一条轴线上
-   （`justify-content` 也得显式写 flex-start —— --action 给的 space-between 在纵向会把两段推开）。 */
+/* 云端账号区：去卡片化，回归 1A 无框单轴设置行，与全站 24px 左缘严格对齐。
+   纵向排布保留（信息在上、操作按钮在下），避免窄屏下用户名与按钮互挤。 */
 .cloud-account {
-  margin: 4px 18px 14px;
-  padding: 14px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
-  background: var(--bg-panel);
-  /* 顶部 1px 高光 + 极淡的斜向微光，让这张主卡从平面的页面底色里「浮」出来。
-     只用半透明白，深浅两套主题都不需要新颜色 */
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.06),
-    0 1px 3px rgba(0, 0, 0, 0.12);
   flex-direction: column;
   justify-content: flex-start;
   align-items: stretch;
-  gap: 10px;
+  gap: 8px;
 }
 
-/* 卡片里的按钮组：右对齐是「标签在左」那套的产物，纵向排下来跟着文字靠左；
-   宽度不够时照旧折行（flex-wrap 来自 .cloud-field），不再回头挤上面的文字 */
+/* 纵向单轴按钮组：靠左对齐，宽度不够时由 flex-wrap 自动折行 */
 .cloud-account .cloud-field {
   justify-content: flex-start;
 }
 
-/* 内嵌卡片自己负责层次，别再叠行悬停的底色 */
-:where(html.is-hoverable) .cloud-account:hover {
-  background: var(--bg-panel);
-}
-
-/* 「he-jie 已绑定」这一行：允许的是**整块**掉到下一行，不是逐字换行。
-   掐掉两者内部的换行（否则 he-jie 会断在连字符上、已绑定会被拆成三行），
-   用户名过长时用省略号收尾，别把卡片撑破。 */
+/* 「he-jie ● 已绑定」这一行：基线对齐换居中，与圆点状态严格齐平 */
 .cloud-account .setting-row__head {
+  align-items: center;
   flex-wrap: wrap;
   row-gap: 2px;
 }
 
-.cloud-account .setting-row__label,
-.cloud-account .setting-row__key {
+.cloud-account .setting-row__label {
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* .setting-row--select 给控件留的负上边距在这里不适用：卡片已经改成纵向，
-   输入框与按钮同属第二段，跟着正常文档流走 */
 .cloud-account .setting-row__control {
-  margin-top: 0;
+  margin-top: 2px;
 }
 
-/* 卡片里的输入框吃满剩余宽度：168px 的固定宽度在宽面板下会在卡片中间留一大片空白，
-   反而把「这台设备认哪个用户名」衬得很轻。窄到放不下时靠 min-width 把「登录」挤到下一行 */
+/* 用户名输入框与全站 240px 下拉框严格等宽，窄屏下弹性收缩 */
 .cloud-account .text-input {
-  flex: 1 1 auto;
-  width: auto;
-  min-width: 120px;
+  flex: 0 1 240px;
+  width: 240px;
+  min-width: 140px;
+  max-width: 100%;
 }
 
-/* 公开取回地址栏：卡片底部的一段终端风地址框，把「网址后接 cfid」那句彩蛋从脚注里
-   提到主卡内、做成可复制的一等公民。上沿一条极细虚线，与上面的账号信息区隔开。 */
-.cloud-account__url {
+/* 公开取回地址行：独立 1A 设置行，28px 定高只读地址框紧贴幽灵复制按钮 */
+.cloud-url-row__control {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding-top: 10px;
-  border-top: 1px dashed var(--border-hairline);
+  gap: 6px;
+  margin-top: 2px;
+  max-width: 100%;
 }
 
-.cloud-account__url-label {
-  font-size: 11.5px;
-  color: var(--text-faint);
-}
-
-/* 地址框：等宽 + 弱底，后缀 /<handle> 用 accent 高亮 */
+/* 地址框：28px 定高与全站输入框 / 按钮齐平，后缀 /<handle> 用 accent 高亮 */
 .cloud-account__url-pill {
   display: inline-flex;
   align-items: center;
   gap: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  height: 28px;
   min-width: 0;
-  padding: 3px 8px;
+  max-width: 100%;
+  padding: 0 9px;
   border-radius: 4px;
-  background: var(--bg-control);
+  background: var(--bg-field);
   border: 1px solid var(--border);
   font-family: var(--mono-font);
-  font-size: 11.5px;
-  line-height: 1.5;
+  font-size: 12px;
+  line-height: 1;
   color: var(--text-dim);
   white-space: nowrap;
   overflow: hidden;
@@ -5726,50 +5902,43 @@ a.download-button {
 }
 
 .cloud-account__url-copy {
-  height: 26px;
+  box-sizing: border-box;
+  height: 28px;
   padding: 0 9px;
+  border-radius: 4px;
   font-size: 12px;
   flex: 0 0 auto;
 }
 
-/* ---------- 开关偏好 Bento 网格 ----------
-   预下载 / 默认安装这两组只有「标题 + 开关」，单列占满 640px 会在左右留一大片真空。
-   收成紧凑多列小卡片：图标 + 名称在左、开关在右，点整卡切换；开启态带微弱 accent 亮边框。
-   窄屏自动折成单列（minmax 下限），不与容器查询里的降级规则打架。 */
+/* ---------- 偏好清单 ----------
+   去方框卡片，改为纯扁平纵向复选框列表，左置 18×18 复选框对齐全站 24px 左轴。 */
 .bento-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
-  gap: 8px;
-  margin: 2px 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
 }
 
 .bento-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
-  padding: 10px 12px;
-  border-radius: 6px;
-  background: var(--bg-panel);
-  border: 1px solid var(--border-hairline);
+  padding: 7px 24px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: background-color 140ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .bento-item:hover {
-  border-color: var(--border);
-  background: var(--bg-control);
+  background: var(--settings-row-hover);
 }
 
 .bento-item:focus-visible {
-  outline: 1px solid var(--accent-strong);
-  outline-offset: 1px;
-}
-
-/* 开启态：微弱 accent 底色 + 亮边框，关态保持静默灰 */
-.bento-item.is-active {
-  background: color-mix(in srgb, var(--accent) 6%, transparent);
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--border-hairline));
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
 }
 
 .bento-item__icon {
@@ -5778,6 +5947,26 @@ a.download-button {
   justify-content: center;
   flex: 0 0 auto;
   color: var(--text-dim);
+}
+
+.bento-item__icon.is-cpp {
+  color: var(--icon-cpp);
+}
+
+.bento-item__icon.is-python {
+  color: var(--icon-python);
+}
+
+.bento-item__icon.is-markdown {
+  color: var(--icon-markdown);
+}
+
+.bento-item__icon.is-codeforces {
+  color: var(--icon-codeforces);
+}
+
+.bento-item__icon.is-countdown {
+  color: var(--icon-countdown);
 }
 
 .bento-item__label {
@@ -5809,61 +5998,87 @@ a.download-button {
   opacity: 0.6;
 }
 
-/* 取码那一步：把「码 / 步骤 / 代填」收进**一张**卡片（2026-10-19 重排）。
-   原先码卡、警告句、代填按钮、步骤列表各占一段，同一列里五六块文字没有主次；
-   收到一起之后，读者第一眼看到的是码，第二眼才是「拿它去干什么」。
-   **外框照抄原 `.cloud-code`**（--border-soft / 7px / --bg-panel / 4px 18px 0 / 10px 12px）：
-   这是这一栏原本就有的「验证码盒子」，不另立一套观感 —— 用户 2026-10-19 明确要求。
-   深浅两套主题都用既有变量，不新增颜色。 */
+/* 取码验证流：一体化 2px 左侧 accent 引导块，去内部横分割线，靠垂直留白自然分段。 */
 .cloud-flow {
+  position: relative;
   display: flex;
   flex-direction: column;
-  /* 下边 14：卡片与下面那排按钮之间留一口气（按钮行自己 margin-top 是 0，见 .cloud-footer） */
-  margin: 4px 18px 14px;
-  padding: 14px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 6px;
-  background: var(--bg-panel);
+  gap: 14px;
+  margin: 4px 24px 10px;
+  padding: 14px 16px 14px 18px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--settings-surface);
+  overflow: hidden;
 }
 
-/* 标签与「复制」同一行：把唯一要抄走的东西顶到最上面 */
-.cloud-flow__head {
+.cloud-flow::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent);
+}
+
+.cloud-flow__intro {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-dim);
+}
+
+.cloud-flow__section {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .cloud-flow__label {
-  font-size: 11.5px;
-  color: var(--text-faint);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
 }
 
-/* 码是本栏最大的一处字：等宽 + 放大 + 允许整段选中（点一下就把 CF-XXXXXX 全选上） */
+/* 验证码与复制按钮紧贴左对齐，避免宽屏下复制按钮被甩到最右侧 */
+.cloud-flow__code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .cloud-flow__code {
-  display: block;
-  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-field);
   font-family: var(--mono-font);
-  font-size: 22px;
-  line-height: 1.25;
-  letter-spacing: 0.1em;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.08em;
   color: var(--text);
   user-select: all;
 }
 
-/* 时效一行：倒计时 + 频率限制，中间一个间隔点。11px 灰，不跟码抢注意力 */
+/* 时效一行：倒计时 + 频率限制，中间一个间隔点 */
 .cloud-flow__meta {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
-  margin: 6px 0 0;
+  margin: 0;
   font-size: 11.5px;
   color: var(--text-faint);
 }
 
-/* 倒计时：等宽 + 定宽数字，免得 9:59 → 9:58 时整行抖一下。到点转 --warn 并换回正文字体
-   —— 那时它显示的是「已过期，请重新取码」一句中文，不是时间了 */
+/* 倒计时：等宽 + 定宽数字，免得 9:59 → 9:58 时整行抖一下。到点转 --warn 并换回正文字体 */
 .cloud-flow__timer {
   font-family: var(--mono-font);
   font-size: 11.5px;
@@ -5881,30 +6096,23 @@ a.download-button {
   color: var(--text-faint);
 }
 
-/* 卡片内部的两段（步骤 / 代填）各用一条极细的线分开，代替原先的两段大间距 */
-.cloud-flow__block {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--border-faint);
-}
-
-/* 「接下来」—— 只是一个引导词，压到最小 */
+/* 「下一步」引导词 */
 .cloud-flow__sub {
-  margin: 0 0 6px;
-  font-size: 11.5px;
-  color: var(--text-faint);
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
 }
 
-/* 步骤：自绘编号圆点，不用 <ol> 的默认序数（那个缩进会让两行都挂在第一行下面），
-   编号与文字用 grid 对齐，换行后第二行仍与文字左缘齐平 */
+/* 步骤：自绘编号圆点，编号与文字用 grid 对齐，换行后第二行仍与文字左缘齐平 */
 .cloud-flow__steps {
   display: grid;
-  gap: 7px;
+  gap: 6px;
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 12px;
-  line-height: 1.6;
+  font-size: 12.5px;
+  line-height: 1.55;
   color: var(--text-dim);
 }
 
@@ -5921,7 +6129,7 @@ a.download-button {
   justify-content: center;
   width: 16px;
   height: 16px;
-  margin-top: 1px;
+  margin-top: 2px;
   border-radius: 50%;
   background: var(--bg-control);
   font-size: 10px;
@@ -5939,26 +6147,21 @@ a.download-button {
   text-decoration: underline;
 }
 
-/* 代填那一行：状态在左、按钮在右。按钮是**描边**次按钮 —— 实心 accent 只留给「验证」，
-   否则卡片里两条实心蓝按钮互相抢主次（重排前就是这样） */
-.cloud-flow__block--fill {
+/* 扩展代填行：靠左自然衔接 */
+.cloud-flow__fill-row {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
 }
 
 .cloud-flow__status {
-  flex: 1 1 160px;
-  min-width: 0;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--text-dim);
 }
 
-/* 取码预检那一行的结论色（见 cloudSession 的 cloudCfHint）：绿 = 已确认是这个账号；
-   琥珀 = 点之前就知道会失败，与云端报错同一支 --warn。刻意没有红色 —— 这是事前提醒，
-   不是已经发生的错误。两条 modifier 必须排在本体之后：同名权重，靠顺序覆盖 */
+/* 取码预检那一行的结论色（见 cloudSession 的 cloudCfHint） */
 .cloud-flow__status--ok {
   color: var(--ok);
 }
@@ -5967,38 +6170,49 @@ a.download-button {
   color: var(--warn);
 }
 
-/* 卡片里空间有限：复制按钮比行内主按钮矮一档，免得把码压小；
-   代填按钮多一个字、给 28px 与稍宽的内边距 */
 .cloud-flow__copy {
-  height: 26px;
-  padding: 0 9px;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 4px;
   font-size: 12px;
 }
 
 .cloud-flow__fill {
+  box-sizing: border-box;
   height: 28px;
   padding: 0 10px;
+  border-radius: 4px;
   font-size: 12px;
 }
 
-/* 复制成功：转绿 + 对勾，两秒后 codeCopied 自己复位（与「应用」栏那颗同一套手感） */
+/* 复制成功：转绿 + 对勾，两秒后 codeCopied 自己复位 */
 .cloud-flow__copy.is-copied {
   border-color: var(--ok);
   background: transparent;
   color: var(--ok);
 }
 
-/* 验证码面板下面那一排按钮（不属于任何设置行，所以自己给左右内边距）。
-   上下留白刻意不对称（2026-10-19 调）：**上 0、下 16** —— 上面那 8px 由卡片自己的下边距
-   与状态行（`.setting-group__note`）的下边距给，所以到按钮是 8；而下面那句「上传后这份配置
-   就是公开的」是脚注、另一个话题，得离远一点，不然会被读成按钮的说明（改前它是
-   margin-bottom: 0，按钮直接压在脚注上）。注意 `.setting-group` 是 flex 列，
-   **外边距不会塌陷**，这里的数就是实际像素。 */
-.cloud-footer {
+.cloud-flow__feedback {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.cloud-flow__feedback--warn {
+  color: var(--warn);
+}
+
+.cloud-flow__feedback--ok {
+  color: var(--ok);
+}
+
+/* 底部验证操作行：左对齐，主按钮在左、取消在右 */
+.cloud-flow__actions {
   display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin: 0 18px 16px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 /* 保存成功：与警告同一行位置，只换颜色 */
@@ -6006,40 +6220,16 @@ a.download-button {
   color: var(--ok);
 }
 
-/* ---------- 危险区域（规范 6） ----------
-   不可逆操作单独成卡：红描边（--danger-border）、透明底、标题走危险色；
-   按钮本体复用 .download-button.is-danger 的「红字 + 透明底」。 */
+/* ---------- 解绑行（去红框卡片，回归底部普通设置行；与上方分组靠 .setting-subtitle 留白区隔） ---------- */
 .danger-zone {
   display: flex;
   flex-direction: column;
   min-width: 0;
-  /* 左右 18 与云端账号卡对齐：红框不贴内容列（=面板）边缘，边框内再留 14 呼吸 */
-  margin: 28px 18px 0;
-  border: 1px solid var(--danger-border);
-  border-radius: 6px;
-  background: transparent;
-  overflow: hidden;
 }
 
-/* 危险区里只有一条动作，行不再画分割线，也不吃悬浮底色（整张卡已经够醒目） */
-.danger-zone .setting-row {
-  padding: 14px;
-}
-
-:where(html.is-hoverable) .danger-zone .setting-row:hover {
-  background: transparent;
-}
-
-/* 窄面板（手机、或桌面端侧栏展开后的编辑区）：两栏并排放不下，整行退回上下排。
-   规范 1 的「左文右操作」只在有横向余量时成立 —— 硬撑两栏会让中文标题一字一行。
-   但**退回上下排不等于放弃右对齐**：控件仍然贴行尾（`flex-end`），否则按钮掉到第二行最左边，
-   手指要横跨整行才够得到，读起来也跟上面的标题断开（2026-10-30 改，原来靠左）。
-   阈值用 rem：跟着界面缩放一起变。 */
+/* 窄面板（手机、或桌面端侧栏展开后的编辑区）：配置行本身已是纵向单轴，
+   这里只让动作行折为上下排、宽下拉框收进可用宽度。 */
 @container settings (max-width: 26rem) {
-  .setting-row,
-  .setting-row--switch,
-  .setting-row--select,
-  .setting-row--number,
   .setting-row--action {
     flex-direction: column;
     align-items: stretch;
@@ -6047,69 +6237,53 @@ a.download-button {
     min-height: 0;
   }
 
-  .setting-row__control,
-  .setting-row--select .setting-row__control,
-  .setting-row--number .setting-row__control,
-  .setting-row--switch .setting-row__control {
-    margin-top: 0;
+  .setting-row--action .setting-row__control {
     align-self: stretch;
-    justify-content: flex-end;
+    justify-content: flex-start;
     flex-wrap: wrap;
   }
 
+  .setting-row--select .setting-row__control,
   .select,
-  .select select,
-  .number-input {
-    width: 100%;
-  }
-
-  /* 150px 的下限在 130px 级的正文宽度里会把控件顶出卡片 */
   .select select {
+    width: 100%;
     min-width: 0;
   }
 
-  /* 运行环境行：图标 + 文字排一行，下载 / 卸载按钮落到第二行（同样贴行尾，见本节开头） */
+  .setting-row :deep(.hotkey) {
+    min-width: 0;
+  }
+
+  /* 运行环境行：图标 + 文字排一行，下载 / 卸载按钮落到第二行并左对齐标题列 */
   .runtime-row {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: 18px minmax(0, 1fr);
     grid-template-areas:
       'icon text'
-      'actions actions';
+      '. actions';
     align-items: start;
-    row-gap: 10px;
+    row-gap: 8px;
   }
 
   .runtime-row__icon {
     grid-area: icon;
+    margin-top: 1px;
   }
 
   .runtime-row__text {
     grid-area: text;
   }
 
-  /* 撑满整行 + 内容靠右：`justify-self: end` 只会把它缩到内容宽，两颗按钮挤不下时会顶出卡片 */
   .runtime-row__actions {
     grid-area: actions;
     justify-self: stretch;
-    justify-content: flex-end;
+    justify-content: flex-start;
     flex-wrap: wrap;
   }
 }
 
-/* 极窄（约 360px 以下）：卡片自己也把左右留白收一档，
-   否则「卡片外边距 + 行内边距」两层 18px 会把正文压到一百像素出头。 */
+/* 极窄（约 360px 以下）：统一收紧左右留白至 12px，与子面板左缘齐平。 */
 @container settings (max-width: 22.5rem) {
-  .danger-zone {
-    margin-left: 10px;
-    margin-right: 10px;
-  }
-
-  .danger-zone .setting-row {
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-
-  .setting-group__title,
   .setting-subtitle {
     padding-left: 12px;
     padding-right: 12px;
@@ -6121,29 +6295,31 @@ a.download-button {
   }
 
   .setting-row,
-  .runtime-row {
+  .runtime-row,
+  .bento-item,
+  .toolchain-diagnostics {
     padding-left: 12px;
     padding-right: 12px;
   }
 
-  /* 极窄时行内边距收到 12px，分割线的内缩要跟着一起收，否则又比文字短一截 */
-  .setting-row + .setting-row::after,
-  .setting-rows .setting-row + .setting-row::after,
-  .runtime-row + .runtime-row::after {
-    left: 12px;
-    right: 12px;
+  .setting-row.is-modified::before {
+    left: 2px;
   }
 
-  .cloud-account,
   .cloud-flow {
-    margin-left: 10px;
-    margin-right: 10px;
-    padding-left: 10px;
-    padding-right: 10px;
+    margin-left: 12px;
+    margin-right: 12px;
+    padding-left: 14px;
+    padding-right: 12px;
+  }
+
+  /* 顶栏吸顶时与极窄屏的正文列留白对齐（8px 12px） */
+  .settings-nav {
+    padding: 8px 12px;
   }
 
   .cloud-flow__code {
-    font-size: 18px;
+    font-size: 14px;
     letter-spacing: 0.05em;
   }
 }
@@ -6171,27 +6347,25 @@ a.download-button {
   min-width: 0;
 }
 
-/* 状态短标签：圆点 + 一句话。比旁边那颗按钮弱一档，只说明状态、不承担点击 */
+/* 状态短标签：圆点 + 一句话，与下方编译器/组件的「● 已就绪」统一为无外框扁平语言 */
 .app-status {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   flex: 0 0 auto;
-  padding: 2px 8px;
-  border: 1px solid var(--border-faint);
-  border-radius: 6px;
-  /* 去背景填充、只留极细描边：状态徽章是辅助信息，实心底色会抢标题（2026-11-09 视觉精炼） */
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   background: transparent;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--text-dim);
   white-space: nowrap;
 }
 
-/* 状态框就放在标签底下（原来那行说明的位置）：列向 flex 默认会把它拉满整行宽，
-   得自己收成内容宽；上面再留一点缝，别贴着标题 */
 .setting-row__main > .app-status {
   align-self: flex-start;
-  margin-top: 4px;
+  margin-top: 2px;
 }
 
 /* 行内状态点 / 标签里的圆点：is-* 挂在 .app-status 上，行内那颗自己带修饰类。

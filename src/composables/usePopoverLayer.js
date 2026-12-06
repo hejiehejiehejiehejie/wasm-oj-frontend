@@ -4,6 +4,93 @@ import { pushBackLayer } from '../services/backStack.js'
 import { appViewportBox, onViewportChange, swallowGestureTail } from './useMobileKeyboard.js'
 
 /**
+ * 浮层位置预设（`usePopoverLayer` 的 `policy.preset`）：
+ * - `'cursor'`：跟光标 / 指定点；`x` / `y` 就是要贴的那一点。
+ * - `'element-y'`：横向跟 `x`（缺省取锚点左缘），纵向贴 `anchorRect` 下沿，放不下翻上沿。
+ * - `'element-box'`：贴整个锚点盒；`side: 'beside'` 挂在左右侧，缺省挂在下方。
+ * - `'dock-bottom'`：贴在锚点相对视口中线的同一侧（上方 / 下方），用于贴底工具栏。
+ * @typedef {'cursor'|'element-y'|'element-box'|'dock-bottom'} PopoverPreset
+ */
+
+/**
+ * 矩形（DOMRect 或任意同形对象）。`right` / `bottom` / `width` / `height` 可缺省：
+ * 消费方会按 `left + width` 之类的口径自行补齐。
+ * @typedef {Object} PopoverRect
+ * @property {number} left
+ * @property {number} top
+ * @property {number} [right]
+ * @property {number} [bottom]
+ * @property {number} [width]
+ * @property {number} [height]
+ */
+
+/**
+ * `usePopoverLayer` 的位置策略。字段按 `preset` 取用，未用到的可以不给。
+ * @typedef {Object} PopoverPolicy
+ * @property {PopoverPreset} preset
+ * @property {number} [x] 横向基准（`'cursor'` / `'element-y'` 用；缺省取锚点左缘）
+ * @property {number} [y] 纵向基准（`'cursor'` 用）
+ * @property {PopoverRect} [anchorRect] 锚点矩形；除 `'cursor'` 外缺了会退化成光标定位
+ * @property {PopoverRect} [clipRect] 横向裁切盒（`'element-box'` 的 `'below'` 用）
+ * @property {'left'|'right'} [align] 横向对齐：`x` 是左缘还是右缘
+ * @property {'top'|'bottom'} [alignY] 纵向对齐（`'cursor'` 用）
+ * @property {number} [anchorGap] 与锚点之间的间距，缺省取 `ANCHOR_GAP`
+ * @property {number} [offsetX] 横向微调
+ * @property {number} [offsetY] 纵向微调
+ * @property {'below'|'beside'} [side] `'element-box'` 的挂法，缺省 `'below'`
+ * @property {boolean} [flipY] 下方放不下时是否翻到锚点上方
+ */
+
+/**
+ * `resolveSubmenuRect` 的入参。
+ * @typedef {Object} SubmenuRectOptions
+ * @property {PopoverRect} menuRect 一级主盒矩形：按其中点相对视口中线决定往哪侧展开
+ * @property {PopoverRect} rowRect 触发二级的那一行矩形：二级的上沿贴它
+ * @property {number} [gap] 与可视范围四边的最小间隙（默认 4）
+ * @property {number} [offsetY] 纵向微调
+ */
+
+/**
+ * 元素锚定时，浮层与锚点上下沿之间的间距（px）。
+ * 只作用于传了 `anchorRect` 的调用；没传的调用仍走原来的 x / y 与 `gap`（默认 8）口径。
+ */
+const ANCHOR_GAP = 4
+
+/**
+ * 计算二级菜单的矩形 —— 纯几何，不改 DOM（量高时临时撤 `max-height`，量完立即还原）。
+ *
+ * 横向**按一级主盒中点相对可视范围中线选侧**，不按「哪边塞得下」：主盒本来就在左半边时，
+ * 哪怕右侧空间更小，二级也该朝右展开；按空间判会在边缘来回横跳。纵向贴触发行，最后统一
+ * 夹进视口；放不下就压一个 `max-height`，交给样式表的 `overflow-y: auto` 滚动。
+ *
+ * @param {HTMLElement} el 二级菜单节点（用来量宽高）
+ * @param {SubmenuRectOptions} options
+ * @returns {{left:number, top:number, width:number, height:number, maxHeight:string|undefined}}
+ */
+export function resolveSubmenuRect(el, { menuRect, rowRect, gap = 4, offsetY = 0 }) {
+  const box = appViewportBox()
+  const width = el.offsetWidth || el.getBoundingClientRect().width
+  // 自然高：先让开身上的 max-height，否则「视口变高、上限该撤」永远发现不了
+  const applied = el.style.maxHeight
+  el.style.maxHeight = 'none'
+  const natural = el.offsetHeight || el.getBoundingClientRect().height
+  el.style.maxHeight = applied
+  const span = box.bottom - box.top - gap * 2
+  const capped = span > 0 && natural > span
+  const height = capped ? span : natural
+  // 横向：主盒中点在中线左边 → 二级朝右；反之朝左。绝不按「哪边塞得下」判
+  const menuW = menuRect.width ?? (menuRect.right - menuRect.left)
+  const middle = (box.left + box.right) / 2
+  const toRight = menuRect.left + menuW / 2 < middle
+  let left = toRight ? menuRect.right : menuRect.left - width
+  left = Math.max(box.left + gap, Math.min(left, box.right - width - gap))
+  // 纵向：贴触发行的上沿（可微调），再夹进视口
+  const wantTop = rowRect.top + offsetY
+  const top = Math.max(box.top + gap, Math.min(wantTop, box.bottom - height - gap))
+  return { left, top, width, height, maxHeight: capped ? `${span}px` : undefined }
+}
+
+/**
  * usePopoverLayer —— Teleport 到 body 的浮层躲不开的两件事：定位收敛 + 什么时候关。
  *
  * 抽自 `ContextMenu.vue`（2026-10-11）：新加的设置下拉菜单要的是同一套行为，
@@ -53,9 +140,16 @@ import { appViewportBox, onViewportChange, swallowGestureTail } from './useMobil
  * @param {string|(() => string)} [options.alignY] `y` 是浮层的上缘（'top'，默认）还是下缘（'bottom'）。
  *   'bottom' 用来「挂在锚点上方、下缘与锚点对齐」—— 折叠图标栏贴底时，菜单要整块长在按钮上方，
  *   而不是被匣到视口底、压在这条栏上（见 flipped 的说明）。
+ * @param {{top:number,bottom:number}|null} [options.anchorRect]
+ *   可选：被右键元素的矩形（DOMRect 即可）。给了就纵向贴它的下沿 + 4px，下方放不下翻到
+ *   上沿 - 高度 - 4px；横向仍用 `x`。不给则完全走原来的 x / y 逻辑。给了它时 `alignY` 不参与纵向。
  * @param {() => (Element|null|Array<Element|null>)} [options.alsoInside]
  *   伴生盒子：与 `root` 一起算「还在浮层里」的那些元素。设置菜单把二级 Teleport 到 body 之后
  *   用得上 —— 它不再是 `root` 的子孙，点它 / 焦点落进去都不该被当成「点到外面」而收掉菜单。
+ * @param {PopoverPolicy|import('vue').Ref<PopoverPolicy>|(() => PopoverPolicy)} [options.policy]
+ *   可选：位置策略（对象 / ref / getter 均可，内部统一 `toValue` 读取）。给了就按 `preset`
+ *   分派定位，`x` / `y` / `align` / `alignY` / `anchorRect` 这些老参数只在不传 `policy` 的
+ *   旧口径里生效；不给则完全维持原有行为。
  */
 export function usePopoverLayer({
   x,
@@ -64,11 +158,18 @@ export function usePopoverLayer({
   gap = 8,
   align = 'left',
   alignY = 'top',
+  anchorRect = null,
   alsoInside,
+  policy = null,
 }) {
   const root = ref(null)
-  // 初值直接用期望位置：收敛要等下一帧量到尺寸才生效，first paint 先落在期望处
-  const position = ref({ left: `${toValue(x)}px`, top: `${toValue(y)}px` })
+  // 初值：policy 字段优先，缺省回退旧的 x / y。收敛要等下一帧量到尺寸才生效，
+  // first paint 先落在期望处。
+  const initialPolicy = toValue(policy)
+  const position = ref({
+    left: `${initialPolicy?.x ?? initialPolicy?.anchorRect?.left ?? toValue(x) ?? 0}px`,
+    top: `${initialPolicy?.y ?? initialPolicy?.anchorRect?.bottom ?? toValue(y) ?? 0}px`,
+  })
   // 量完之前不显形，否则会看见「先在期望位置闪一下再被拉回来」
   const ready = ref(false)
   /**
@@ -211,16 +312,108 @@ export function usePopoverLayer({
     el.style.maxHeight = applied
     const capped = span > 0 && natural > span
     const height = capped ? span : natural
-    // 右缘对齐时先左移一个自身宽度，把「右缘」换算成「左缘」，之后才夹进视口
-    const rawX = toValue(align) === 'right' ? toValue(x) - width : toValue(x)
+    /**
+     * 声明式 policy 的纯几何换算：把 `preset` 换成左上角候选值。
+     *
+     * 只算「期望值」，不碰 DOM、不夹视口 —— 钳制与 `flipped` 判定由下面两路共用。
+     * 除 `'cursor'` 外，没有 `anchorRect` 都退化成光标定位（无从锚定就只能落在给定点）。
+     */
+    function resolvePolicyCoords(p, { box, width, height, gap }) {
+      const resolveCursor = () => {
+        const px = (p.x ?? 0) + (p.offsetX ?? 0)
+        const py = (p.y ?? 0) + (p.offsetY ?? 0)
+        const rawX = p.align === 'right' ? px - width : px
+        const alignBottom = p.alignY === 'bottom'
+        const rawTop = alignBottom ? py - height : py
+        return { rawX, rawTop, alignBottom, desiredTop: py, hasAnchor: false }
+      }
+
+      if (p.preset === 'cursor' || !p.anchorRect) return resolveCursor()
+
+      const a = p.anchorRect
+      const ag = p.anchorGap ?? ANCHOR_GAP
+      const ox = p.offsetX ?? 0
+      const oy = p.offsetY ?? 0
+
+      if (p.preset === 'element-y') {
+        const px = (p.x ?? a.left) + ox
+        const rawX = p.align === 'right' ? px - width : px
+        const belowTop = a.bottom + ag
+        const shouldFlip = p.flipY !== false && belowTop + height > box.bottom - gap
+        const rawTop = shouldFlip ? a.top - height - ag : belowTop
+        return { rawX, rawTop, alignBottom: shouldFlip, desiredTop: rawTop, hasAnchor: true }
+      }
+
+      if (p.preset === 'dock-bottom') {
+        const aw = a.width ?? a.right - a.left
+        const ah = a.height ?? a.bottom - a.top
+        const onLeftHalf = a.left + aw / 2 < (box.left + box.right) / 2
+        const rawX = onLeftHalf ? a.right + ag + ox : a.left - ag + ox - width
+        const above = a.top + ah / 2 > (box.top + box.bottom) / 2
+        const desiredTop = above ? a.top - ag + oy : a.top + oy
+        const rawTop = above ? desiredTop - height : desiredTop
+        return { rawX, rawTop, alignBottom: above, desiredTop, hasAnchor: false }
+      }
+
+      // preset === 'element-box'
+      if (p.side === 'beside') {
+        const aw = a.width ?? a.right - a.left
+        const onLeftHalf = a.left + aw / 2 < (box.left + box.right) / 2
+        const rawX = onLeftHalf ? a.right + ag + ox : a.left - ag + ox - width
+        const desiredTop = a.top + oy
+        return { rawX, rawTop: desiredTop, alignBottom: false, desiredTop, hasAnchor: false }
+      }
+
+      const baseLeft = p.clipRect ? Math.max(a.left, p.clipRect.left) : a.left
+      const rawX = p.align === 'right' ? a.right + ox - width : baseLeft + ox
+      const belowTop = a.bottom + ag + oy
+      const shouldFlip = p.flipY === true && belowTop + height > box.bottom - gap
+      const rawTop = shouldFlip ? a.top - height - ag - oy : belowTop
+      return { rawX, rawTop, alignBottom: shouldFlip, desiredTop: belowTop, hasAnchor: shouldFlip }
+    }
+
+    const p = toValue(policy)
+    let resolved
+    if (p) {
+      resolved = resolvePolicyCoords(p, { box, width, height, gap })
+    } else {
+      // ---- 旧口径：没有 policy，完全维持原有 x / y / align / alignY / anchorRect 行为 ----
+      // 右缘对齐时先左移一个自身宽度，把「右缘」换算成「左缘」，之后才夹进视口
+      const anchor = toValue(anchorRect)
+      const rawX = toValue(align) === 'right' ? toValue(x) - width : toValue(x)
+
+      /**
+       * 纵向：传了 `anchorRect` 就贴被右键元素的上下沿；没传则维持原来的 y（含 alignY）。
+       *
+       * 锚定只接管纵向 —— 横向仍是上面那条 `rawX`（光标 x），所以「页签 / 文件行上右键时
+       * 菜单不压住这一行」与「空白处右键跟鼠标」可以共用同一份逻辑。
+       *
+       * 下方空间按**当前高度**判断：够就落在 `anchor.bottom + 4`，不够就整块翻到
+       * `anchor.top - height - 4`；翻转后仍走下面的边界钳制与 max-height 滚动，不另算一套。
+       */
+      const desiredTop = toValue(y)
+      let alignBottom = toValue(alignY) === 'bottom'
+      let rawTop
+      if (anchor) {
+        const belowTop = anchor.bottom + ANCHOR_GAP
+        if (belowTop + height <= box.bottom - gap) {
+          rawTop = belowTop
+        } else {
+          rawTop = anchor.top - height - ANCHOR_GAP
+          alignBottom = true
+        }
+      } else {
+        // 下缘对齐时同理：先上移一个自身高度，把「下缘」换算成「上缘」再夹
+        rawTop = alignBottom ? desiredTop - height : desiredTop
+      }
+      resolved = { rawX, rawTop, alignBottom, desiredTop, hasAnchor: Boolean(anchor) }
+    }
+
+    const { rawX, rawTop, alignBottom, desiredTop, hasAnchor } = resolved
     const left = Math.max(box.left + gap, Math.min(rawX, box.right - width - gap))
-    // 下缘对齐时同理：先上移一个自身高度，把「下缘」换算成「上缘」再夹
-    const desiredTop = toValue(y)
-    const alignBottom = toValue(alignY) === 'bottom'
-    const rawTop = alignBottom ? desiredTop - height : desiredTop
     const top = Math.max(box.top + gap, Math.min(rawTop, box.bottom - height - gap))
     // 被往上夹了 = 下方放不下，浮层实际长在锚点上方；主动下缘对齐同样是「长在锚点上方」
-    flipped.value = alignBottom || top < desiredTop - 0.5
+    flipped.value = alignBottom || top < (hasAnchor ? rawTop : desiredTop) - 0.5
     position.value = {
       left: `${left}px`,
       top: `${top}px`,
@@ -256,7 +449,33 @@ export function usePopoverLayer({
    * 与下面 resize 那一路同口径：只重匣、不收 —— 关不关由调用方决定（换边这条不动菜单）。
    */
   watch(
-    () => [toValue(x), toValue(y), toValue(align), toValue(alignY)],
+    () => {
+      const anchor = toValue(anchorRect)
+      const p = toValue(policy)
+      return [
+        toValue(x),
+        toValue(y),
+        toValue(align),
+        toValue(alignY),
+        anchor?.top,
+        anchor?.bottom,
+        p?.preset,
+        p?.x,
+        p?.y,
+        p?.side,
+        p?.align,
+        p?.alignY,
+        p?.anchorGap,
+        p?.offsetX,
+        p?.offsetY,
+        p?.flipY,
+        p?.anchorRect?.left,
+        p?.anchorRect?.right,
+        p?.anchorRect?.top,
+        p?.anchorRect?.bottom,
+        p?.clipRect?.left,
+      ]
+    },
     () => clampIntoViewport(),
   )
 
