@@ -539,8 +539,9 @@ function clearField(which) {
 const splitTop = ref(45)
 /** 用户是否亲手拖过横缝：拖过就尊重手动比例，窄栏堆叠时不再自动上让 */
 const splitTouched = ref(false)
+/** 横缝正在被拖：把手常亮 + 光标锁定（见 startSplit 里的注释） */
+const splitDragging = ref(false)
 const cardBodyEl = ref(null)
-let splitRect = null
 
 /** 双击横缝 = 回到默认高度（并列 45/55；窄栏堆叠时清掉手动标记，回到容器查询的 30/70） */
 function resetSplit() {
@@ -565,25 +566,65 @@ function startSplit(event) {
   }
   lastSplitDown = now
   splitMoved = false
-  const body = cardBodyEl.value
-  if (!body) return
+  const splitter = event.currentTarget
+  const io = splitter?.parentElement
+  if (!io) return
   event.preventDefault()
-  splitRect = body.getBoundingClientRect()
+
+  /* ⚠️ 分母必须是「缝以外可伸缩的那一段」，不能拿 body 高度：
+     缝自己占 9px，按 body 高度换算会让缝永远落在指针上方 9×Y/H 像素处；
+     拖过中线后指针滑出 9px 热区，把手的 :hover 一亮一灭 —— 看着就是闪烁。
+     同理 body 的内边距也不属于分母（is-vertical 里 padding 是 0，但别依赖它）。 */
+  const ioRect = io.getBoundingClientRect()
+  const splitterRect = splitter.getBoundingClientRect()
+  const splitterH = splitterRect.height
+  const flexible = ioRect.height - splitterH
+  if (!ioRect.height || flexible <= 0) return
+  // 按在热区的哪一截就从哪一截拖：不记这个偏移，第一帧会把缝的「顶边」对到指针上，
+  // 等于凭空往下跳半个热区（4–5px）。
+  const grabOffset = event.clientY - splitterRect.top
+
+  /* 两侧的 min-height 会真实地卡住 seam：把比例限制在「能到达的范围」，
+     否则撞到下限后继续拖，指针与缝脱离，回拖时还要先补完那段死区。 */
+  const inputField = io.querySelector('.field--input')
+  const compare = io.querySelector('.compare')
+  const minTop = parseFloat(getComputedStyle(inputField).minHeight) || 0
+  const minBottom = parseFloat(getComputedStyle(compare).minHeight) || 0
+  const lo = Math.max(25, (minTop / flexible) * 100)
+  const hi = Math.min(75, 100 - (minBottom / flexible) * 100)
+
   const move = (e) => {
     splitMoved = true
     splitTouched.value = true
-    const ratio = (e.clientY - splitRect.top) / splitRect.height
-    splitTop.value = Math.min(75, Math.max(25, Math.round(ratio * 100)))
+    const ratio = ((e.clientY - grabOffset - ioRect.top) / flexible) * 100
+    // 保留两位小数：整数百分比在 800px 高的面板上是 8px 一跳，慢拖会一顿一顿
+    splitTop.value = Math.min(hi, Math.max(lo, Math.round(ratio * 100) / 100))
   }
-  const end = () => {
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') finish()
+  }
+  const finish = () => {
+    if (!splitDragging.value) return
+    splitDragging.value = false
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
     window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', end)
-    window.removeEventListener('pointercancel', end)
-    splitRect = null
+    window.removeEventListener('pointerup', finish)
+    window.removeEventListener('pointercancel', finish)
+    window.removeEventListener('blur', finish)
+    document.removeEventListener('visibilitychange', onVisibility)
   }
+
+  /* 拖动期间把光标 / 选择锁在 body 上（与 EditorPaneGrid 的主分隔条同一口径）：
+     指针即使滑出 9px 热区，光标也不会闪成 I-beam，更不会随手划出文本选区。 */
+  splitDragging.value = true
+  document.body.style.cursor = 'row-resize'
+  document.body.style.userSelect = 'none'
   window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', end)
-  window.addEventListener('pointercancel', end)
+  window.addEventListener('pointerup', finish)
+  window.addEventListener('pointercancel', finish)
+  window.addEventListener('blur', finish)
+  document.addEventListener('visibilitychange', onVisibility)
 }
 
 // ---------- 工作台三列之间的可拖拽竖缝 ----------
@@ -611,6 +652,8 @@ function resetWbSplit() {
 let wbDrag = null
 let lastWbDown = 0
 let wbMoved = false
+/** 正在拖第几枚竖缝（-1 = 没在拖）：与横缝同一套「拖动期间把手常亮 + 光标锁定」 */
+const wbDragging = ref(-1)
 const WB_MIN = 96
 
 /* 双击同样手动判定：pointerdown 里 preventDefault 后，兼容的 dblclick 不一定会补发
@@ -655,16 +698,30 @@ function startWbSplit(event, index) {
     wbCols.value = next.map((w) => (w / sum) * 3)
   }
   const end = () => {
+    if (!wbDrag) return
     wbDrag = null
+    wbDragging.value = -1
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', end)
     window.removeEventListener('pointercancel', end)
+    window.removeEventListener('blur', end)
+    document.removeEventListener('visibilitychange', onVisibility)
     // 第二下按下且全程没拖动 = 双击 → 回到三等分
     if (!wbMoved && maybeDouble) resetWbSplit()
   }
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') end()
+  }
+  wbDragging.value = index
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
   window.addEventListener('pointermove', move)
   window.addEventListener('pointerup', end)
   window.addEventListener('pointercancel', end)
+  window.addEventListener('blur', end)
+  document.addEventListener('visibilitychange', onVisibility)
 }
 
 function editExpected(event) {
@@ -1110,6 +1167,7 @@ defineExpose({ syncHeight })
       <div
         v-if="workbench"
         class="wb-splitter"
+        :class="{ 'is-active': wbDragging === 0 }"
         role="separator"
         aria-orientation="vertical"
         @pointerdown="startWbSplit($event, 0)"
@@ -1120,6 +1178,7 @@ defineExpose({ syncHeight })
       <div
         v-if="vertical || bento"
         class="io-splitter"
+        :class="{ 'is-active': splitDragging }"
         role="separator"
         aria-orientation="horizontal"
         @pointerdown="startSplit"
@@ -1236,6 +1295,7 @@ defineExpose({ syncHeight })
       <div
         v-if="workbench"
         class="wb-splitter"
+        :class="{ 'is-active': wbDragging === 1 }"
         role="separator"
         aria-orientation="vertical"
         @pointerdown="startWbSplit($event, 1)"
@@ -1833,6 +1893,9 @@ defineExpose({ syncHeight })
   transition: background-color 0.14s ease;
 }
 
+/* 拖动期间不靠 :hover 判据：指针可能滑出 8px 热区（触屏更是没有 hover），
+   但被捏住的那一枚必须一直是亮的，否则会一亮一灭地闪。 */
+.card__body.is-workbench .wb-splitter.is-active::after,
 :where(html.is-hoverable) .card__body.is-workbench .wb-splitter:hover::after {
   background: var(--text-faint);
 }
@@ -2019,6 +2082,8 @@ defineExpose({ syncHeight })
   transition: background-color 0.14s ease;
 }
 
+/* 与竖缝同一条纪律：拖动期间把手常亮，不跟 :hover 走（见上面 wb-splitter 的注释）。 */
+.card__body.is-vertical .io-splitter.is-active::after,
 :where(html.is-hoverable) .card__body.is-vertical .io-splitter:hover::after {
   background: var(--text-faint);
 }
