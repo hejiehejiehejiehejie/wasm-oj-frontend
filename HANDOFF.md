@@ -9435,3 +9435,71 @@ Chrome 先吸附未变换盒子（26.5 → 27）再位移 −5.5，结果仍是 
 **已知但不在本次范围**：页签宽度由文件名定，右缘常落在 999.53 这种小数上，1px 竖线在横向
 会被抗锯齿抹成两列半透明（纵向是硬的）。这是既有现象、也是原生 Chrome 的做法，没为它引入
 像素吸附。
+
+### 86.36 横跨评测岛的三档降级：三列 → 上下排 → 侧栏样式（2026-12-06，用户报）
+
+用户：「当评测岛为横跨样式的时候，如果编辑区比较窄，并且为分项标签样式的时候，会导致其中
+的内容挤成一团，根本无法操作。」要求设阈值：先让三个横着的输入框变上下排布（可以有滚动条），
+再窄则直接变成侧边栏里评测栏的样式。
+
+**实测症状**（Puppeteer，底部横跨 + 分项 + 两条样例，岛默认高 306）：岛宽随「窗口 − 573」
+线性变化，三列各分到 `(岛宽 − 轨宽 − 32) / 3`：
+
+| 视口 | 岛宽 | 左轨 | 正文 | 每列 |
+|---|---|---|---|---|
+| 1400 | 827 | 182 | 645 | 206 |
+| 1100 | 647 | 142 | 505 | 160 |
+| 950 | 557 | 122 | 434 | 136 |
+| 850 | 497 | 112 | 385 | 120 |
+| 760 | 443 | 112 | 331 | 102 |
+| 660 | 383 | 112 | 271 | 82 |
+
+82–136px 的代码面：列头（「输入 / 期望输出 / 实际输出」+ 三颗工具钮）自己就挤成一排，
+正文一字一折。岛宽 < 600 时侧栏会折叠，岛反而跳宽一档（视口 600 → 岛 584），所以判据
+**不能**用视口，只能量岛自己。
+
+**判据**：`TestsPane` 用 ResizeObserver 量 `.tests-pane` 的 inline-size，得到三档
+（`dockStage`）。两处阈值是设计 px，`px()` 随 UI 缩放同步上移：
+
+- `≥ 45rem (720)` → `wide`：工作台原样，三列并排（每列仍有 170px 以上）；
+- `< 45rem` → `stack`：三列改上下排，每块保底 `10rem (160px)`，岛矮时正文层自己滚；
+- `< 30rem (480)` → `compact`：连左侧样例轨（112px）都养不起，整座岛退回「侧栏评测栏」
+  那一套 —— 标签轨回页头、正文纵向分栏（输入 45% / 期望|实际 55% + 横缝）、紧凑底栏。
+
+**迟滞 8px**：换档改的是页面结构（页头出现 / 消失、正文换组件分支），卡在一条线上拖窗口
+会来回抖。两侧各留 `DOCK_STAGE_HYST = 8` 的死区。实测（逐 4px 步进）：下行在岛宽 **709**
+落 `stack`、上行在 **728** 回 `wide`；紧凑档下行 **472**、上行 **488**。
+
+**为什么是 JS 不是 `@container`**：换档不只是改样式 —— 页头画不画（`#tests-pane-tabs` /
+`-actions` 两个 Teleport 落点）、正文走 `workbench` 还是 `vertical` 组件分支、页脚用哪条动作条，
+都是**结构**互换；容器查询改不了 DOM。判据只能有一个来源（2026-11-20 那条纪律），落在
+TestsPane，往下经 `workbench` / `stacked` / `verticalDock` 三个 prop 分发。
+
+**落地**
+
+- `TestsPane.vue`：`shellEl` + ResizeObserver + `dockStage`（带迟滞）；`workbench` 多一条
+  `dockStage !== 'compact'`；新增 `workbenchStacked`（→ TestPanel `stacked`）与 `compactDock`
+  （→ `compact-actions = isBottomDocked && !compactDock`、`vertical-dock = isSideDocked || compactDock`）。
+  `.tests-pane.is-compact` 把页头收回 35px（42px 是为页头里那条动作条留的，紧凑档动作已回页脚）。
+- `TestPanel.vue` / `TestCaseTabs.vue`：`stacked` 透传到底。
+- `TestCaseBodyPane.vue`：`stacked` prop → `.is-stacked`；`display:flex` 纵向、`gap/padding 8px`、
+  `overflow-y:auto` + `overscroll-behavior: contain`、字段 `flex:1 1 auto; min-height:10rem`、
+  `.wb-splitter { display:none }`；原生条藏掉，改挂 `useOverlayScrollbar(cardBodyEl)`
+  （占位条会把三块挤窄 11px）。
+- `TestsGuide.vue`：第 2 步页头锚点加回退 —— 底部横跨但已在紧凑档时没有 `.workbench__rail-head`，
+  回退到 `.tests-pane__head`，引导不再停在「目标不见了」。
+- 列表视图一个字没动（`compactDock` 还要求 `caseView === 'tabs'` 且有样例）。
+
+**验证**（Puppeteer；通知卡用注入的 `addStyleTag` 藏掉，仓库不动）
+
+- 三档读数：视口 1400 → 岛 827 / 三列 206×3；1240 → 731 / 181×3；1180 → 695 /
+  `is-stacked` 526×160（正文 scrollHeight 512 / clientHeight 306）；780 → 455 / `is-vertical`
+  94 + 112、页头 35px、页脚 47px、无样例轨；420 → 404 / 368 + 366。
+- 滚动：栈式滚到 206（max 206），第三块（实际输出）完整露出；覆盖式滑块
+  `[data-oscroll-for="card__body"]` 滚动时 `is-visible`、800ms 后淡出，位置随 scrollTop 走。
+- 交互未回归：三列竖缝仍可拖（206/206/206 → 286/126/206）；紧凑档横缝可拖（94/112 →
+  65/142，尖端跟手）；宽 → 紧凑 → 宽 → 紧凑 四次换档后选中样例与输入内容（`3 4`）都在，
+  console 无错误。
+- UI 缩放 125%：岛 825（>720）仍落 `stack` —— 阈值确实按 `px()` 同步上移。
+- `npm run verify` A–I 全绿；`npm run test` 14/14；`lint:css` 16 处、`lint:text` 62 处存量，无新增。
+- 截图：`.tmp/io-wb-stage-wide-86.36.png` / `-stack-` / `-compact-`。

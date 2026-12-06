@@ -75,7 +75,15 @@ let advanceTimer = 0
 /** move / toggle 的页头：浮岛 / 底部裸轨 / 左右页头三种形态 */
 function headerEl() {
   if (testsRail.floating) return document.querySelector('.tests-float')
-  if (testsPaneSide() === 'bottom') return document.querySelector('.workbench__rail-head')
+  if (testsPaneSide() === 'bottom') {
+    // 底部横跨有两副面孔（2026-12-06）：工作台把页头让给左侧样例轨；岛窄到 30rem
+    // 以下的紧凑档没有轨，页头回来装标签轨。轨头没有就退回页头，别让引导卡在
+    // 「目标不见了」上。
+    return (
+      document.querySelector('.workbench__rail-head') ||
+      document.querySelector('.tests-pane__head')
+    )
+  }
   return document.querySelector('.tests-pane__head')
 }
 

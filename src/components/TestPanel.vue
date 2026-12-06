@@ -118,8 +118,16 @@ const props = defineProps({
    * 纵向停靠的评测岛（2026-11-20 方案二，左右停靠）：页头不再放结论（让给样例页签），
    * 页脚换成「左状态、右动作」的紧凑栏 —— 取代原来那颗通栏大绿钮。
    * 2026-11-20 起侧栏的分项标签视图也走这一档（整岛方案整合），列表视图 / 底部横跨不动。
+   * 2026-12-06 起，底部横跨越窄到 30rem 以下的「紧凑档」也走这一档：那一档整座岛就是
+   * 按侧栏评测栏排的，动作回到紧凑底栏，页头只留标签轨（判据在 TestsPane 的 dockStage）。
    */
   verticalDock: Boolean,
+  /**
+   * 栈式工作台（2026-12-06）：底部横跨 + 分项视图，但岛宽不够三列并排 —— 正文里
+   * 输入 / 期望 / 实际改上下排布、自己滚（见 TestCaseBodyPane 的 is-stacked）。
+   * 外壳仍是工作台那一套（左侧样例轨 + 满高正文），只有正文换排法。
+   */
+  stacked: Boolean,
 })
 
 const emit = defineEmits(['add', 'remove', 'run-one', 'run-all', 'submit', 'drag-start', 'head-context-menu'])
@@ -540,6 +548,7 @@ const elapsedText = computed(() =>
       :add-title="addTitle"
       :teleport-rail="isPane"
       :workbench="isWorkbench"
+      :stacked="stacked && isWorkbench"
       :vertical="verticalDock"
       :show-submit="showSubmit"
       :submitting="submitting"

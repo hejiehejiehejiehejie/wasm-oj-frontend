@@ -18,6 +18,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import ContextMenu from './ContextMenu.vue'
 import { locale, t } from '../i18n/index.js'
+import { useOverlayScrollbar } from '../composables/useOverlayScrollbar.js'
 import { px, uiScale } from '../composables/useUiScale.js'
 import { DEFAULT_CHECKER_ID } from '../services/checkers.js'
 import { editorSettings } from '../services/editorSettings.js'
@@ -46,6 +47,12 @@ const props = defineProps({
    * 不再有固定高度的小框。字号 / 标签语言 / ACTUAL 的显隐都跟着这一档走。
    */
   workbench: Boolean,
+  /**
+   * 栈式工作台（2026-12-06）：工作台还在，但岛宽不够三列并排（约 720px 以下）——
+   * 输入 / 期望 / 实际改上下排布，每块保底 10rem（160px）高，岛矮时整块正文自己滚。
+   * 与 `workbench` 同时为真时才生效；三列竖缝在栈式里没有意义，整块摘掉。
+   */
+  stacked: Boolean,
   /**
    * 纵向停靠档（2026-11-20 方案二，左右停靠的评测岛）：上「输入」全宽 45%、
    * 下「期望 | 实际」并排 55%，每个字段满铺剩余高度、自己滚动。
@@ -564,6 +571,14 @@ const splitTouched = ref(false)
 /** 横缝正在被拖：把手常亮 + 光标锁定（见 startSplit 里的注释） */
 const splitDragging = ref(false)
 const cardBodyEl = ref(null)
+
+/**
+ * 栈式工作台（2026-12-06）：三块卡片上下排、保底 10rem 高，装不下时**这一层**滚动
+ * （不是某一字段里滚）。原生条占位 11px，会把三块卡片挤窄、滚回去又跳回来 ——
+ * 按全站口径改覆盖式滑块（样式在 base.css，隐藏原生条的两条声明见样式表）。
+ * 其它档（三列 / 纵向）里这个元素不滚，`measure()` 返回 null，滑块自然不出现。
+ */
+useOverlayScrollbar(cardBodyEl)
 
 /** 双击横缝 = 回到默认高度（并列 45/55；窄栏堆叠时清掉手动标记，回到容器查询的 30/70） */
 function resetSplit() {
@@ -1096,6 +1111,7 @@ defineExpose({ syncHeight })
     class="card__body"
     :class="{
       'is-workbench': workbench,
+      'is-stacked': workbench && stacked,
       'is-vertical': vertical || bento,
       'is-mini': mini,
       'is-split-custom': splitTouched,
@@ -2082,6 +2098,49 @@ defineExpose({ syncHeight })
 
 .card__body.is-workbench .ionote {
   margin: 0 10px 8px;
+}
+
+/* ------------------------------------------------- 栈式工作台（2026-12-06 加） */
+/* 岛宽不到「三列并排」的下限（约 720px，判据在 TestsPane 的 dockStage）时，
+   右侧三块改成上下排布：每块占满整宽、保底 10rem 高，岛矮时整块正文自己滚
+   —— 用户原话「可以有滚动条」。三列各剩 70–120px、列头与正文挤成一团的那一档
+   从此不再出现；再窄就整座岛退回侧栏评测栏（那边连样例轨一起让位）。 */
+.card__body.is-workbench.is-stacked {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  /* 工作台那套是「左 2px 贴轨」，栈式里左右都收进 8px：下面三块是独立卡片，
+     与轨之间要留出和「卡片与卡片」同样的呼吸。 */
+  padding: 8px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  /* 滚到底不再把滚轮往外抛（岛下面就是编辑区 / 页面） */
+  overscroll-behavior: contain;
+  /* 原生条藏掉，改全站那套覆盖式滑块（见脚本里的 useOverlayScrollbar(cardBodyEl)，
+     样式在 base.css）：原生条是占位的，出现时把三块卡片挤窄 11px、滚回去又跳回来。 */
+  scrollbar-width: none;
+}
+
+/* 栈式这一档的滚动条走全站那套覆盖式滑块（挂在 body 上、不占宽、滚动时淡入）：
+   这里只把原生条彻底藏掉（`scrollbar-width: none` 管新版内核，这条管 WebKit 老路径），
+   滑块本体的几何与显隐见 useOverlayScrollbar 文件头。 */
+.card__body.is-workbench.is-stacked::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+
+/* 三块各占一整行：`.io` / `.compare` 在工作台档已经是 display: contents，
+   这里只需把「网格项」换成「纵向 flex 项」，并给一条保底高度 ——
+   岛高够时三块均分剩余高度，岛矮时保住 10rem、整块正文出现滚动条。 */
+.card__body.is-workbench.is-stacked .field {
+  flex: 1 1 auto;
+  min-height: 10rem;
+}
+
+/* 两枚竖缝调的是列宽，栈式里没有列可调 —— 整块摘掉，字段之间只留 8px 间隙。
+   （想调上下占比得另做一套横向拖动数学，这一档的诉求是「能操作」而不是「可微调」。） */
+.card__body.is-workbench.is-stacked .wb-splitter {
+  display: none;
 }
 
 /* ---------------------------------------------------------- 纵向停靠档（升级版方案三） */

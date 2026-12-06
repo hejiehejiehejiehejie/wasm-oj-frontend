@@ -28,6 +28,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { t } from '../i18n/index.js'
 import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
+import { px, uiScale } from '../composables/useUiScale.js'
 import {
   expandTestsPane,
   testsPaneSide,
@@ -91,14 +92,110 @@ const isSideDocked = computed(() => {
 })
 
 /**
+ * 横跨岛的三档（2026-12-06 用户报障：编辑区一窄，三个横排的输入框各只剩 70–120px，
+ * 列头与正文挤成一团、根本没法操作）。
+ *
+ * 判据只认**这座岛自己的宽度**（量 `.tests-pane`，不量窗口 / 编辑区）：岛是横跨整块
+ * 编辑区的一条，窗口缩小、侧栏展开、旁边多开一列代码，落在这座岛上的宽度都会变。
+ * 两处阈值（设计 px，UI 缩放时按 `px()` 同步上移）：
+ *
+ *   · ≥ 45rem（720）：三列并排 —— 工作台原样，每列仍有 170px 以上；
+ *   · < 45rem      ：三列改上下排布，每块保底 10rem（160px）高，岛矮时正文自己滚（stack）；
+ *   · < 30rem（480）：连左侧样例轨都养不起（它要 112px，正文只剩 368），整座岛退回
+ *                     「侧栏评测栏」那一套（compact）—— 标签轨回到页头、正文纵向分栏。
+ *
+ * 【为什么要迟滞】阈值卡在一条线上时，拖分隔条 / 拖窗口会在两档之间来回抖：换档本身
+ * 会改页面结构（页头出现 / 消失、正文换组件分支），抖起来就是一片闪烁。两侧各留
+ * `DOCK_STAGE_HYST` px 的死区：已经在这一档里就多让 8px 才换出去，从外面进来则要
+ * 越过 8px 才进来。
+ *
+ * 【为什么不用 @container】换档不只是改样式：页头要不要画（`#tests-pane-tabs` 这个
+ * Teleport 落点）、正文走哪一套组件分支、页脚用哪条动作条，全是**结构**上的互换。
+ * 容器查询只能改样式，改不了 DOM —— 判据必须落在 JS 这一层，且只能有这一个来源
+ * （与 2026-11-20「判据同时决定页头画不画，只能有一个来源」同一条纪律）。
+ */
+const DOCK_WIDE_MIN = 720
+const DOCK_COMPACT_MAX = 480
+const DOCK_STAGE_HYST = 8
+
+const shellEl = ref(null)
+const dockStage = ref('wide')
+let shellObserver = null
+
+/**
  * 底部横跨 + 分项视图 + 有样例 → 「工作台」布局（2026-11-20 方案一）：
  * 左侧样例轨 + 右侧满高 I/O 面板。判据与 TestPanel 的 `showTabs` 严格同源，
  * 只是把「视图偏好」和「有没有样例」提前到这里 —— 因为页头要不要让位是这座岛的事。
  * 列表视图 / 侧栏 / 左右停靠一律走改造前的布局，一个字都不动。
+ *
+ * 2026-12-06：再多一条「岛够宽」—— 窄到 `DOCK_COMPACT_MAX` 以下时这座岛整体退回
+ * 侧栏评测栏那一套（判据见上面 `dockStage` 那一节）。
  */
 const workbench = computed(
-  () => isBottomDocked.value && caseView.value === 'tabs' && props.cases.length > 0,
+  () =>
+    isBottomDocked.value &&
+    caseView.value === 'tabs' &&
+    props.cases.length > 0 &&
+    dockStage.value !== 'compact',
 )
+
+/** 栈式工作台：工作台还在（左侧样例轨 + 满高正文），只是三列改成上下排布 */
+const workbenchStacked = computed(() => workbench.value && dockStage.value === 'stack')
+
+/** 紧凑档：底部横跨但岛太窄，整座岛按「纵向停靠」那一套排（顶部标签轨 + 纵向正文） */
+const compactDock = computed(
+  () =>
+    isBottomDocked.value &&
+    caseView.value === 'tabs' &&
+    props.cases.length > 0 &&
+    dockStage.value === 'compact',
+)
+
+/** 现档 + 实测宽度 → 下一档（带迟滞，见上面注释） */
+function nextDockStage(width, current) {
+  const wideIn = px(DOCK_WIDE_MIN + DOCK_STAGE_HYST)
+  const wideOut = px(DOCK_WIDE_MIN - DOCK_STAGE_HYST)
+  const compactIn = px(DOCK_COMPACT_MAX - DOCK_STAGE_HYST)
+  const compactOut = px(DOCK_COMPACT_MAX + DOCK_STAGE_HYST)
+  if (current === 'wide') {
+    if (width >= wideOut) return 'wide'
+    return width <= compactIn ? 'compact' : 'stack'
+  }
+  if (current === 'compact') {
+    if (width < compactOut) return 'compact'
+    return width >= wideIn ? 'wide' : 'stack'
+  }
+  // stack
+  if (width >= wideIn) return 'wide'
+  return width <= compactIn ? 'compact' : 'stack'
+}
+
+function syncDockStage() {
+  const width = shellEl.value?.clientWidth ?? 0
+  // 0 = 还没排版（首帧 / 折叠隐藏）：保持现档，别把三列误判成紧凑档
+  if (width <= 0) return
+  const next = nextDockStage(width, dockStage.value)
+  if (next !== dockStage.value) dockStage.value = next
+}
+
+function bindShellObserver() {
+  shellObserver?.disconnect()
+  shellObserver = null
+  if (!shellEl.value || typeof ResizeObserver === 'undefined') return
+  shellObserver = new ResizeObserver(syncDockStage)
+  shellObserver.observe(shellEl.value)
+  syncDockStage()
+}
+
+// 换边（岛被摘掉再挂回来）、缩放（阈值跟着 rem 走）都要重量一次：
+// 岛自己的 ResizeObserver 接不住「同一宽度、阈值变了」那半。
+watch([isBottomDocked, uiScale], () => nextTick(bindShellObserver))
+
+onMounted(bindShellObserver)
+onBeforeUnmount(() => {
+  shellObserver?.disconnect()
+  shellObserver = null
+})
 
 /**
  * 页头按下 → 按起手档位决定要不要交给拖拽服务（2026-11-20 方案三）。
@@ -355,11 +452,13 @@ onBeforeUnmount(() => railObserver?.disconnect())
 
 <template>
   <section
+    ref="shellEl"
     class="tests-pane"
     :class="{
       'is-bottom': isBottomDocked,
       'is-side': isSideDocked,
       'is-workbench': workbench,
+      'is-compact': compactDock,
       'is-collapsed': collapsed,
       'is-floating': floating,
     }"
@@ -401,9 +500,10 @@ onBeforeUnmount(() => railObserver?.disconnect())
       v-if="!floating"
       v-show="!collapsed"
       variant="pane"
-      :compact-actions="isBottomDocked"
-      :vertical-dock="isSideDocked"
+      :compact-actions="isBottomDocked && !compactDock"
+      :vertical-dock="isSideDocked || compactDock"
       :workbench="workbench"
+      :stacked="workbenchStacked"
       :cases="cases"
       :running="running"
       :elapsed="elapsed"
@@ -620,6 +720,15 @@ onBeforeUnmount(() => railObserver?.disconnect())
    与样例轨的 10px 内边距、三列面板的 12px 列头内边距同一条竖线。 */
 .tests-pane.is-workbench {
   --pane-px: 12px;
+}
+
+/* 紧凑档（2026-12-06）：底部横跨但岛窄到 30rem 以下，退回「侧栏评测栏」那一套 ——
+   动作条已经回到页脚的紧凑栏（见 TestsPane 的 compactDock），页头只剩标签轨，
+   于是 42px 那一档（为 26px 动作条留出的上下 8px）不再需要，跟着纵向岛用 35px。
+   必须排在上面 .is-bottom 之后：同是两类选择器，靠顺序才盖得掉 42px。 */
+.tests-pane.is-compact {
+  --head-h: 35px;
+  --pane-px: 10px;
 }
 
 /* 高度与 EditorTabs 严格对齐：35px、无边框。

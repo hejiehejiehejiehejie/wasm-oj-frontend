@@ -51,6 +51,11 @@ const props = defineProps({
    */
   workbench: Boolean,
   /**
+   * 栈式工作台（2026-12-06）：岛宽不够三列并排时，右侧那三块改上下排布、自己滚。
+   * 只改正文的排法，左侧样例轨与整座外壳不动（判据在 TestsPane 的 dockStage）。
+   */
+  stacked: Boolean,
+  /**
    * 纵向停靠档（2026-11-20 方案二，左右停靠的评测岛）：
    * 标签轨变成平齐的 IDE 页签（去胶囊），删掉 36px 状态栏，
    * 单样例结论挂进 ACTUAL 列头，正文交给 TestCaseBody 的满高分栏。
@@ -1110,8 +1115,16 @@ onBeforeUnmount(() => {
     </aside>
 
     <div class="workbench__panes">
-      <!-- 同一份正文，满高版：三段分栏由 TestCaseBody 的 workbench 样式接管 -->
-      <TestCaseBody v-if="activeCase" :test-case="activeCase" :locked="running" roomy workbench />
+      <!-- 同一份正文，满高版：三段分栏由 TestCaseBody 的 workbench 样式接管。
+           岛窄到三列养不起时 `stacked` 让三块改上下排布（同一个外壳，只有正文换排法）。 -->
+      <TestCaseBody
+        v-if="activeCase"
+        :test-case="activeCase"
+        :locked="running"
+        roomy
+        workbench
+        :stacked="stacked"
+      />
     </div>
 
     <ContextMenu
