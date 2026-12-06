@@ -26,6 +26,9 @@ public/md/
 cp-*.png
 screenshots/
 .screenshots/
+# .tmp/ 是临时探针与实拍截图的落脚点（Puppeteer 取数 / 视觉验证 / 改版对照），
+# 一次一换、只在本机有意义；HANDOFF 里引用的 io-*.png 就是这堆（2026-12-06 加）
+.tmp/
 *.log
 npm-debug.log*
 yarn-error.log*
