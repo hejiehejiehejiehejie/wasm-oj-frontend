@@ -24,6 +24,20 @@
  * 拖拽期间不淡出（dragging 挡住 scheduleHide），指针悬在滑块上同理。
  *
  * @param {import('vue').Ref<HTMLElement|null>} elRef 滚动容器的模板 ref（它自己必须能滚）
+ * @param {{ revealOnHover?: boolean, insetX?: number, insetY?: number, restOpacity?: number }} [options]
+ *   `restOpacity` —— 静息透明度（0–1，0 = 老口径「静止完全藏起来」）。给了非 0 值就是
+ *   **半常显**：容器能滚的时候滑块一直在，只是压到这一档透明；指针进容器 / 拖动 / 滚动时
+ *   提到全亮，离开后退回静息档。2026-12-06 第三轮报障（「没有出现滚动条」）之后的折中：
+ *   全藏看不见、全显又太扎眼，留一根淡条当「这儿还有内容」的提示。
+ *   `revealOnHover: true` —— 指针进到容器里就把滑块亮出来（离开后照常淡出）。
+ *   默认那套「滚动才淡入」适合资源树、用例列表这类**平时不需要知道还能滚**的容器；
+ *   评测岛的栈式档不一样：三块卡片天生比岛高、下面还有一整块看不见（2026-12-06 报障
+ *   「没有出现滚动条，无法上下滑动」），得让人一进来就发现能滚。
+ *   试过更重的方案「常显」，被用户当天否了 —— 常显的条压在岛右缘太扎眼，还越出了岛外
+ *   13px 的圆角弧线（fixed 定位的滑块不受任何 overflow 裁剪）。所以退成「悬停才亮」：
+ *   静止时岛面干净，指针一进岛就看得见。
+ *   `insetX` / `insetY` —— 滑块离容器右缘 / 上下的留白（真实 px，调用方自己乘 px()）。
+ *   圆角容器（岛是 13px）必须把 insetY 放到圆角半径之上，否则滑块两头会浮到弧线外面。
  */
 import { onBeforeUnmount, onMounted, watch } from 'vue'
 
@@ -36,7 +50,14 @@ const EDGE_INSET_X = 1
 /** 滑块与容器**上 / 下缘**的留白（px）：留着这 3px，滑块压不到行的悬停底色 */
 const EDGE_INSET_Y = 3
 
-export function useOverlayScrollbar(elRef) {
+export function useOverlayScrollbar(elRef, options = {}) {
+  /** 悬停即亮（见文件头 @param） */
+  const revealOnHover = Boolean(options.revealOnHover)
+  /** 静息透明度：> 0 就是「半常显」（见文件头 @param） */
+  const restOpacity = Math.min(1, Math.max(0, Number(options.restOpacity) || 0))
+  /** 离容器右缘 / 上下缘的留白：圆角容器要放大，别让滑块浮到圆角弧线之外 */
+  const insetX = options.insetX ?? EDGE_INSET_X
+  const insetY = options.insetY ?? EDGE_INSET_Y
   let el = null
   let thumb = null
   let ro = null
@@ -44,6 +65,10 @@ export function useOverlayScrollbar(elRef) {
   let looping = false
   let visible = false
   let hovering = false
+  /** 亮着的时候是不是「全亮」：滚动 / 悬停 / 拖动期间 true，静息档计时结束后转 false */
+  let active = false
+  /** 指针在**容器**里（悬停即亮档用；`hovering` 是「指针在滑块上」，两回事） */
+  let overEl = false
   let dragging = false
   let hideTimer = 0
   let dragY = 0
@@ -57,7 +82,7 @@ export function useOverlayScrollbar(elRef) {
     const view = el.clientHeight
     const content = el.scrollHeight
     if (view <= 0 || content - view <= 1) return null
-    const track = view - EDGE_INSET_Y * 2
+    const track = Math.max(0, view - insetY * 2)
     const size = Math.max(MIN_THUMB, Math.round((track * view) / content))
     return { size, maxTop: Math.max(0, track - size), scrollable: content - view }
   }
@@ -72,14 +97,20 @@ export function useOverlayScrollbar(elRef) {
       return false
     }
     const top = m.maxTop > 0 ? Math.round((el.scrollTop / m.scrollable) * m.maxTop) : 0
-    const left = Math.round(rect.right - thumb.offsetWidth - EDGE_INSET_X)
-    const y = Math.round(rect.top + EDGE_INSET_Y + top)
+    const left = Math.round(rect.right - thumb.offsetWidth - insetX)
+    const y = Math.round(rect.top + insetY + top)
     const key = `${left}|${y}|${m.size}`
     if (key !== lastKey) {
       lastKey = key
       thumb.style.left = `${left}px`
       thumb.style.top = `${y}px`
       thumb.style.height = `${m.size}px`
+    }
+    // 静息档（restOpacity > 0）：能滚就一直挂着 —— 内容从「装得下」长到「装不下」时
+    // 也靠这一句自己亮起来
+    if (restOpacity > 0) {
+      setVisible(true)
+      applyRest()
     }
     return true
   }
@@ -108,20 +139,78 @@ export function useOverlayScrollbar(elRef) {
     if (!thumb || on === visible) return
     visible = on
     thumb.classList.toggle('is-visible', on)
-    if (on) startLoop()
-    else stopLoop()
+    // 藏掉时内联淡条必须一起清 —— 否则「不再可滚」之后 `.is-visible` 摘了，
+    // 内联那 0.32 还在，容器上会留一根动不了的幽灵条（opacity: 0 被内联压住）
+    if (!on) {
+      thumb.style.opacity = ''
+      // 藏掉时「全亮」也跟着失效，下次可滚时从静息档重新起算
+      active = false
+    }
+    // 静息档不跑逐帧循环：几何只在滚动与容器尺寸变化时改，那两件事都有事件
+    if (on && restOpacity <= 0) startLoop()
+    else if (!on) stopLoop()
+  }
+
+  /**
+   * 静息档的亮度：`active` / 悬停 / 拖动期间走样式表的全亮（清掉内联）；
+   * 其余时候压到 restOpacity。非静息档这里始终清内联，等于什么都不做。
+   */
+  function applyRest() {
+    if (!thumb) return
+    // 已经藏掉（不再可滚）时什么都不写：否则那个 800ms 的 setActive(false) 定时器
+    // 会在藏掉之后把内联淡条又写回去，容器上留一根动不了的幽灵条
+    if (!visible) {
+      thumb.style.opacity = ''
+      return
+    }
+    const full = active || hovering || dragging || overEl
+    thumb.style.opacity = restOpacity > 0 && !full ? String(restOpacity) : ''
+  }
+
+  function setActive(on) {
+    active = on
+    applyRest()
   }
 
   function scheduleHide() {
     clearTimeout(hideTimer)
-    if (dragging || hovering) return
+    if (dragging || hovering || overEl) return
+    if (restOpacity > 0) {
+      // 静息档不整个淡出：全亮维持 HIDE_DELAY，然后退回那根淡条
+      hideTimer = setTimeout(() => setActive(false), HIDE_DELAY)
+      return
+    }
     hideTimer = setTimeout(() => setVisible(false), HIDE_DELAY)
+  }
+
+  /**
+   * 悬停即亮（revealOnHover）：指针一进容器就把滑块摆出来 —— 评测岛栈式档靠它
+   * 告诉用户「下面还有东西」。亮出来之后**不进逐帧循环**：悬停期间只有滚动会改位置，
+   * 而滚动自己带 scroll 事件（见 show），常开一圈 rAF 纯属烧 CPU。
+   */
+  function onEnter() {
+    if (!revealOnHover) return
+    overEl = true
+    clearTimeout(hideTimer)
+    if (update()) {
+      setVisible(true)
+      stopLoop()
+      setActive(true)
+    }
+  }
+
+  function onLeave() {
+    if (!revealOnHover) return
+    overEl = false
+    setActive(false)
+    scheduleHide()
   }
 
   /** 滚动中的每一帧都走这里：量一次、显示、把淡出往后推 */
   function show() {
     if (!update()) return
     setVisible(true)
+    setActive(true)
     scheduleHide()
   }
 
@@ -135,6 +224,7 @@ export function useOverlayScrollbar(elRef) {
     if (!m) return
     dragging = true
     clearTimeout(hideTimer)
+    setActive(true)
     dragY = event.clientY
     dragTop = el.scrollTop
     dragScale = m.maxTop > 0 ? m.scrollable / m.maxTop : 0
@@ -158,10 +248,12 @@ export function useOverlayScrollbar(elRef) {
   function onThumbEnter() {
     hovering = true
     clearTimeout(hideTimer)
+    setActive(true)
   }
 
   function onThumbLeave() {
     hovering = false
+    setActive(false)
     scheduleHide()
   }
 
@@ -188,6 +280,11 @@ export function useOverlayScrollbar(elRef) {
     document.body.appendChild(thumb)
 
     el.addEventListener('scroll', show, { passive: true })
+    // pointerenter / -leave 不冒泡、也不受子元素进出影响（进入任意后代都算进入容器）
+    if (revealOnHover) {
+      el.addEventListener('pointerenter', onEnter)
+      el.addEventListener('pointerleave', onLeave)
+    }
     thumb.addEventListener('pointerdown', onThumbDown)
     thumb.addEventListener('pointermove', onThumbMove)
     thumb.addEventListener('pointerup', onThumbUp)
@@ -207,13 +304,17 @@ export function useOverlayScrollbar(elRef) {
     ro?.disconnect()
     ro = null
     el?.removeEventListener('scroll', show)
+    el?.removeEventListener('pointerenter', onEnter)
+    el?.removeEventListener('pointerleave', onLeave)
     thumb?.remove()
     el = null
     thumb = null
     lastKey = ''
     visible = false
     hovering = false
+    overEl = false
     dragging = false
+    active = false
   }
 
   onMounted(() => bind(elRef.value))

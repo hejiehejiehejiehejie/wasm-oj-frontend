@@ -218,11 +218,36 @@ const expectedEl = ref(null)
 // 不是我们加的。下面这个函数因此不再向 Vue 报告溢出状态，纯粹摆盒子。
 function autoGrow(el) {
   if (!el) return
+  // 栈式工作台（2026-12-06 四报「滚动条为什么在输入框之内、不在岛上」）：这里反过来 ——
+  // 卡片跟着内容长，整块正文才滚。只给框设 `min-height`（内容高，封顶 maxIOHeight），
+  // 不留内联 height：岛富余时 flex 还能把它拉高；超过封顶才回到框内滚。
+  // 好处是典型样例（几行到二十几行）根本不会长出框内滚动条，轮子压在输入框上滚的
+  // 也就是岛本身 —— 一个滚动轴，条在岛右缘。
+  if (props.workbench && props.stacked) {
+    el.style.height = ''
+    el.style.minHeight = ''
+    if (!el.scrollHeight) return
+    const cs = getComputedStyle(el)
+    const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth)
+    const full = el.scrollHeight + border
+    const cap = px(maxIOHeight.value)
+    if (full > cap) {
+      // 封顶之后换成定高 + 框内滚：光设 min-height 是封不住的 —— 交叉轴上它会被
+      // 拉得和缓冲区一样高（实测 60 行输入把卡片撑到 1124px）
+      el.style.height = `${cap}px`
+      el.style.overflowY = 'auto'
+    } else {
+      el.style.minHeight = `${full}px`
+      el.style.overflowY = 'hidden'
+    }
+    return
+  }
   // 工作台档的高度由三列分栏接管（height: 100%），框内自己滚动。
   // 纵向停靠档同理：两块上半 / 下半分栏各自定高，内联高度必须清掉，
   // 否则切回卡片流时那个值会留在元素上，把自适应高度锁死。
   if (props.workbench || props.vertical || props.bento) {
     el.style.height = ''
+    el.style.minHeight = ''
     el.style.overflowY = ''
     return
   }
@@ -233,6 +258,7 @@ function autoGrow(el) {
   if (!el.scrollHeight) return
   const cs = getComputedStyle(el)
   const border = parseFloat(cs.borderTopWidth) + parseFloat(cs.borderBottomWidth)
+  el.style.minHeight = ''
   el.style.height = 'auto'
   const full = el.scrollHeight + border
   const cap = px(maxIOHeight.value)
@@ -258,6 +284,9 @@ function syncHeight() {
 watch([inputModel, expectedModel], syncHeight, { flush: 'post' })
 // 全局缩放变化：字号与上限一起变，已经写死的高度要重算一遍
 watch(uiScale, syncHeight, { flush: 'post' })
+// 换档（三列 ⇄ 栈式）会换一套高度口径：一边是框内滚、一边是卡片跟内容长再让岛滚，
+// 内联 height / min-height 必须重算，否则切过去会留着上一档的值
+watch(() => props.stacked, syncHeight, { flush: 'post' })
 
 // 正文所在的面板（统一侧边栏的「评测样例」页签）默认是 display: none，
 // onMounted 那一刻 scrollHeight 为 0，autoGrow 会直接跳过；之后切到该页签时
@@ -577,8 +606,21 @@ const cardBodyEl = ref(null)
  * （不是某一字段里滚）。原生条占位 11px，会把三块卡片挤窄、滚回去又跳回来 ——
  * 按全站口径改覆盖式滑块（样式在 base.css，隐藏原生条的两条声明见样式表）。
  * 其它档（三列 / 纵向）里这个元素不滚，`measure()` 返回 null，滑块自然不出现。
+ *
+ * 两处调过（2026-12-06 当天三报）：
+ *   · `revealOnHover` —— 默认那套「滚动才淡入」意味着：第三块卡片天生在视野外，
+ *     用户既看不见条、也想不起去滚。指针一进岛就亮出来，才算「看得见能滚」。
+ *     （中间试过更重的「常显」，被否了：压在岛右缘太扎眼。）
+ *   · `insetY: px(16)` —— 岛外框圆角是 `calc(--island-radius + --pane-gap/2)` = 13px，
+ *     而滑块是 `fixed` 定位、不受任何 overflow 裁剪：上下留白不放到圆角半径之上，
+ *     滑块两端就会浮到圆角弧线外面（用户原话「都超出了外包元素的圆角之外」）。
+ *     16 给 13 的圆角留 3px 余量 —— 滚到底时滑块下端才不会贴着弧线端头。
+ *   · `restOpacity: 0.4`（2026-12-06 三报「没有出现滚动条」）—— 只靠悬停太隐：用户
+ *     打开岛就停在「看不见条」的状态。压到 40% 的淡条常驻，既不扎眼（这点强度在
+ *     --scrollbar-thumb 上只算一层灰影），又能一眼看出「右边还有内容」；指针一进岛
+ *     就提到全亮，滚完 800ms 再退回去。
  */
-useOverlayScrollbar(cardBodyEl)
+useOverlayScrollbar(cardBodyEl, { revealOnHover: true, insetY: px(16), restOpacity: 0.4 })
 
 /** 双击横缝 = 回到默认高度（并列 45/55；窄栏堆叠时清掉手动标记，回到容器查询的 30/70） */
 function resetSplit() {
@@ -1769,6 +1811,33 @@ defineExpose({ syncHeight })
   scrollbar-color: color-mix(in srgb, var(--text-faint) 30%, transparent) transparent;
 }
 
+/* 岛内两块数据面（输入框 / 输出面）的滚动条退回**标准条**（2026-12-06 用户报）。
+   原来这两处写的是 `scrollbar-width: thin` + 30% 淡色：那是全站「安静」口径，代价是
+   macOS 默认的覆盖式滚动条**静止时一根线都不出现**，滚起来才发现内容被裁掉了 ——
+   用户的话是「没有出现滚动条，无法上下滑动来看看内容」。
+   这里把两样写回 auto（`scrollbar-width` 一旦非 auto，Chromium 就忽略 ::-webkit-scrollbar
+   那套样式），宽度按岛内的尺度收到 8px。
+   ⚠️ 平台差异：Windows / 系统设了「始终显示滚动条」的 macOS 上，这就是一根常显的 8px 条；
+   默认的 macOS 覆盖式滚动条仍由系统决定何时画（CSS 管不着）—— 所以**岛这一层**的常显
+   不靠它，靠上面 `useOverlayScrollbar(..., { persist: true })` 那根自绘滑块。 */
+.card__body .ta,
+.card__body .out {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
+
+.card__body .ta::-webkit-scrollbar,
+.card__body .out::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+/* 全局那条是「11px 条 + 3px 透明边」（实心 5px）；8px 的条里留 4px 实心才抓得住 */
+.card__body .ta::-webkit-scrollbar-thumb,
+.card__body .out::-webkit-scrollbar-thumb {
+  border-width: 2px;
+}
+
 /* 系统说明行（2026-12-06）：评测补的那句不是程序输出 —— 不占行号槽，
    字号 / 行高与编译期警告（.out-box__note）同一档；颜色跟判定结果走，
    没有对应判定时与「输出为空」同灰。 */
@@ -2130,11 +2199,34 @@ defineExpose({ syncHeight })
 }
 
 /* 三块各占一整行：`.io` / `.compare` 在工作台档已经是 display: contents，
-   这里只需把「网格项」换成「纵向 flex 项」，并给一条保底高度 ——
-   岛高够时三块均分剩余高度，岛矮时保住 10rem、整块正文出现滚动条。 */
+   这里只需把「网格项」换成「纵向 flex 项」。
+   高度口径（2026-12-06 四报「滚动条为什么在输入框之内、不在岛上」）：
+   **卡片跟着内容长，滚的是正文这一层** —— flex-basis auto = 内容高（输入 / 期望的
+   min-height 由脚本按内容写、封顶 480，实际输出按 pre 的自然高），min-height 12rem 是空
+   样例的兜底；`flex-shrink: 0` 保证岛矮时也不把卡片压到内容以下（那会逼出框内滚动条、
+   两条轴）。岛富余时 flex-grow 仍把它们拉开铺满。 */
 .card__body.is-workbench.is-stacked .field {
-  flex: 1 1 auto;
-  min-height: 10rem;
+  flex: 1 0 auto;
+  min-height: 12rem;
+}
+
+/* ⚠️ 下面两条必须写到 5 个类：`.card__body.is-mini .buffer`（4 个类）把 basis 钉成 0，
+   而且在文件里更靠后 —— 用 4 个类的栈式规则会被它压死（第一版就是这样：卡片仍是
+   12rem，输入框却已经长到 448，直接从卡里溢出去）。
+   `flex: 1 0 auto` = basis 走内容（输入框的 min-height / pre 的自然高），富余空间再拉高。 */
+.card__body.is-workbench.is-stacked .field .buffer,
+.card__body.is-workbench.is-stacked .field .out-box {
+  flex: 1 0 auto;
+  /* 封顶也得压在这一层：textarea 的 max-content 高就是它整段内容（实测 60 行 = 1096px），
+     buffer 的 basis 是 auto，不封住它，卡片会跟着长到 1124px —— 框内那根条就白设了。 */
+  max-height: 480px;
+}
+
+/* 实际输出也要按内容长（pre 的自然高），封顶 480px 之后再回框内滚 ——
+   一份几千行的输出不该把卡片撑成几屏。 */
+.card__body.is-workbench.is-stacked .field .out {
+  flex: 1 0 auto;
+  max-height: 480px;
 }
 
 /* 两枚竖缝调的是列宽，栈式里没有列可调 —— 整块摘掉，字段之间只留 8px 间隙。
@@ -2156,20 +2248,38 @@ defineExpose({ syncHeight })
   height: 100%;
   min-height: 0;
   padding: 0;
+  /* 2026-12-06 用户报「上下三个评测栏时没有兜底高度、也没有滚动条、内容挤成一团」：
+     岛矮到装不下两块的下限时，原来正文只会往下溢出，被 `.pane` 的 overflow:hidden
+     整块裁掉 —— 既没有条、也滚不动。这里让**正文这一层**自己滚（与栈式同一套口径）：
+     原生条藏掉，滑块交给脚本里那根 useOverlayScrollbar(cardBodyEl)。 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.card__body.is-vertical::-webkit-scrollbar {
+  width: 0;
+  height: 0;
 }
 
 .card__body.is-vertical .io {
   display: flex;
+  /* 装得下时铺满（flex-grow 1、basis 0）；装不下时**不许被压扁** —— 下限由两块各自的
+     min-height + 9px 横缝撑出来，否则 io 先缩到 0，两块直接从框里溢出去，滚的就不是
+     正文这一层了。 */
   flex: 1 1 0;
   flex-direction: column;
-  min-height: 0;
+  min-height: max-content;
   gap: 0;
 }
 
-/* 上下占比由根节点上的 --io-top（25–75，默认 45）控制 */
+/* 上下占比由根节点上的 --io-top（25–75，默认 45）控制。
+   下限（2026-12-06）：输入 96px ≈ 顶条 26 + 三行多；对比卡并排时 96px 仍是两列各三行。
+   岛高不够就用正文这一层的滚动兜底，而不是把两块压到只剩顶条。 */
 .card__body.is-vertical .io > .field--input {
   flex: var(--io-top, 45) 1 0;
-  min-height: 64px;
+  min-height: 96px;
 }
 
 .card__body.is-vertical .io > .compare {
@@ -2384,8 +2494,9 @@ defineExpose({ syncHeight })
   /* 左右统一 10px：与同屏的期望 / 实际输出（.out）同一条内边距轮廓。 */
   padding: 6px 10px 10px;
   overflow: auto;
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--text-faint) 30%, transparent) transparent;
+  /* 滚动条不在这里定：2026-12-06 起岛内两处数据面统一走上面那条
+     `.card__body .ta, .card__body .out` 的可见标准条（8px）。
+     原来这里写的 `scrollbar-width: thin` 优先级更高，会把那条整段压掉。 */
 }
 
 .card__body.is-mini .out-box {
@@ -2505,8 +2616,15 @@ defineExpose({ syncHeight })
    ⚠️ 堆叠后同一块高度要装下两行，把手必须默认上移（30/70），否则每一行只剩半高；
    用户亲手拖过横缝则不覆盖（is-split-custom），手动比例优先。 */
 @container (max-width: 22.5rem) {
-  .card__body.is-vertical .compare {
+  /* ⚠️ 选择器必须写到 `.io >`（与上面那条 flex 规则同特异性，靠「后到者胜」压住它；
+     只写 `.card__body.is-vertical .compare` 是 3 个类，会被 4 个类的 flex 规则压死 ——
+     第一版就是这样，堆叠后两行各只剩 55px，等于没兜底）。 */
+  .card__body.is-vertical .io > .compare {
     grid-template-columns: minmax(0, 1fr);
+    /* 堆叠后一张卡里要装两行：下限跟着翻倍（并排时 96px 是「两列各 96」，
+       上下排之后 96 就变成「两行各 48」—— 顶条 26 + 20px 正文，一行都读不全）。
+       岛高不够由正文这一层滚动兜底（见 .card__body.is-vertical 的 overflow）。 */
+    min-height: 176px;
   }
 
   .card__body.is-vertical .compare > .field + .field {

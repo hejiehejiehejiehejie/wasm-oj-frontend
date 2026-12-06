@@ -9503,3 +9503,127 @@ TestsPane，往下经 `workbench` / `stacked` / `verticalDock` 三个 prop 分�
 - UI 缩放 125%：岛 825（>720）仍落 `stack` —— 阈值确实按 `px()` 同步上移。
 - `npm run verify` A–I 全绿；`npm run test` 14/14；`lint:css` 16 处、`lint:text` 62 处存量，无新增。
 - 截图：`.tmp/io-wb-stage-wide-86.36.png` / `-stack-` / `-compact-`。
+
+### 86.37 评测岛「看不到滚动条」→ 悬停即亮 + 圆角内缩（2026-12-06 当天二报、三报）
+
+紧跟 §86.36 的半天之后。用户二报：「输入输出栏设定了最低的高度，但是在评测岛没有出现滚动条，
+无法上下滑动来看看内容。」三报（当日 23:03）：「这个滚动条是不是太显眼了，都超出了外包元素的
+圆角之外。」两句话定下了这一节的最终形态。
+
+**二报：三层成因**（逐层实测，Puppeteer，视口 1180 → 岛 695 / 岛高 306 / 栈式）
+
+1. **岛这一层**：`card__body` 的原生条按 §86.36 藏掉了（`scrollbar-width: none`），
+   改用覆盖式滑块。而那套滑块的口径是「**滚动才淡入**」—— 第三块卡片天生在视野外，
+   用户既没看见过条，也没有「这儿能滚」的直觉，于是压根不会去滚。实测静止态 `opacity: 0`。
+2. **三块卡片内部**：`.ta` / `.out` 写的是 `scrollbar-width: thin` + 30% 淡色。
+   `thin` 在 macOS 是**覆盖式、静止自动隐藏**的：长输入被裁在 132px 高的框里，滚起来也只是一闪。
+3. **滚轮落点**：指针放在卡片上滚，滚的是 textarea 自己的滚动区（实测 `ta.scrollTop` 0 → 400），
+   岛本身一动不动。三条叠起来 =「没有滚动条 + 滚不动 + 看不到第三块」。
+
+**中间方案（被否）**：把滑块改成**常显**（`persist: true`，挂上就不淡出）。功能上确实解决了
+二报，但常显的 6px 条压在岛右缘从第一帧亮到最后一帧，用户当天就回：「太显眼了」。
+
+**三报：常显条越出圆角**。根子不在样式而在定位：滑块是 `position: fixed`、挂在 `body` 上
+（见 `useOverlayScrollbar` 文件头，为了不跟着内容滚、不被 Vue patch 干扰），**不受任何 overflow
+裁剪**。岛外框圆角是 `calc(--island-radius + --pane-gap/2)` = **13px**，而滑块上端只离岛顶 3px
+（`EDGE_INSET_Y`）—— 在 y = top+3 这一行，岛面右缘其实已经内收到 `right − 4.1px`，
+滑块却有 4px 落在岛外。实测：滑块 x ∈ [1165, 1171]，岛右缘 1172，13px 圆角在 y=top+3.5 处
+的内缩量 ≈ 4.1px → 有 4px 浮在圆角弧线之外。
+
+**最终改法**
+
+- `useOverlayScrollbar(elRef, { revealOnHover, insetX, insetY })`
+  （`src/composables/useOverlayScrollbar.js`）：
+  - `revealOnHover` —— 指针进容器（含其任意后代）就把滑块摆出来，离开后走原来的 800ms 淡出。
+    亮出来之后**不进逐帧 rAF**（悬停期间只有滚动改位置，而滚动自带 scroll 事件），
+    离开时照常淡出。默认 false：资源树 / 用例列表 / 样例轨那几处行为一个字没动。
+  - `insetX` / `insetY` —— 滑块离容器右缘 / 上下缘的留白，真实 px（调用方自己乘 `px()`）。
+    默认沿用 1 / 3，圆角容器把 `insetY` 抬到圆角半径之上。
+- `TestCaseBodyPane.vue`：`cardBodyEl` 那根 → `{ revealOnHover: true, insetY: px(16) }`。
+  16 比 13 的圆角多 3px 余量，滚到底时滑块下端也停在弧线端头之上。宽档 / 紧凑档里这个元素
+  不滚，`measure()` 返回 null，滑块不出现。
+- 同文件：`.card__body .ta, .card__body .out` 从 `thin` + 30% 淡色退回
+  `scrollbar-width/color: auto` + 局部 `::-webkit-scrollbar` 8px（thumb 边 2px、实心 4px）；
+  `.card__body.is-mini .ta` 里那两条优先级更高的 `thin` 摘掉，否则整段被压死。
+  ⚠️ 平台差异：Windows / 系统设了「始终显示滚动条」的 macOS 上这就是一根常显的 8px 条；
+  默认 macOS 覆盖式仍由系统决定何时画，**CSS 管不着** —— 岛那层的可见性不靠它。
+
+**验证**（视口 1180，岛 695×305.5，圆角 13px；deviceScaleFactor 4 拍角部）
+
+| 状态 | 滑块 | 读数 |
+|---|---|---|
+| 指针在岛外 | 隐藏 | `is-visible` 未挂，`opacity 0` |
+| 指针进岛 | 亮 | `opacity 1`，6×164，`topClear 16.5` / `rightClear 1` |
+| 滚到底 | 亮，移到底 | `bottomClear 15`（> 13 圆角，不再越界） |
+| 指针离开 1.4s | 淡出 | `opacity 0` |
+| 宽档 1400 | 不出条 | 岛不滚 → `vis: false`；三列 180/180/180 照旧 |
+| 紧凑档 760 | 不出条 | 正文纵向、无溢出 |
+
+- 角部 4× 放大截图（`hover-corner-tr.png` / `hover-corner-br.png`）：滑块上下端都落在岛内，
+  不再压到圆角弧线的外沿。
+- 拖动未回归：按住滑块下移 48px → `scrollTop 0 → 90`，第三块跟着上移。
+- `npm run verify` A–I 全绿（含 E 真实评测、I 系列触屏长按）；`npm run test` 14/14；
+  `lint:css` 16 处存量，无新增；控制台只有 `ERR_CACHE_MISS` 噪音。
+- 截图：`.tmp/io-wb-scrollbar-top-86.37.png` / `-bottom-`（常显版，已作废，留作对照）。
+
+### 86.38 「三条上下排时没有兜底高度、也没滚动条」+「滚动条为什么在输入框里」→ 卡片跟内容长、岛做唯一滚动轴（2026-12-06 四报）
+
+§86.37 之后同一天的两句反馈，一句问症状、一句问位置：
+
+- 「当上下分为了三个评测栏的时候，没有兜底的高度，也没有出现滚动条，导致其中内容过于拥挤。」
+- 「滚动条出现的位置为什么在输入框之内呢？而不是在岛上」
+
+**为什么会有两根条**（先把事实摆清）：这个正文里有**两个独立滚动区** ——
+① 每个框自己（`textarea.ta` / `pre.out`，内容比框高就在框内滚）；
+② 整块正文 `card__body`（三块卡片加起来比岛高就在岛内滚，滑块是全站那根自绘的）。
+用户看到的是 ①：`scrollbar-width: auto` + `::webkit-scrollbar 8px`（§86.37 为了「看得见」特意
+从 thin 改成标准条）在 macOS 的 Chromium 里是**常显**的，于是输入框右缘先冒出一根实心条；
+② 那根淡条贴在岛右缘，反而被当成「没出现」。轮子压在输入框上滚的也是 ①（textarea 的
+scrollTop 0→400），岛一动不动 —— 体感就是「岛不能滚」。
+
+**改法：让②成为栈式档唯一的滚动轴**
+
+- `TestCaseBodyPane.vue` / `autoGrow()` 新增栈式分支（2026-12-06 四报）：
+  - 内容不满 `maxIOHeight`（roomy 档 480px ≈ 25 行）→ 只写 `min-height: 内容高`，**不写
+    height**，`overflow-y: hidden`：卡片跟着内容长，框内一根条都没有；
+  - 超过封顶 → 改用 `height: 480px` + `overflow-y: auto`（实测只靠 min-height 封不住：
+    交叉轴上 textarea 会被拉到内容全高，60 行把卡片撑到 1124px）。
+  - 换档（三列 ⇄ 栈式）时 `watch(props.stacked)` 重算，否则会留着上一档的内联值。
+- 样式（同文件）：栈式档 `.field { flex: 1 0 auto; min-height: 12rem }`（10rem 只有七行，
+  长一点的样例一进来就得翻，用户嫌挤）；`.field .buffer / .field .out-box { flex: 1 0 auto;
+  max-height: 480px }`；`.field .out { flex: 1 0 auto; max-height: 480px }`。
+  ⚠️ 这几条必须写成 **5 个类**：`.card__body.is-mini .buffer`（4 个类）把 basis 钉成 0，
+  且在文件里更靠后 —— 4 个类的栈式规则会被它压死。第一版就是这么翻车的：卡片仍是 12rem，
+  输入框已经长到 448，直接从卡里溢出去（`scrollH 474 / clientH 190`）。
+- 紧凑档（`is-vertical`，侧栏那一套）也有「矮岛直接裁掉」的老毛病：
+  `card__body` 原来 `overflow: visible`，两块的最小高度装不下就往下溢出、被 `.pane` 的
+  `overflow: hidden` 吃掉 —— 既无条也滚不动（实测岛高 190 → body 102 / 内容 169）。
+  现在正文这一层 `overflow-y: auto` + `overscroll-behavior: contain`，`.io` 给
+  `min-height: max-content`（不然 io 先被压成 0，两块从框里溢出去，滚的不是这一层）。
+  下限同时抬高：输入 64 → 96；期望/实际上下堆叠时对比卡 96 → 176（并排时 96 是「两列各
+  96」，上下排之后 96 就变成「两行各 48」）。⚠️ 这条也得写到 `.io > .compare`（与 flex
+  规则同特异性，靠后到者胜），只写 `.card__body.is-vertical .compare` 会被压死。
+- `useOverlayScrollbar.js`：新增 `restOpacity`（0–1）—— 静息档，能滚就常挂一根淡条，
+  指针进容器 / 拖动 / 滚动时提到全亮，滚完 800ms 退回淡条。评测岛取 **0.4**
+  （满亮时用户嫌「太显眼」、只悬停又「没出现」，这是中间档）。顺带修掉两个幽灵条：
+  ① 藏掉时内联 opacity 不清，`.is-visible` 摘了但内联 0.4 还在，宽档会留一根动不了的条；
+  ② 那个 800ms 的 `setActive(false)` 定时器在「已经不滚了」之后又把内联淡条写回去。
+
+**实测**（Puppeteer，视口 1180 → 岛 695×306，通知卡用注入样式藏掉）
+
+| 状态 | 读数 |
+|---|---|
+| 短样例（1 行） | 三张卡各 12rem（192），岛滚 302，淡条 6×138 @0.4 |
+| 输入 12 行 | 卡片 260（跟内容长）、`ta` 232 / `taScroll 0`（框内无条）、岛滚 370 |
+| 输入 24 行 | 卡片 476、框内仍无条；滚岛到底 `scrollTop 586 = max`，第三块完整露出 |
+| 输入 60 行 | 卡片封顶 508（28 + 480）、`ta` 480 / 内容 1096 → 框内条回来（预期） |
+| 轮子压在输入框上（24 行态） | 岛 `scrollTop 400`、`ta` 0 —— 滚的是岛 |
+| 宽档 1420（三列） | 内联 `min-height` / `height` 全清，三列各 290，滑块 `opacity 0`（无幽灵条） |
+| 紧凑档岛高 190（`is-vertical`） | body 102 / 内容 201 → 整层可滚，淡条可见 |
+
+- `npm run verify` 16/16 PASS（含 E 真实评测、I 系列触屏长按）；`npm run test` 14/14；
+  `npm run lint:css` 16 处存量无新增；`vite build` 通过；控制台只有 `ERR_CACHE_MISS`。
+- 截图：`.tmp/io-wb-single-scroll-86.38a.png`（12 行，框内无条）/`-b`（滚到底）/`-c`（紧凑档矮岛）。
+
+**留给后来的口径**：栈式档只该有一个滚动轴（岛）；框内滚动只在「内容超过 480px 封顶」时
+才出现 —— 两条轴同时出现时，用户永远会先看见框内那根，然后认为「岛滚不动」。
