@@ -494,7 +494,13 @@ async function pasteIntoField(which) {
   if (!el) return
   const text = await readClipboardText()
   if (!text) {
-    notify(t('tests.card.pasteFailed'))
+    // 与 pasteIntoBox 同一套文案：notify() 只收对象，传字符串会解构成一条全空的通知
+    notify({
+      type: 'warning',
+      title: t('app.editorMenu.pasteBlockedTitle'),
+      message: t('app.editorMenu.pasteBlockedBody'),
+      duration: 4000,
+    })
     return
   }
   const start = el.selectionStart ?? el.value.length
