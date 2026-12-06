@@ -2938,6 +2938,15 @@ function confirmUnbind() {
               <span v-if="!row.hideLabel || row.hintKey" class="setting-row__main">
                 <span v-if="!row.hideLabel" class="setting-row__head">
                   <span class="setting-row__label">{{ t(row.labelKey) }}</span>
+                  <button
+                    v-if="row.control === 'ambient' && currentAmbient.isModified"
+                    type="button"
+                    class="ghost-button setting-row__restore"
+                    @click="resetThemeAmbient(settings.theme)"
+                  >
+                    <AppIcon name="reset" :size="12" />
+                    <span>{{ t('settings.appearance.ambient.reset') }}</span>
+                  </button>
                 </span>
                 <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
               </span>
@@ -3010,15 +3019,6 @@ function confirmUnbind() {
                         :style="{ '--swatch-hue': preset.hue }"
                         aria-hidden="true"
                       ></span>
-                    </button>
-
-                    <button
-                      v-if="currentAmbient.isModified"
-                      type="button"
-                      class="ambient-reset"
-                      @click="resetThemeAmbient(settings.theme)"
-                    >
-                      {{ t('settings.appearance.ambient.reset') }}
                     </button>
                   </span>
 
@@ -5123,10 +5123,14 @@ function confirmUnbind() {
   font-weight: 500;
 }
 
-/* 背景微光控件（跟随主题 + 6 颗精选色点 + 彩度滑条）：与主题色卡共用扁平 6px/4px 圆角语言 */
+/* 背景微光控件（跟随主题 + 6 颗精选色点 + 彩度三档）：与主题色卡共用扁平 6px/4px 圆角语言 */
 .setting-row--ambient {
   align-items: stretch;
   gap: 10px;
+}
+
+.setting-row--ambient .setting-row__head {
+  align-items: center;
 }
 
 .setting-row--ambient .setting-row__control {
@@ -5184,8 +5188,7 @@ function confirmUnbind() {
 
 .ambient-chip:focus-visible,
 .ambient-swatch:focus-visible,
-.ambient-level:focus-visible,
-.ambient-reset:focus-visible {
+.ambient-level:focus-visible {
   outline: 1px solid var(--focus);
   outline-offset: 1px;
 }
@@ -5210,25 +5213,6 @@ function confirmUnbind() {
 .ambient-chip .ambient-dot {
   width: 10px;
   height: 10px;
-}
-
-.ambient-reset {
-  margin-left: auto;
-  height: 26px;
-  padding: 0 8px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  color: var(--text-dim);
-  font-size: 12px;
-  cursor: pointer;
-  transition:
-    color 140ms var(--ease-fade),
-    background-color 140ms var(--ease-fade);
-}
-
-:where(html.is-hoverable) .ambient-reset:hover {
-  background: var(--settings-row-hover);
-  color: var(--text);
 }
 
 .ambient-chroma {
