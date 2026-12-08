@@ -54,13 +54,28 @@ const MOMENTUM_STOP_VELOCITY = 0.03 // px/ms
 const MOMENTUM_FRICTION = 0.92 // 每 16ms 帧阻尼系数
 const MOMENTUM_BRAKE_GRACE_MS = 150
 const COMPAT_CLICK_GUARD_MS = 800
+// 四向光标触控摇杆参数：横向 12px 步进一字符、纵向 18px 步进一行（略宽防横滑误换行），带主轴偏航阻尼
+const PAD_DEADZONE_PX = 5
+const PAD_STEP_X_PX = 12
+const PAD_STEP_Y_PX = 18
+const PAD_CROSS_DAMP = 0.35
+const PAD_ICON_SHIFT_MAX_PX = 2.5
 
 const trackEl = ref(null)
 const pressedKeyId = ref('')
 const dismissPressed = ref(false)
+const padActive = ref(false)
+const padOffsetX = ref(0)
+const padOffsetY = ref(0)
 const canScrollStart = ref(false)
 const canScrollEnd = ref(false)
 let trackResizeObs = null
+
+const padIconStyle = computed(() =>
+  padOffsetX.value || padOffsetY.value
+    ? { transform: `translate3d(${padOffsetX.value}px, ${padOffsetY.value}px, 0)` }
+    : undefined,
+)
 
 function syncScrollEdges() {
   const el = trackEl.value
@@ -77,7 +92,7 @@ function syncScrollEdges() {
   canScrollEnd.value = max - pos > 2
 }
 
-// 只有方向键开启长按连发：Tab / Undo / Redo 在可滚动窄轨上误触发长按代价过大
+// 控制区仅保留 Tab / 撤销 / 重做；四向光标移动合并到轨道外侧固定的单颗触控摇杆键（.touch-bar__pad）
 const CONTROL_KEYS = [
   { id: 'tab', label: 'Tab', payload: { type: 'tab' }, repeatable: false, wide: true },
   {
@@ -94,53 +109,47 @@ const CONTROL_KEYS = [
     payload: { type: 'command', id: 'redo' },
     repeatable: false,
   },
-  {
-    id: 'left',
-    icon: 'chevron-left',
-    ariaKey: 'app.touchBar.left',
-    payload: { type: 'command', id: 'cursorLeft' },
-    repeatable: true,
-  },
-  {
-    id: 'right',
-    icon: 'chevron-right',
-    ariaKey: 'app.touchBar.right',
-    payload: { type: 'command', id: 'cursorRight' },
-    repeatable: true,
-  },
-  {
-    id: 'up',
-    icon: 'chevron-up',
-    ariaKey: 'app.touchBar.up',
-    payload: { type: 'command', id: 'cursorUp' },
-    repeatable: true,
-  },
-  {
-    id: 'down',
-    icon: 'chevron',
-    ariaKey: 'app.touchBar.down',
-    payload: { type: 'command', id: 'cursorDown' },
-    repeatable: true,
-  },
 ]
 
-const SYMBOLS_BY_LANGUAGE = {
+// 按语言对高频符号做语义分组：组间以柔胶囊自然切分，滚入符号区后一眼定位，无需满屏盲找
+const SYMBOL_GROUPS_BY_LANGUAGE = {
   cpp: [
-    '{', '}', '(', ')', '[', ']', ';', '<', '>', '=', '&', '|', '!', '"', "'", ':', '#', '_',
-    '\\', '<<', '>>', '<=', '>=', '->', '::',
+    // 括号成对
+    ['{', '}', '(', ')', '[', ']'],
+    // 语句与流 / 作用域 / 成员访问
+    [';', '<<', '>>', '::', '->', ':'],
+    // 算术运算
+    ['+', '-', '*', '/', '%'],
+    // 比较与逻辑运算
+    ['=', '<', '>', '<=', '>=', '&', '|', '!'],
+    // 字符串、预处理与转义
+    ['"', "'", '#', '_', '\\'],
   ],
   python: [
-    ':', '(', ')', '[', ']', '{', '}', '=', '"', "'", '_', '#', '<', '>', ',', '.', '+', '-',
-    '*', '/', '%', '!=', '==', '<=', '>=',
+    // 冒号与括号
+    [':', '(', ')', '[', ']', '{', '}'],
+    // 赋值与比较
+    ['=', '==', '!=', '<', '>', '<=', '>='],
+    // 算术运算
+    ['+', '-', '*', '/', '%'],
+    // 字面量与常用标点
+    ['"', "'", '_', '#', ',', '.'],
   ],
-  markdown: ['#', '`', '$', '$$', '*', '-', '[', ']', '(', ')', '>', '_', '|'],
+  markdown: [
+    // 标题、代码与公式
+    ['#', '`', '$', '$$'],
+    // 链接与括号
+    ['[', ']', '(', ')'],
+    // 列表、强调、引用与表格
+    ['-', '*', '_', '>', '|'],
+  ],
 }
 
-const symbolKeys = computed(() => {
+const symbolGroups = computed(() => {
   const lang = props.language
-  if (lang === 'python') return SYMBOLS_BY_LANGUAGE.python
-  if (lang === 'markdown') return SYMBOLS_BY_LANGUAGE.markdown
-  return SYMBOLS_BY_LANGUAGE.cpp
+  if (lang === 'python') return SYMBOL_GROUPS_BY_LANGUAGE.python
+  if (lang === 'markdown') return SYMBOL_GROUPS_BY_LANGUAGE.markdown
+  return SYMBOL_GROUPS_BY_LANGUAGE.cpp
 })
 
 function resolveKey(keyId) {
@@ -156,8 +165,8 @@ function resolveKey(keyId) {
     return item ? { keyId, payload: item.payload, repeatable: item.repeatable } : null
   }
   if (keyId.startsWith('sym-')) {
-    const idx = Number(keyId.slice(4))
-    const sym = symbolKeys.value[idx]
+    const [gIdx, sIdx] = keyId.slice(4).split('-').map(Number)
+    const sym = symbolGroups.value[gIdx]?.[sIdx]
     return sym !== undefined ? { keyId, payload: { type: 'text', text: sym }, repeatable: false } : null
   }
   return null
@@ -229,6 +238,7 @@ function startMomentum(velocity) {
 // ------------------------------------------------------------ 统一手势状态机
 let gesture = null
 let dismissGesture = null
+let padGesture = null
 let repeatDelayTimer = 0
 let repeatIntervalTimer = 0
 let lastTouchActivityAt = 0
@@ -642,11 +652,124 @@ function onDismissClick(event) {
   emit('dismiss')
 }
 
+// 四向光标触控摇杆：按住后上下左右拖动即 1:1 步进移动光标（位于轨道外侧，与轨道滚动零冲突）
+function onPadPointerDown(event) {
+  if (event.button !== 0) return
+  if (event.pointerType !== 'mouse') markTouchActivity()
+  if (padGesture) return
+  stopMomentum()
+  padActive.value = true
+  padOffsetX.value = 0
+  padOffsetY.value = 0
+  const el = event.currentTarget instanceof Element ? event.currentTarget : null
+  padGesture = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    lastX: event.clientX,
+    lastY: event.clientY,
+    engaged: false,
+    accX: 0,
+    accY: 0,
+    el,
+  }
+  try {
+    el?.setPointerCapture?.(event.pointerId)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function finishPadGesture() {
+  if (!padGesture) return
+  const current = padGesture
+  padGesture = null
+  padActive.value = false
+  padOffsetX.value = 0
+  padOffsetY.value = 0
+  try {
+    if (current.el?.hasPointerCapture?.(current.pointerId)) {
+      current.el.releasePointerCapture(current.pointerId)
+    }
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function onPadPointerMove(event) {
+  if (!padGesture || event.pointerId !== padGesture.pointerId) return
+  if (event.pointerType !== 'mouse') markTouchActivity()
+  const totalDx = event.clientX - padGesture.startX
+  const totalDy = event.clientY - padGesture.startY
+  if (!padGesture.engaged) {
+    if (Math.hypot(totalDx, totalDy) < PAD_DEADZONE_PX) return
+    padGesture.engaged = true
+    padGesture.lastX = padGesture.startX
+    padGesture.lastY = padGesture.startY
+  }
+  event.preventDefault()
+
+  let dx = event.clientX - padGesture.lastX
+  let dy = event.clientY - padGesture.lastY
+  padGesture.lastX = event.clientX
+  padGesture.lastY = event.clientY
+
+  // 主轴偏航阻尼：横滑微调列时压住轻微上下手抖，竖滑换行时压住轻微左右漂移
+  const absX = Math.abs(dx)
+  const absY = Math.abs(dy)
+  if (absX > absY * 1.8) dy *= PAD_CROSS_DAMP
+  else if (absY > absX * 1.8) dx *= PAD_CROSS_DAMP
+
+  padGesture.accX += dx
+  padGesture.accY += dy
+
+  // 摇杆图标极微偏转反馈（±2.5px 内，指示当前推向）
+  const clampShift = (v) =>
+    Math.round(Math.max(-PAD_ICON_SHIFT_MAX_PX, Math.min(PAD_ICON_SHIFT_MAX_PX, v)) * 10) / 10
+  padOffsetX.value = clampShift(totalDx * 0.12)
+  padOffsetY.value = clampShift(totalDy * 0.12)
+
+  while (padGesture.accX >= PAD_STEP_X_PX) {
+    padGesture.accX -= PAD_STEP_X_PX
+    emit('action', { type: 'command', id: 'cursorRight' })
+  }
+  while (padGesture.accX <= -PAD_STEP_X_PX) {
+    padGesture.accX += PAD_STEP_X_PX
+    emit('action', { type: 'command', id: 'cursorLeft' })
+  }
+  while (padGesture.accY >= PAD_STEP_Y_PX) {
+    padGesture.accY -= PAD_STEP_Y_PX
+    emit('action', { type: 'command', id: 'cursorDown' })
+  }
+  while (padGesture.accY <= -PAD_STEP_Y_PX) {
+    padGesture.accY += PAD_STEP_Y_PX
+    emit('action', { type: 'command', id: 'cursorUp' })
+  }
+}
+
+function onPadPointerUp(event) {
+  if (!padGesture || event.pointerId !== padGesture.pointerId) return
+  if (event.pointerType !== 'mouse') markTouchActivity()
+  finishPadGesture()
+}
+
+function onPadPointerCancel() {
+  if (!padGesture) return
+  markTouchActivity()
+  finishPadGesture()
+}
+
+function onPadTouchCancel() {
+  markTouchActivity()
+  finishPadGesture()
+}
+
 // 页面切到后台时系统可能直接吞掉后续指针事件：兜底清掉按下态与进行中的手势
 function onDocumentVisibilityChange() {
   if (document.visibilityState !== 'hidden') return
   finishGesture()
   finishDismissGesture()
+  finishPadGesture()
 }
 document.addEventListener('visibilitychange', onDocumentVisibilityChange)
 
@@ -672,6 +795,7 @@ onBeforeUnmount(() => {
   stopMomentum()
   finishGesture()
   finishDismissGesture()
+  finishPadGesture()
 })
 </script>
 
@@ -700,10 +824,7 @@ onBeforeUnmount(() => {
           :data-key-id="`smart-${idx}`"
           type="button"
           class="touch-bar__key touch-bar__key--smart"
-          :class="{
-            'is-primary': idx === 0,
-            'is-pressed': pressedKeyId === `smart-${idx}`,
-          }"
+          :class="{ 'is-pressed': pressedKeyId === `smart-${idx}` }"
           :aria-label="item.label"
           @mousedown.prevent
         >
@@ -727,39 +848,62 @@ onBeforeUnmount(() => {
         <span v-else>{{ item.label }}</span>
       </button>
 
-      <span class="touch-bar__sep" aria-hidden="true"></span>
-
-      <button
-        v-for="(sym, idx) in symbolKeys"
-        :key="sym"
-        :data-key-id="`sym-${idx}`"
-        type="button"
-        class="touch-bar__key touch-bar__key--sym"
-        :class="{ 'is-pressed': pressedKeyId === `sym-${idx}` }"
-        :aria-label="sym"
-        @mousedown.prevent
-      >
-        <span>{{ sym }}</span>
-      </button>
+      <template v-for="(group, gIdx) in symbolGroups" :key="`sym-group-${gIdx}`">
+        <span class="touch-bar__sep" aria-hidden="true"></span>
+        <button
+          v-for="(sym, sIdx) in group"
+          :key="`sym-${gIdx}-${sym}`"
+          :data-key-id="`sym-${gIdx}-${sIdx}`"
+          type="button"
+          class="touch-bar__key touch-bar__key--sym"
+          :class="{ 'is-pressed': pressedKeyId === `sym-${gIdx}-${sIdx}` }"
+          :aria-label="sym"
+          @mousedown.prevent
+        >
+          <span>{{ sym }}</span>
+        </button>
+      </template>
     </div>
 
-    <button
-      type="button"
-      class="touch-bar__key touch-bar__dismiss"
-      :class="{ 'is-pressed': dismissPressed }"
-      :aria-label="t('app.touchBar.dismiss')"
-      @touchstart.passive="markTouchActivity"
-      @touchend.passive="markTouchActivity"
-      @touchcancel.passive="onDismissTouchCancel"
-      @pointerdown="onDismissPointerDown"
-      @pointermove="onDismissPointerMove"
-      @pointerup="onDismissPointerUp"
-      @pointercancel="onDismissPointerCancel"
-      @mousedown.prevent
-      @click="onDismissClick"
-    >
-      <AppIcon name="keyboard-hide" :size="16" />
-    </button>
+    <div class="touch-bar__fixed">
+      <button
+        type="button"
+        class="touch-bar__key touch-bar__pad"
+        :class="{ 'is-pressed': padActive }"
+        :aria-label="t('app.touchBar.cursorPad')"
+        @touchstart.passive="markTouchActivity"
+        @touchend.passive="markTouchActivity"
+        @touchcancel.passive="onPadTouchCancel"
+        @pointerdown="onPadPointerDown"
+        @pointermove="onPadPointerMove"
+        @pointerup="onPadPointerUp"
+        @pointercancel="onPadPointerCancel"
+        @mousedown.prevent
+        @click.prevent
+      >
+        <span class="touch-bar__pad-icon" :style="padIconStyle">
+          <AppIcon name="cursor-pad" :size="15" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        class="touch-bar__key touch-bar__dismiss"
+        :class="{ 'is-pressed': dismissPressed }"
+        :aria-label="t('app.touchBar.dismiss')"
+        @touchstart.passive="markTouchActivity"
+        @touchend.passive="markTouchActivity"
+        @touchcancel.passive="onDismissTouchCancel"
+        @pointerdown="onDismissPointerDown"
+        @pointermove="onDismissPointerMove"
+        @pointerup="onDismissPointerUp"
+        @pointercancel="onDismissPointerCancel"
+        @mousedown.prevent
+        @click="onDismissClick"
+      >
+        <AppIcon name="keyboard-hide" :size="16" />
+      </button>
+    </div>
   </div>
 </template>
 
@@ -905,20 +1049,15 @@ onBeforeUnmount(() => {
   letter-spacing: 0.01em;
 }
 
-/* 智能推荐槽位：主次阶梯强调面（第 1 槽主推荐更清晰，第 2/3 备选退半档），固定宽度避免后续按键抖动 */
+/* 智能推荐槽位：与右侧常规键保持同一通透无底材质，三槽样式统一，
+   仅以柔和强调字色区分预测区，固定宽度避免后续按键抖动 */
 .touch-bar__key--smart {
-  min-width: 38px;
+  min-width: 36px;
   padding: 0 6px;
-  background: var(--accent-face-soft);
-  color: color-mix(in srgb, var(--accent-text) 85%, var(--text-dim));
-  font-size: 13px;
+  background: transparent;
+  color: color-mix(in srgb, var(--accent-text) 72%, var(--text));
+  font-size: 13.5px;
   font-weight: 500;
-}
-
-.touch-bar__key--smart.is-primary {
-  background: var(--accent-face);
-  color: var(--accent-text);
-  font-weight: 600;
 }
 
 :where(html.is-hoverable) .touch-bar__key:hover {
@@ -927,7 +1066,7 @@ onBeforeUnmount(() => {
 }
 
 :where(html.is-hoverable) .touch-bar__key--smart:hover {
-  background: var(--accent-face-hover);
+  background: var(--bg-hover-soft);
   color: var(--accent-text);
 }
 
@@ -938,19 +1077,49 @@ onBeforeUnmount(() => {
 }
 
 .touch-bar__key--smart.is-pressed {
-  background: var(--accent-face-hover);
+  background: var(--bg-hover);
   color: var(--accent-text);
   transform: scale(0.93);
 }
 
-/* 组间弱分隔点：更低存在感的呼吸节点，横竖排同形 */
+/* 组间拉长柔胶囊分隔：3×18px 柔和低对比圆头胶囊（竖排自动旋为 18×3px） */
 .touch-bar__sep {
   flex: 0 0 auto;
-  width: 4px;
-  height: 4px;
+  width: 3px;
+  height: 18px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--text-dim) 24%, transparent);
-  margin: 0 4px;
+  background: color-mix(in srgb, var(--text-dim) 20%, transparent);
+  margin: 0 5px;
+}
+
+.touch-bar__fixed {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 2px;
+}
+
+.touch-bar__pad {
+  min-width: 32px;
+  padding: 0;
+  color: var(--text-dim);
+  cursor: grab;
+}
+
+.touch-bar__pad.is-pressed {
+  background: var(--bg-hover);
+  color: var(--accent-text);
+  transform: none;
+  cursor: grabbing;
+}
+
+.touch-bar__pad-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.08s var(--ease-motion);
+  pointer-events: none;
 }
 
 .touch-bar__dismiss {
@@ -1034,7 +1203,13 @@ onBeforeUnmount(() => {
   padding: 0 2px;
 }
 
+.touch-accessory-bar.is-vertical .touch-bar__fixed {
+  flex-direction: column;
+}
+
 .touch-accessory-bar.is-vertical .touch-bar__sep {
-  margin: 4px 0;
+  width: 18px;
+  height: 3px;
+  margin: 5px 0;
 }
 </style>
