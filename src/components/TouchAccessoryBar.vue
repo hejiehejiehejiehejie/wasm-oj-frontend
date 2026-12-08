@@ -13,8 +13,10 @@ import AppIcon from './AppIcon.vue'
  * 这里改由 pointer 状态机统一接管触屏滚动、阻尼惯性与点击裁决：
  * 1) 沿主轴移动 ≥ 4px（竖排 6px，或总位移达同一门限）即刻进入 1:1 跟手滚动并 setPointerCapture，手指偏出窄条仍不断滚；
  * 2) 抬手按末速度跑 rAF 阻尼惯性；惯性滑行中按下仅刹停轨道，绝不误触按键；
- * 3) 触屏下唯一点击出口在 pointerup（非刹停 + 位移未超门限 + 未滚动 + 未触发连发）；
- *    竖排额外要求「慢按 + 超 3px 漂移」不算点击，避免把起滑前的小幅短拨判成点按；
+ * 3) 触屏下唯一点击出口在 pointerup，且必须同时满足正向证据：非刹停、未触发连发、
+ *    横排位移 < 4px / 竖排位移 <= 4px、竖排时长 <= 400ms、轨道未滚动、抬手严格命中原键
+ *    （键缝 / 分隔点 / 空白一律丢弃）；竖排另有「慢按 + 超 3px 漂移」过滤，4~6px 为静默死区；
+ *    惯性刚停 150ms 内的触摸只作刹停，不判点击；
  * 4) 竖排关闭方向键长按连发（横屏拇指起手常先按住再滑，连发会抢在滚动判定之前）；
  * 5) 鼠标仍走原生 click 与滚轮。
  */
@@ -36,6 +38,10 @@ const TAP_MAX_MOVE_PX = 5
 // 竖排下「按住略久 + 轻微位移」多是想起滑而非点按：超过该时长且超过该位移就不算点击
 const TAP_SLOW_MS = 150
 const TAP_SLOW_DRIFT_PX = 3
+// 竖排点击位移上限与起滚门限(6px)拆开：4~6px 为静默死区，不触发点击也不起滚
+const TAP_MAX_DRIFT_VERTICAL_PX = 4
+// 竖排关闭长按连发，超过该按压时长抬手按犹豫放弃处理
+const TAP_MAX_DURATION_VERTICAL_MS = 400
 const REPEAT_DELAY_MS = 450
 const REPEAT_INTERVAL_MS = 65
 const MOMENTUM_WINDOW_MS = 90
@@ -43,11 +49,12 @@ const MOMENTUM_STALE_MS = 60
 const MOMENTUM_MIN_VELOCITY = 0.08 // px/ms
 const MOMENTUM_STOP_VELOCITY = 0.03 // px/ms
 const MOMENTUM_FRICTION = 0.92 // 每 16ms 帧阻尼系数
-const MOMENTUM_BRAKE_GRACE_MS = 120
+const MOMENTUM_BRAKE_GRACE_MS = 150
 const COMPAT_CLICK_GUARD_MS = 800
 
 const trackEl = ref(null)
 const pressedKeyId = ref('')
+const dismissPressed = ref(false)
 
 // 只有方向键开启长按连发：Tab / Undo / Redo 在可滚动窄轨上误触发长按代价过大
 const CONTROL_KEYS = [
@@ -352,7 +359,13 @@ function onTrackPointerMove(event) {
     gesture.dragStartScroll = readScroll()
   }
 
-  if (!gesture.dragging) return
+  if (!gesture.dragging) {
+    // 竖排进入 4~6px 静默死区：清晰表明这次按压已不可能成为点击
+    if (props.vertical && gesture.maxDist > TAP_MAX_DRIFT_VERTICAL_PX) {
+      pressedKeyId.value = ''
+    }
+    return
+  }
   event.preventDefault()
   writeScroll(gesture.dragStartScroll - (axisPos - gesture.dragAnchor))
 }
@@ -379,6 +392,8 @@ function onTrackPointerUp(event) {
   const endDist = Math.hypot(endDx, endDy)
   const endMainDelta = props.vertical ? endDy : endDx
   const endAxisPos = props.vertical ? event.clientY : event.clientX
+  // 末帧位移可能只出现在 pointerup（无对应 pointermove）：必须并入 maxDist 再判定
+  if (endDist > current.maxDist) current.maxDist = endDist
   pushSample(current.samples, performance.now(), endAxisPos)
 
   const dragStartPx = props.vertical ? DRAG_START_VERTICAL_PX : DRAG_START_PX
@@ -392,27 +407,46 @@ function onTrackPointerUp(event) {
     startMomentum(computeFlickVelocity(current.samples))
     return
   }
-  if (current.stoppedMomentum || current.firedRepeat) return
-  if (current.maxDist >= dragStartPx) return
-  // 竖排：慢按且已有轻微漂移，按「想起滑」处理，不当作点击
-  if (
-    props.vertical &&
-    performance.now() - current.startedAt >= TAP_SLOW_MS &&
-    current.maxDist >= TAP_SLOW_DRIFT_PX
-  ) {
-    return
+  const elapsed = performance.now() - current.startedAt
+  const withinDrift = props.vertical
+    ? current.maxDist <= TAP_MAX_DRIFT_VERTICAL_PX
+    : current.maxDist < DRAG_START_PX
+  const isSlowVerticalDrift =
+    props.vertical && elapsed >= TAP_SLOW_MS && current.maxDist >= TAP_SLOW_DRIFT_PX
+  const withinDuration = !props.vertical || elapsed <= TAP_MAX_DURATION_VERTICAL_MS
+  const scrollUnchanged = Math.abs(readScroll() - current.startScroll) < 1
+
+  // 严格同键：抬手落在键缝 / 分隔点 / 轨道空白时 elementFromPoint 命中不到键，不放行
+  const hasHitTest = typeof document.elementFromPoint === 'function'
+  const upEl = hasHitTest ? document.elementFromPoint(event.clientX, event.clientY) : null
+  const upKeyId = upEl instanceof Element ? upEl.closest('[data-key-id]')?.dataset?.keyId : null
+  const hitSameKey = !hasHitTest || upKeyId === current.keyItem?.keyId
+
+  const isValidTap =
+    !current.stoppedMomentum &&
+    !current.firedRepeat &&
+    Boolean(current.keyItem) &&
+    withinDrift &&
+    !isSlowVerticalDrift &&
+    withinDuration &&
+    scrollUnchanged &&
+    hitSameKey
+
+  if (isValidTap) {
+    emit('action', current.keyItem.payload)
   }
-  if (Math.abs(readScroll() - current.startScroll) >= 1) return
-  if (!current.keyItem) return
-  const upEl = document.elementFromPoint?.(event.clientX, event.clientY)
-  const upKeyId = upEl instanceof Element ? upEl.closest('[data-key-id]')?.dataset?.keyId : undefined
-  if (upKeyId && upKeyId !== current.keyItem.keyId) return
-  emit('action', current.keyItem.payload)
 }
 
 function onTrackPointerCancel(event) {
   if (!gesture) return
   if (event && event.pointerId != null && event.pointerId !== gesture.pointerId) return
+  markTouchActivity()
+  finishGesture()
+}
+
+// 系统边缘手势 / 来电等场景可能只发 touchcancel 而没有 pointercancel：
+// 这里兜底收尾，避免按下高亮与手势状态常挂
+function onTrackTouchCancel() {
   markTouchActivity()
   finishGesture()
 }
@@ -433,9 +467,12 @@ function onTrackClick(event) {
 function onDismissPointerDown(event) {
   if (event.button !== 0 || event.pointerType === 'mouse') return
   markTouchActivity()
+  if (dismissGesture) return
   const now = performance.now()
   const stoppedMomentum = stopMomentum() || now - lastMomentumStopAt < MOMENTUM_BRAKE_GRACE_MS
   const axisPos = props.vertical ? event.clientY : event.clientX
+  // 惯性刹停的那一下不是点按意图：不点亮按下态
+  dismissPressed.value = !stoppedMomentum
   dismissGesture = {
     pointerId: event.pointerId,
     startX: event.clientX,
@@ -445,6 +482,7 @@ function onDismissPointerDown(event) {
     dragging: false,
     dragAnchor: axisPos,
     dragStartScroll: readScroll(),
+    startScroll: readScroll(),
     stoppedMomentum,
     startedAt: now,
     samples: [{ t: now, pos: axisPos }],
@@ -461,6 +499,7 @@ function finishDismissGesture() {
   if (!dismissGesture) return null
   const current = dismissGesture
   dismissGesture = null
+  dismissPressed.value = false
   try {
     if (current.el?.hasPointerCapture?.(current.pointerId)) {
       current.el.releasePointerCapture(current.pointerId)
@@ -479,20 +518,28 @@ function onDismissPointerMove(event) {
   const dist = Math.hypot(dx, dy)
   if (dist > dismissGesture.maxDist) dismissGesture.maxDist = dist
   // 仅竖排把 dismiss 上的拖动转交给轨道，横排保持原来的轻点语义
-  if (!props.vertical) return
+  if (!props.vertical) {
+    if (dismissGesture.maxDist >= TAP_MAX_MOVE_PX) dismissPressed.value = false
+    return
+  }
   pushSample(dismissGesture.samples, performance.now(), event.clientY)
   if (
     !dismissGesture.dragging &&
     (Math.abs(dy) >= DRAG_START_VERTICAL_PX || dist >= DRAG_START_VERTICAL_PX)
   ) {
     dismissGesture.dragging = true
+    dismissPressed.value = false
     dismissGesture.dragAnchor =
       Math.abs(dy) >= DRAG_START_VERTICAL_PX
         ? dismissGesture.startAxisPos + Math.sign(dy) * DRAG_START_VERTICAL_PX
         : event.clientY
     dismissGesture.dragStartScroll = readScroll()
   }
-  if (!dismissGesture.dragging) return
+  if (!dismissGesture.dragging) {
+    // 竖排进入 4~6px 静默死区，熄灭按下态
+    if (dismissGesture.maxDist > TAP_MAX_DRIFT_VERTICAL_PX) dismissPressed.value = false
+    return
+  }
   event.preventDefault()
   writeScroll(dismissGesture.dragStartScroll - (event.clientY - dismissGesture.dragAnchor))
 }
@@ -503,9 +550,19 @@ function onDismissPointerUp(event) {
   const start = finishDismissGesture()
   if (!start) return
   const dist = Math.hypot(event.clientX - start.startX, event.clientY - start.startY)
+  if (dist > start.maxDist) start.maxDist = dist
+
+  // 严格同 dismiss 元素：抬手滑出按钮（含竖轨底部安全区）不当作点击
+  const hasHitTest = typeof document.elementFromPoint === 'function'
+  const upEl = hasHitTest ? document.elementFromPoint(event.clientX, event.clientY) : null
+  const hitSameDismiss =
+    !hasHitTest ||
+    Boolean(upEl instanceof Element && upEl.closest('.touch-bar__dismiss') === start.el)
 
   if (!props.vertical) {
-    if (dist < TAP_MAX_MOVE_PX) emit('dismiss')
+    if (!start.stoppedMomentum && hitSameDismiss && start.maxDist < TAP_MAX_MOVE_PX) {
+      emit('dismiss')
+    }
     return
   }
 
@@ -519,13 +576,26 @@ function onDismissPointerUp(event) {
     startMomentum(computeFlickVelocity(start.samples))
     return
   }
-  if (start.stoppedMomentum) return
-  if (performance.now() - start.startedAt >= TAP_SLOW_MS && start.maxDist >= TAP_SLOW_DRIFT_PX) return
-  if (dist < TAP_MAX_MOVE_PX) emit('dismiss')
+
+  const elapsed = performance.now() - start.startedAt
+  const isValidVerticalDismiss =
+    !start.stoppedMomentum &&
+    hitSameDismiss &&
+    start.maxDist <= TAP_MAX_DRIFT_VERTICAL_PX &&
+    !(elapsed >= TAP_SLOW_MS && start.maxDist >= TAP_SLOW_DRIFT_PX) &&
+    elapsed <= TAP_MAX_DURATION_VERTICAL_MS &&
+    Math.abs(readScroll() - start.startScroll) < 1
+
+  if (isValidVerticalDismiss) emit('dismiss')
 }
 
 function onDismissPointerCancel() {
   if (!dismissGesture) return
+  markTouchActivity()
+  finishDismissGesture()
+}
+
+function onDismissTouchCancel() {
   markTouchActivity()
   finishDismissGesture()
 }
@@ -539,7 +609,16 @@ function onDismissClick(event) {
   emit('dismiss')
 }
 
+// 页面切到后台时系统可能直接吞掉后续指针事件：兜底清掉按下态与进行中的手势
+function onDocumentVisibilityChange() {
+  if (document.visibilityState !== 'hidden') return
+  finishGesture()
+  finishDismissGesture()
+}
+document.addEventListener('visibilitychange', onDocumentVisibilityChange)
+
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
   stopMomentum()
   finishGesture()
   finishDismissGesture()
@@ -558,7 +637,7 @@ onBeforeUnmount(() => {
       class="touch-bar__track"
       @touchstart.passive="markTouchActivity"
       @touchend.passive="markTouchActivity"
-      @touchcancel.passive="markTouchActivity"
+      @touchcancel.passive="onTrackTouchCancel"
       @pointerdown="onTrackPointerDown"
       @click="onTrackClick"
     >
@@ -612,10 +691,11 @@ onBeforeUnmount(() => {
     <button
       type="button"
       class="touch-bar__key touch-bar__dismiss"
+      :class="{ 'is-pressed': dismissPressed }"
       :aria-label="t('app.touchBar.dismiss')"
       @touchstart.passive="markTouchActivity"
       @touchend.passive="markTouchActivity"
-      @touchcancel.passive="markTouchActivity"
+      @touchcancel.passive="onDismissTouchCancel"
       @pointerdown="onDismissPointerDown"
       @pointermove="onDismissPointerMove"
       @pointerup="onDismissPointerUp"
@@ -646,6 +726,8 @@ onBeforeUnmount(() => {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  /* 触屏 WebView 的原生点按高亮可能因 preventDefault / 指针捕获而粘住，按下态只由 .is-pressed 画 */
+  -webkit-tap-highlight-color: transparent;
   box-sizing: border-box;
   overflow: hidden;
   z-index: 20;
@@ -695,6 +777,7 @@ onBeforeUnmount(() => {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
   transition: background-color 0.08s var(--ease-fade);
 }
 
@@ -718,14 +801,12 @@ onBeforeUnmount(() => {
   font-weight: 500;
 }
 
-.touch-bar__key.is-pressed,
-:where(html.is-hoverable) .touch-bar__key:active {
+.touch-bar__key.is-pressed {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.touch-bar__key--smart.is-pressed,
-:where(html.is-hoverable) .touch-bar__key--smart:active {
+.touch-bar__key--smart.is-pressed {
   background: var(--accent-face-hover);
   color: var(--accent-text);
 }
@@ -746,7 +827,7 @@ onBeforeUnmount(() => {
   color: var(--text-dim);
 }
 
-.touch-bar__dismiss:active {
+.touch-bar__dismiss.is-pressed {
   background: var(--bg-hover);
   color: var(--text);
 }
