@@ -1092,11 +1092,15 @@ function scheduleSmartKeys(instance) {
  * - text：走 Monaco 原生 `type` 处理器，自动触发括号配对、缩进与代码补全；
  * - jumpOut：一步跳出紧邻闭合符（如 `)` / `]` / `"` / `>`），可选顺手追加字符（如 `);`）；
  * - tab：补全弹窗开着时优先接受选中项，否则执行正常缩进；
- * - command：执行 undo / redo / cursorLeft / cursorRight / cursorUp / cursorDown。
+ * - moveCursor：四向触控摇杆专用二维光标移动（横向行内钳位不跨行折返，纵向换行记忆目标列）；
+ * - command：执行 undo / redo 等编辑命令。
  */
+let padGoalColumn = null
+
 function execTouchKey(payload) {
   const instance = editor.value
   if (!instance || !instance.getModel() || !payload) return
+  if (payload.type !== 'moveCursor') padGoalColumn = null
   if (payload.type === 'text' && typeof payload.text === 'string') {
     // 必须传 'keyboard'：Monaco 的 cursor.type 只在 source === 'keyboard' 时走
     // typeWithInterceptors（自动配对括号/引号、闭合符覆盖输入、自动反缩进）
@@ -1125,6 +1129,39 @@ function execTouchKey(payload) {
         ? 'jumpToNextSnippetPlaceholder'
         : 'tab'
     instance.trigger('keyboard', cmd, null)
+  } else if (payload.type === 'moveCursor') {
+    const model = instance.getModel()
+    const selection = instance.getSelection()
+    const pos = instance.getPosition()
+    if (model && pos) {
+      const dx = Math.trunc(Number(payload.dx) || 0)
+      const dy = Math.trunc(Number(payload.dy) || 0)
+      const lineCount = model.getLineCount()
+      let line = pos.lineNumber
+      let col = pos.column
+
+      if (selection && !selection.isEmpty() && dx !== 0 && dy === 0) {
+        const edge = dx < 0 ? selection.getStartPosition() : selection.getEndPosition()
+        line = edge.lineNumber
+        col = edge.column
+        padGoalColumn = col
+      } else {
+        if (payload.resetGoal || padGoalColumn === null) {
+          padGoalColumn = col
+        }
+        if (dy !== 0) {
+          line = Math.max(1, Math.min(lineCount, line + dy))
+          const maxCol = model.getLineMaxColumn(line)
+          col = Math.max(1, Math.min(maxCol, padGoalColumn))
+        }
+        if (dx !== 0) {
+          const maxCol = model.getLineMaxColumn(line)
+          col = Math.max(1, Math.min(maxCol, col + dx))
+          padGoalColumn = col
+        }
+      }
+      instance.setPosition({ lineNumber: line, column: col })
+    }
   } else if (payload.type === 'command' && typeof payload.id === 'string') {
     instance.trigger('keyboard', payload.id, null)
   }

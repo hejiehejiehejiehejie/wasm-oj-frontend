@@ -54,12 +54,20 @@ const MOMENTUM_STOP_VELOCITY = 0.03 // px/ms
 const MOMENTUM_FRICTION = 0.92 // 每 16ms 帧阻尼系数
 const MOMENTUM_BRAKE_GRACE_MS = 150
 const COMPAT_CLICK_GUARD_MS = 800
-// 四向光标触控摇杆参数：横向 12px 步进一字符、纵向 18px 步进一行（略宽防横滑误换行），带主轴偏航阻尼
+// 四向光标触控摇杆：近距 1:1 精调 + 推开按住持续变速推进（边角仅 15~20px 行程即可四向无限移动）
 const PAD_DEADZONE_PX = 5
 const PAD_STEP_X_PX = 12
 const PAD_STEP_Y_PX = 18
 const PAD_CROSS_DAMP = 0.35
-const PAD_ICON_SHIFT_MAX_PX = 2.5
+const PAD_ICON_SHIFT_MAX_PX = 3
+const PAD_HOLD_THRESHOLD_PX = 14
+const PAD_HOLD_MAX_DEFLECT_PX = 48
+const PAD_HOLD_DELAY_MS = 140
+const PAD_HOLD_JITTER_PX = 3
+const PAD_HOLD_MIN_RATE_X = 6
+const PAD_HOLD_MAX_RATE_X = 22
+const PAD_HOLD_MIN_RATE_Y = 4.5
+const PAD_HOLD_MAX_RATE_Y = 14
 
 const trackEl = ref(null)
 const pressedKeyId = ref('')
@@ -239,6 +247,8 @@ function startMomentum(velocity) {
 let gesture = null
 let dismissGesture = null
 let padGesture = null
+let padHoldFrame = 0
+let padHoldLastTs = 0
 let repeatDelayTimer = 0
 let repeatIntervalTimer = 0
 let lastTouchActivityAt = 0
@@ -652,7 +662,79 @@ function onDismissClick(event) {
   emit('dismiss')
 }
 
-// 四向光标触控摇杆：按住后上下左右拖动即 1:1 步进移动光标（位于轨道外侧，与轨道滚动零冲突）
+// 四向光标触控摇杆：近距 1:1 跟手精调 + 推开按住变速持续推进（位于轨道外侧，与轨道滚动零冲突）
+function calcPadHoldRate(absDeflect, minRate, maxRate) {
+  if (absDeflect < PAD_HOLD_THRESHOLD_PX) return 0
+  const t = Math.min(
+    1,
+    (absDeflect - PAD_HOLD_THRESHOLD_PX) / (PAD_HOLD_MAX_DEFLECT_PX - PAD_HOLD_THRESHOLD_PX),
+  )
+  return minRate + (maxRate - minRate) * (t * t)
+}
+
+function stopPadHoldLoop() {
+  if (padHoldFrame) {
+    window.cancelAnimationFrame(padHoldFrame)
+    padHoldFrame = 0
+  }
+}
+
+function stepPadHold(now) {
+  padHoldFrame = 0
+  if (!padGesture) return
+  const dt = Math.min(48, Math.max(1, now - padHoldLastTs))
+  padHoldLastTs = now
+
+  const tx = padGesture.totalDx
+  const ty = padGesture.totalDy
+  const dist = Math.hypot(tx, ty)
+
+  if (dist < PAD_HOLD_THRESHOLD_PX) {
+    // 回到中心静区：清零速度累加，随时切回 1:1 微调
+    padGesture.holdAccX = 0
+    padGesture.holdAccY = 0
+  } else if (now - padGesture.lastMoveAt >= PAD_HOLD_DELAY_MS) {
+    const absX = Math.abs(tx)
+    const absY = Math.abs(ty)
+    let rateX = 0
+    let rateY = 0
+    // 主轴锁定：贴边横推/竖推时不因轻微斜角误串行或误串列
+    if (absX > absY * 1.6) {
+      rateX = Math.sign(tx) * calcPadHoldRate(absX, PAD_HOLD_MIN_RATE_X, PAD_HOLD_MAX_RATE_X)
+    } else if (absY > absX * 1.6) {
+      rateY = Math.sign(ty) * calcPadHoldRate(absY, PAD_HOLD_MIN_RATE_Y, PAD_HOLD_MAX_RATE_Y)
+    } else {
+      rateX = Math.sign(tx) * calcPadHoldRate(absX, PAD_HOLD_MIN_RATE_X, PAD_HOLD_MAX_RATE_X)
+      rateY = Math.sign(ty) * calcPadHoldRate(absY, PAD_HOLD_MIN_RATE_Y, PAD_HOLD_MAX_RATE_Y)
+    }
+
+    padGesture.holdAccX += rateX * (dt / 1000)
+    padGesture.holdAccY += rateY * (dt / 1000)
+
+    const dxSteps = Math.trunc(padGesture.holdAccX)
+    const dySteps = Math.trunc(padGesture.holdAccY)
+    if (dxSteps !== 0 || dySteps !== 0) {
+      padGesture.holdAccX -= dxSteps
+      padGesture.holdAccY -= dySteps
+      emit('action', {
+        type: 'moveCursor',
+        dx: dxSteps,
+        dy: dySteps,
+        resetGoal: !padGesture.moved,
+      })
+      padGesture.moved = true
+    }
+  }
+
+  padHoldFrame = window.requestAnimationFrame(stepPadHold)
+}
+
+function startPadHoldLoop() {
+  if (padHoldFrame) return
+  padHoldLastTs = performance.now()
+  padHoldFrame = window.requestAnimationFrame(stepPadHold)
+}
+
 function onPadPointerDown(event) {
   if (event.button !== 0) return
   if (event.pointerType !== 'mouse') markTouchActivity()
@@ -662,15 +744,22 @@ function onPadPointerDown(event) {
   padOffsetX.value = 0
   padOffsetY.value = 0
   const el = event.currentTarget instanceof Element ? event.currentTarget : null
+  const now = performance.now()
   padGesture = {
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
     lastX: event.clientX,
     lastY: event.clientY,
+    totalDx: 0,
+    totalDy: 0,
+    lastMoveAt: now,
     engaged: false,
+    moved: false,
     accX: 0,
     accY: 0,
+    holdAccX: 0,
+    holdAccY: 0,
     el,
   }
   try {
@@ -681,6 +770,7 @@ function onPadPointerDown(event) {
 }
 
 function finishPadGesture() {
+  stopPadHoldLoop()
   if (!padGesture) return
   const current = padGesture
   padGesture = null
@@ -701,16 +791,22 @@ function onPadPointerMove(event) {
   if (event.pointerType !== 'mouse') markTouchActivity()
   const totalDx = event.clientX - padGesture.startX
   const totalDy = event.clientY - padGesture.startY
+  padGesture.totalDx = totalDx
+  padGesture.totalDy = totalDy
   if (!padGesture.engaged) {
     if (Math.hypot(totalDx, totalDy) < PAD_DEADZONE_PX) return
     padGesture.engaged = true
     padGesture.lastX = padGesture.startX
     padGesture.lastY = padGesture.startY
+    padGesture.lastMoveAt = performance.now()
+    startPadHoldLoop()
   }
   event.preventDefault()
 
-  let dx = event.clientX - padGesture.lastX
-  let dy = event.clientY - padGesture.lastY
+  const rawDx = event.clientX - padGesture.lastX
+  const rawDy = event.clientY - padGesture.lastY
+  let dx = rawDx
+  let dy = rawDy
   padGesture.lastX = event.clientX
   padGesture.lastY = event.clientY
 
@@ -723,27 +819,44 @@ function onPadPointerMove(event) {
   padGesture.accX += dx
   padGesture.accY += dy
 
-  // 摇杆图标极微偏转反馈（±2.5px 内，指示当前推向）
+  // 摇杆图标极微偏转反馈（±3px 内，指示当前推向）
   const clampShift = (v) =>
     Math.round(Math.max(-PAD_ICON_SHIFT_MAX_PX, Math.min(PAD_ICON_SHIFT_MAX_PX, v)) * 10) / 10
   padOffsetX.value = clampShift(totalDx * 0.12)
   padOffsetY.value = clampShift(totalDy * 0.12)
 
+  let dxSteps = 0
+  let dySteps = 0
   while (padGesture.accX >= PAD_STEP_X_PX) {
     padGesture.accX -= PAD_STEP_X_PX
-    emit('action', { type: 'command', id: 'cursorRight' })
+    dxSteps += 1
   }
   while (padGesture.accX <= -PAD_STEP_X_PX) {
     padGesture.accX += PAD_STEP_X_PX
-    emit('action', { type: 'command', id: 'cursorLeft' })
+    dxSteps -= 1
   }
   while (padGesture.accY >= PAD_STEP_Y_PX) {
     padGesture.accY -= PAD_STEP_Y_PX
-    emit('action', { type: 'command', id: 'cursorDown' })
+    dySteps += 1
   }
   while (padGesture.accY <= -PAD_STEP_Y_PX) {
     padGesture.accY += PAD_STEP_Y_PX
-    emit('action', { type: 'command', id: 'cursorUp' })
+    dySteps -= 1
+  }
+  if (dxSteps !== 0 || dySteps !== 0) {
+    padGesture.lastMoveAt = performance.now()
+    padGesture.holdAccX = 0
+    padGesture.holdAccY = 0
+    emit('action', {
+      type: 'moveCursor',
+      dx: dxSteps,
+      dy: dySteps,
+      resetGoal: !padGesture.moved,
+    })
+    padGesture.moved = true
+  } else if (Math.hypot(rawDx, rawDy) >= PAD_HOLD_JITTER_PX) {
+    // 仅在明显主动移动时推迟速度模式；指尖 1~2px 自然抖动不打断按住持续推进
+    padGesture.lastMoveAt = performance.now()
   }
 }
 
