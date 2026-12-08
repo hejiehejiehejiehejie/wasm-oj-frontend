@@ -24,8 +24,10 @@ import AppIcon from './AppIcon.vue'
 const props = defineProps({
   /** 当前活跃文件语言：决定符号区内容（cpp / python / markdown） */
   language: { type: String, default: 'cpp' },
-  /** true = 手机横屏贴右竖排；false = 贴底横排 */
+  /** true = 手机横屏贴侧边栏竖排；false = 横排 */
   vertical: { type: Boolean, default: false },
+  /** true = 横排位于最底部（下方无折叠侧边栏）：顶角保持圆角，底角直角直通屏幕/键盘底边 */
+  flushBottom: { type: Boolean, default: false },
   /** 固定 3 个智能推荐槽位（位于 Tab 之前，槽位宽度恒定避免后面按键抖动） */
   smartKeys: { type: Array, default: () => [] },
 })
@@ -676,7 +678,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="touch-accessory-bar"
-    :class="{ 'is-vertical': vertical }"
+    :class="{ 'is-vertical': vertical, 'is-flush-bottom': !vertical && flushBottom }"
     role="toolbar"
     :aria-label="t('app.touchBar.label')"
   >
@@ -796,6 +798,17 @@ onBeforeUnmount(() => {
   pointer-events: none;
   border-radius: var(--island-radius);
   box-shadow: var(--island-rim, none);
+}
+
+/* 直通底部态（停靠键盘弹起 / 宽屏平板 / 窄屏无底栏）：与上方岛保持 6px 缝与顶部 10px 圆角，
+   下方不再做圆角孤岛，直角延展直通最底边，并用内边距自然吸收键盘缓冲与底部安全区。 */
+.touch-accessory-bar.is-flush-bottom {
+  border-radius: var(--island-radius) var(--island-radius) 0 0;
+  padding-bottom: calc(4px + max(var(--touch-bar-bottom-cushion, 0px), var(--touch-bar-safe-bottom, 0px)));
+}
+
+.touch-accessory-bar.is-flush-bottom::after {
+  border-radius: var(--island-radius) var(--island-radius) 0 0;
 }
 
 .touch-bar__track {

@@ -547,12 +547,27 @@ const showTouchAccessoryRecall = computed(
     !mdFullscreen.value,
 )
 
-// 手机横屏（可视高 < 320 或屏高 < 500，且宽度充裕 ≥ 500 且横大于竖）：切为右侧竖排轨，0px 高度开销
+// 手机横屏（可视高 < 320 或屏高 < 500，且宽度充裕 ≥ 500 且横大于竖）：切为侧边栏内侧竖排轨，0px 高度开销
 const accessoryVertical = computed(() => {
   const w = viewportWidth.value
   const vvh = viewportHeight.value
   return w >= 500 && w > vvh && (vvh < 320 || windowHeight.value < 500)
 })
+
+// 横排且下方没有折叠侧边栏时（停靠键盘弹起 / 宽屏平板 / 窄屏顶置图标栏 / 侧栏展开）：
+// 与上方代码岛保持 6px 缝与顶部圆角，下方改为直角直通最底边；
+// 窄屏悬浮键盘且底部有折叠图标栏时保持四角圆角独立岛，浮在折叠侧边栏上方。
+const accessoryFlushBottom = computed(
+  () =>
+    showTouchAccessoryBar.value &&
+    !accessoryVertical.value &&
+    !(
+      isNarrowLayout() &&
+      !panelVisible.value &&
+      narrowCollapseSide.value === 'bottom' &&
+      !keyboardUp.value
+    ),
+)
 
 function onTouchAccessoryAction(payload) {
   editorPane.value?.execTouchKey?.(payload)
@@ -2489,10 +2504,7 @@ onBeforeUnmount(() => {
          .workspace 之前。非全屏或设置里关掉时不渲染、不占一行高度。 -->
     <FullscreenStatusBar v-if="isFullscreen && showFullscreenStatusBar" />
 
-    <div
-      class="app-body"
-      :class="{ 'is-bar-bottom': showTouchAccessoryBar && !accessoryVertical }"
-    >
+    <div class="app-body">
       <main
         ref="workspace"
         class="workspace"
@@ -2513,6 +2525,7 @@ onBeforeUnmount(() => {
           'is-split': paneSplit,
           'is-has-vertical-bar': showTouchAccessoryBar && accessoryVertical,
           'is-has-bottom-bar': showTouchAccessoryBar && !accessoryVertical,
+          'is-bar-flush-bottom': accessoryFlushBottom,
           'is-bar-right': panelPosition === 'right',
         }"
         :style="editorPaneStyle"
@@ -2569,6 +2582,7 @@ onBeforeUnmount(() => {
           v-if="showTouchAccessoryBar && !accessoryVertical"
           :language="activeLanguage"
           :vertical="false"
+          :flush-bottom="accessoryFlushBottom"
           :smart-keys="activeSmartKeys"
           @action="onTouchAccessoryAction"
           @dismiss="dismissTouchKeyboard"
@@ -2911,7 +2925,12 @@ html[data-ambient='off'] .app {
 
 /* 键盘弹起时贴着底边的是键盘，Home 指示条被盖住，底部安全区不用再让出来 */
 .app:not(.is-typing) {
+  --touch-bar-safe-bottom: env(safe-area-inset-bottom);
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+.app.is-typing {
+  --touch-bar-safe-bottom: 0px;
 }
 
 /* 非 iOS 停靠键盘（安卓手机/平板的 OEM 输入法与全屏 PWA）常在 visualViewport 底沿额外
@@ -2945,11 +2964,8 @@ html[data-ambient='off'] .app {
   flex-direction: column;
 }
 
-/* 非 iOS 停靠键盘弹起且快捷栏贴底时，给工作区底边补足 cushion（11px）吸收 OEM 输入法顶边压入；
-   悬浮键盘态（:not(.is-typing)）与 iOS 保持 --workspace-pad（8px），窄屏折叠底栏稳稳垫在最底。 */
-.app.is-typing .app-body.is-bar-bottom > .workspace {
-  padding-bottom: max(var(--workspace-pad), var(--touch-bar-bottom-cushion, 0px));
-}
+/* 快捷栏在编辑区底边直通最下方时，由 .pane--editor.is-bar-flush-bottom 自行吃掉底边留白与安全区，
+   不影响宽屏左右侧边栏维持原本的 --workspace-pad（8px）孤岛下边距。 */
 
 /* 停靠键盘视口恢复后的极小悬浮唤起钮：锚在编辑区右下角，半透明去线框，不抢代码视野 */
 .touch-accessory-recall {
@@ -3123,6 +3139,10 @@ html[data-ambient='off'] .app {
 
 .pane--editor.is-has-bottom-bar {
   flex-direction: column;
+}
+
+.pane--editor.is-bar-flush-bottom {
+  margin-bottom: calc(-1 * (var(--workspace-pad) + var(--touch-bar-safe-bottom, 0px)));
 }
 
 .pane--editor.is-has-vertical-bar.is-bar-right {
