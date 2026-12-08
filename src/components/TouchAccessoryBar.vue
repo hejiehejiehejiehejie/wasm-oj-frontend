@@ -11,10 +11,12 @@ import AppIcon from './AppIcon.vue'
  * 轨道手势（方案一）：
  * 在 38px / 42px 窄条上，浏览器原生 pan-x / pan-y 启动死区偏大、方向角严苛，斜划既滚不动又易误触发 click。
  * 这里改由 pointer 状态机统一接管触屏滚动、阻尼惯性与点击裁决：
- * 1) 沿主轴移动 ≥ 4px（或总位移 ≥ 5px）即刻进入 1:1 跟手滚动并 setPointerCapture，手指偏出窄条仍不断滚；
+ * 1) 沿主轴移动 ≥ 4px（竖排 6px，或总位移达同一门限）即刻进入 1:1 跟手滚动并 setPointerCapture，手指偏出窄条仍不断滚；
  * 2) 抬手按末速度跑 rAF 阻尼惯性；惯性滑行中按下仅刹停轨道，绝不误触按键；
- * 3) 触屏下唯一点击出口在 pointerup（非刹停 + 位移 < 5px + 未滚动 + 未触发连发），屏蔽浏览器补发的 compat click；
- * 4) 鼠标仍走原生 click 与滚轮。
+ * 3) 触屏下唯一点击出口在 pointerup（非刹停 + 位移未超门限 + 未滚动 + 未触发连发）；
+ *    竖排额外要求「慢按 + 超 3px 漂移」不算点击，避免把起滑前的小幅短拨判成点按；
+ * 4) 竖排关闭方向键长按连发（横屏拇指起手常先按住再滑，连发会抢在滚动判定之前）；
+ * 5) 鼠标仍走原生 click 与滚轮。
  */
 const props = defineProps({
   /** 当前活跃文件语言：决定符号区内容（cpp / python / markdown） */
@@ -28,7 +30,12 @@ const props = defineProps({
 const emit = defineEmits(['action', 'dismiss'])
 
 const DRAG_START_PX = 4
+// 竖排（横屏）轨只有 42px 宽，拇指侧向接触面比横排更宽，起滚 / 点击的分离门限相应放宽
+const DRAG_START_VERTICAL_PX = 6
 const TAP_MAX_MOVE_PX = 5
+// 竖排下「按住略久 + 轻微位移」多是想起滑而非点按：超过该时长且超过该位移就不算点击
+const TAP_SLOW_MS = 150
+const TAP_SLOW_DRIFT_PX = 3
 const REPEAT_DELAY_MS = 450
 const REPEAT_INTERVAL_MS = 65
 const MOMENTUM_WINDOW_MS = 90
@@ -279,6 +286,7 @@ function onTrackPointerDown(event) {
     dragStartScroll: readScroll(),
     startScroll: readScroll(),
     stoppedMomentum,
+    startedAt: now,
     keyItem,
     firedRepeat: false,
     samples: [{ t: now, pos: axisPos }],
@@ -286,7 +294,8 @@ function onTrackPointerDown(event) {
 
   if (!stoppedMomentum && keyItem) {
     pressedKeyId.value = keyItem.keyId
-    if (keyItem.repeatable) {
+    // 竖排（横屏）不开启连发：拇指沿右缘起手常先按住再滑，450ms 连发会抢在起滚之前动光标
+    if (!props.vertical && keyItem.repeatable) {
       repeatDelayTimer = window.setTimeout(() => {
         repeatDelayTimer = 0
         if (!gesture || gesture.dragging || gesture.stoppedMomentum || gesture.maxDist >= DRAG_START_PX) {
@@ -319,12 +328,13 @@ function onTrackPointerMove(event) {
   const dist = Math.hypot(dx, dy)
   if (dist > gesture.maxDist) gesture.maxDist = dist
 
+  const dragStartPx = props.vertical ? DRAG_START_VERTICAL_PX : DRAG_START_PX
   const mainDelta = props.vertical ? dy : dx
   const axisPos = props.vertical ? event.clientY : event.clientX
   const now = performance.now()
   pushSample(gesture.samples, now, axisPos)
 
-  if (!gesture.dragging && (Math.abs(mainDelta) >= DRAG_START_PX || dist >= TAP_MAX_MOVE_PX)) {
+  if (!gesture.dragging && (Math.abs(mainDelta) >= dragStartPx || dist >= dragStartPx)) {
     gesture.dragging = true
     pressedKeyId.value = ''
     stopRepeatTimers()
@@ -336,8 +346,8 @@ function onTrackPointerMove(event) {
     }
     // 仅扣掉启动阈值本身，保留首次跨阈的剩余位移，避免短促单帧快划被吞成 0 滚动
     gesture.dragAnchor =
-      Math.abs(mainDelta) >= DRAG_START_PX
-        ? gesture.startAxisPos + Math.sign(mainDelta) * DRAG_START_PX
+      Math.abs(mainDelta) >= dragStartPx
+        ? gesture.startAxisPos + Math.sign(mainDelta) * dragStartPx
         : axisPos
     gesture.dragStartScroll = readScroll()
   }
@@ -371,17 +381,27 @@ function onTrackPointerUp(event) {
   const endAxisPos = props.vertical ? event.clientY : event.clientX
   pushSample(current.samples, performance.now(), endAxisPos)
 
+  const dragStartPx = props.vertical ? DRAG_START_VERTICAL_PX : DRAG_START_PX
+
   // 部分安卓触控屏快划会把末帧位移并进 pointerup 而跳过 pointermove：同样按滚动+惯性处理，绝不误判点击
-  if (current.dragging || Math.abs(endMainDelta) >= DRAG_START_PX || endDist >= TAP_MAX_MOVE_PX) {
-    if (!current.dragging && Math.abs(endMainDelta) >= DRAG_START_PX) {
-      const anchor = current.startAxisPos + Math.sign(endMainDelta) * DRAG_START_PX
+  if (current.dragging || Math.abs(endMainDelta) >= dragStartPx || endDist >= dragStartPx) {
+    if (!current.dragging && Math.abs(endMainDelta) >= dragStartPx) {
+      const anchor = current.startAxisPos + Math.sign(endMainDelta) * dragStartPx
       writeScroll(current.dragStartScroll - (endAxisPos - anchor))
     }
     startMomentum(computeFlickVelocity(current.samples))
     return
   }
   if (current.stoppedMomentum || current.firedRepeat) return
-  if (current.maxDist >= TAP_MAX_MOVE_PX) return
+  if (current.maxDist >= dragStartPx) return
+  // 竖排：慢按且已有轻微漂移，按「想起滑」处理，不当作点击
+  if (
+    props.vertical &&
+    performance.now() - current.startedAt >= TAP_SLOW_MS &&
+    current.maxDist >= TAP_SLOW_DRIFT_PX
+  ) {
+    return
+  }
   if (Math.abs(readScroll() - current.startScroll) >= 1) return
   if (!current.keyItem) return
   const upEl = document.elementFromPoint?.(event.clientX, event.clientY)
@@ -409,14 +429,25 @@ function onTrackClick(event) {
   if (keyItem) emit('action', keyItem.payload)
 }
 
-// 收起键盘按钮同样加位移门限：竖排底端向上起滑擦到它时不会误收键盘
+// 收起键盘按钮：竖排下按下后的小幅位移转交给轨道滚动，只有原地轻点才收键盘
 function onDismissPointerDown(event) {
   if (event.button !== 0 || event.pointerType === 'mouse') return
   markTouchActivity()
+  const now = performance.now()
+  const stoppedMomentum = stopMomentum() || now - lastMomentumStopAt < MOMENTUM_BRAKE_GRACE_MS
+  const axisPos = props.vertical ? event.clientY : event.clientX
   dismissGesture = {
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
+    startAxisPos: axisPos,
+    maxDist: 0,
+    dragging: false,
+    dragAnchor: axisPos,
+    dragStartScroll: readScroll(),
+    stoppedMomentum,
+    startedAt: now,
+    samples: [{ t: now, pos: axisPos }],
     el: event.currentTarget instanceof Element ? event.currentTarget : null,
   }
   try {
@@ -440,14 +471,57 @@ function finishDismissGesture() {
   return current
 }
 
+function onDismissPointerMove(event) {
+  if (!dismissGesture || event.pointerId !== dismissGesture.pointerId) return
+  markTouchActivity()
+  const dx = event.clientX - dismissGesture.startX
+  const dy = event.clientY - dismissGesture.startY
+  const dist = Math.hypot(dx, dy)
+  if (dist > dismissGesture.maxDist) dismissGesture.maxDist = dist
+  // 仅竖排把 dismiss 上的拖动转交给轨道，横排保持原来的轻点语义
+  if (!props.vertical) return
+  pushSample(dismissGesture.samples, performance.now(), event.clientY)
+  if (
+    !dismissGesture.dragging &&
+    (Math.abs(dy) >= DRAG_START_VERTICAL_PX || dist >= DRAG_START_VERTICAL_PX)
+  ) {
+    dismissGesture.dragging = true
+    dismissGesture.dragAnchor =
+      Math.abs(dy) >= DRAG_START_VERTICAL_PX
+        ? dismissGesture.startAxisPos + Math.sign(dy) * DRAG_START_VERTICAL_PX
+        : event.clientY
+    dismissGesture.dragStartScroll = readScroll()
+  }
+  if (!dismissGesture.dragging) return
+  event.preventDefault()
+  writeScroll(dismissGesture.dragStartScroll - (event.clientY - dismissGesture.dragAnchor))
+}
+
 function onDismissPointerUp(event) {
   if (!dismissGesture || event.pointerId !== dismissGesture.pointerId) return
   markTouchActivity()
   const start = finishDismissGesture()
   if (!start) return
-  if (Math.hypot(event.clientX - start.startX, event.clientY - start.startY) < TAP_MAX_MOVE_PX) {
-    emit('dismiss')
+  const dist = Math.hypot(event.clientX - start.startX, event.clientY - start.startY)
+
+  if (!props.vertical) {
+    if (dist < TAP_MAX_MOVE_PX) emit('dismiss')
+    return
   }
+
+  const endDy = event.clientY - start.startY
+  pushSample(start.samples, performance.now(), event.clientY)
+  if (start.dragging || Math.abs(endDy) >= DRAG_START_VERTICAL_PX || dist >= DRAG_START_VERTICAL_PX) {
+    if (!start.dragging) {
+      const anchor = start.startAxisPos + Math.sign(endDy) * DRAG_START_VERTICAL_PX
+      writeScroll(start.dragStartScroll - (event.clientY - anchor))
+    }
+    startMomentum(computeFlickVelocity(start.samples))
+    return
+  }
+  if (start.stoppedMomentum) return
+  if (performance.now() - start.startedAt >= TAP_SLOW_MS && start.maxDist >= TAP_SLOW_DRIFT_PX) return
+  if (dist < TAP_MAX_MOVE_PX) emit('dismiss')
 }
 
 function onDismissPointerCancel() {
@@ -543,6 +617,7 @@ onBeforeUnmount(() => {
       @touchend.passive="markTouchActivity"
       @touchcancel.passive="markTouchActivity"
       @pointerdown="onDismissPointerDown"
+      @pointermove="onDismissPointerMove"
       @pointerup="onDismissPointerUp"
       @pointercancel="onDismissPointerCancel"
       @mousedown.prevent
@@ -683,8 +758,9 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   max-height: 100%;
-  padding: var(--workspace-pad, 8px) 4px
-    calc(var(--workspace-pad, 8px) + var(--touch-bar-bottom-cushion, 0px));
+  /* 底端就是键盘上沿：只留 6px 呼吸，键盘弹起时用 cushion（防 OEM 输入法顶边压住），
+     不再叠加 workspace-pad，否则收起键盘按钮离键盘太远 */
+  padding: var(--workspace-pad, 8px) 4px max(6px, var(--touch-bar-bottom-cushion, 0px));
   border: none;
   border-radius: var(--island-radius) 0 0 var(--island-radius);
   touch-action: none;
