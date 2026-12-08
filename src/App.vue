@@ -433,7 +433,13 @@ function isFocusedInEditor() {
   return el instanceof Element && Boolean(el.closest('.monaco-editor'))
 }
 
+let focusOutTimer = 0
+
 function onEditorFocusIn(event) {
+  if (focusOutTimer) {
+    window.clearTimeout(focusOutTimer)
+    focusOutTimer = 0
+  }
   const inEditor =
     event.target instanceof Element && Boolean(event.target.closest('.monaco-editor'))
   editorFocused.value = inEditor
@@ -441,18 +447,22 @@ function onEditorFocusIn(event) {
 }
 
 function onEditorFocusOut() {
-  queueMicrotask(() => {
+  if (focusOutTimer) window.clearTimeout(focusOutTimer)
+  // Monaco 的 focusEditor() 会先 blur 再 focus（间隔约 2ms），留 60ms 窗口吸收这次瞬时重聚焦，
+  // 避免悬浮键盘下换光标时快捷栏闪一下并丢掉滚动位置。切到其它输入框或点收键盘仍会立即生效。
+  focusOutTimer = window.setTimeout(() => {
+    focusOutTimer = 0
     editorFocused.value = isFocusedInEditor()
-  })
+  }, 60)
 }
 
-watch(keyboardUp, (up, prev) => {
+// 停靠键盘弹起时解除抑制并同步焦点；不监听 true → false 隐藏快捷栏：
+// 键盘切到「悬浮模式」时视口恢复全高、keyboardUp 同样会变 false，此时编辑器仍有焦点，
+// 快捷栏应继续留着。真正退出编辑会由 blur（收键盘按钮 / 点外部 / 滚动清焦）触发 editorFocused 归假。
+watch(keyboardUp, (up) => {
   if (up) {
     accessorySuppressed.value = false
     editorFocused.value = isFocusedInEditor()
-  } else if (prev) {
-    // 停靠键盘由弹起变为收起（如安卓返回键）：即便焦点留在 Monaco，也同步收起快捷栏
-    accessorySuppressed.value = true
   }
 })
 
@@ -476,6 +486,10 @@ function onTouchAccessoryAction(payload) {
 }
 
 function dismissTouchKeyboard() {
+  if (focusOutTimer) {
+    window.clearTimeout(focusOutTimer)
+    focusOutTimer = 0
+  }
   accessorySuppressed.value = true
   const activeEl = document.activeElement
   if (activeEl instanceof HTMLElement && activeEl !== document.body) {
@@ -2358,6 +2372,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('focusout', onEditorFocusOut, true)
   window.removeEventListener('resize', syncWindowMetrics)
   window.removeEventListener('orientationchange', syncWindowMetrics)
+  if (focusOutTimer) window.clearTimeout(focusOutTimer)
   disposeAutoSave?.()
   disposeAutoSave = null
   stopEditWatch()

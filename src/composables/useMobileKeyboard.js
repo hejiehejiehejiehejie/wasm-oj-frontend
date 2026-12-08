@@ -78,6 +78,11 @@ const isTouchOn = (event, el) => {
   const target = event.target
   if (!(el instanceof Element) || !(target instanceof Element)) return false
   if (target === el || el.contains(target)) return true
+  // Monaco 的焦点落在隐藏输入面上，手指点的是同编辑器的 .view-lines 等兄弟节点：
+  // 同一块 .monaco-editor 内视为点在自身上，避免悬浮键盘下换光标时先 blur 再延迟重聚焦导致快捷栏闪烁；
+  // 若随后转为滑动，onTouchMove 的 undoFocusChangeFromPan 仍会正常 blur。
+  const editorRoot = el.closest('.monaco-editor')
+  if (editorRoot && editorRoot.contains(target)) return true
   const label = target.closest('label')
   return Boolean(label && label.control === el)
 }

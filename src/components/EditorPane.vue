@@ -1013,7 +1013,6 @@ watch(gutterCompact, () => {
  * 执行来自触屏编码快捷栏（TouchAccessoryBar）的按键动作：
  * - text：走 Monaco 原生 `type` 处理器，自动触发括号配对、缩进与代码补全；
  * - tab：补全弹窗开着时优先接受选中项，否则执行正常缩进；
- * - esc：依次关闭补全弹窗 / 查找框 / 退选区；
  * - command：执行 undo / redo / cursorLeft / cursorRight / cursorUp / cursorDown。
  */
 function execTouchKey(payload) {
@@ -1024,15 +1023,6 @@ function execTouchKey(payload) {
   } else if (payload.type === 'tab') {
     const suggestVisible = Boolean(host.value?.querySelector('.suggest-widget.visible'))
     instance.trigger('touch-bar', suggestVisible ? 'acceptSelectedSuggestion' : 'tab', null)
-  } else if (payload.type === 'esc') {
-    const hostEl = host.value
-    if (hostEl?.querySelector('.suggest-widget.visible')) {
-      instance.trigger('touch-bar', 'hideSuggestWidget', null)
-    } else if (hostEl?.querySelector('.find-widget.visible')) {
-      instance.trigger('touch-bar', 'closeFindWidget', null)
-    } else {
-      instance.trigger('touch-bar', 'cancelSelection', null)
-    }
   } else if (payload.type === 'command' && typeof payload.id === 'string') {
     instance.trigger('touch-bar', payload.id, null)
   }
