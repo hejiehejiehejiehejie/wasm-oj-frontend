@@ -1,5 +1,6 @@
 <script setup>
 import { computed, onBeforeUnmount, ref } from 'vue'
+import { swallowGestureTail } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import AppIcon from './AppIcon.vue'
 
@@ -544,6 +545,16 @@ function onDismissPointerMove(event) {
   writeScroll(dismissGesture.dragStartScroll - (event.clientY - dismissGesture.dragAnchor))
 }
 
+// 触屏收起键盘是在 pointerup 阶段立即卸载整个快捷栏：
+// 卸载后编辑区会立刻左移/下扩补位（横屏左侧竖排卸载时，Monaco 的行号沟槽正好移到手指原坐标下方），
+// 若不吞掉同一次触摸的收尾（touchend 与合成 mousedown/mouseup/click），兼容鼠标事件会穿透打中
+// 行号沟槽——结果选中一整行代码并重新把编辑器聚焦、把键盘弹回去。
+function triggerTouchDismiss(event) {
+  event.preventDefault()
+  swallowGestureTail({ alreadyLifted: true })
+  emit('dismiss')
+}
+
 function onDismissPointerUp(event) {
   if (!dismissGesture || event.pointerId !== dismissGesture.pointerId) return
   markTouchActivity()
@@ -561,7 +572,7 @@ function onDismissPointerUp(event) {
 
   if (!props.vertical) {
     if (!start.stoppedMomentum && hitSameDismiss && start.maxDist < TAP_MAX_MOVE_PX) {
-      emit('dismiss')
+      triggerTouchDismiss(event)
     }
     return
   }
@@ -586,7 +597,7 @@ function onDismissPointerUp(event) {
     elapsed <= TAP_MAX_DURATION_VERTICAL_MS &&
     Math.abs(readScroll() - start.startScroll) < 1
 
-  if (isValidVerticalDismiss) emit('dismiss')
+  if (isValidVerticalDismiss) triggerTouchDismiss(event)
 }
 
 function onDismissPointerCancel() {
@@ -710,18 +721,21 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .touch-accessory-bar {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   flex-direction: row;
   align-items: center;
   gap: 6px;
   min-height: 38px;
-  padding: 4px var(--workspace-pad, 8px) calc(4px + var(--touch-bar-bottom-cushion, 0px));
-  /* 与全站 Zero-Border 去线框语言一致：不画 1px 亮色边界线，靠 Z=0 画布与 Z=1 岛面色阶 + 顶角圆弧自然分界 */
+  margin: 0;
+  padding: 4px 6px;
+  /* 与全站 Zero-Border 去线框语言一致：不画 1px 亮色边界线，靠 Z=0 画布与 Z=1 岛面色阶 + 10px 圆角
+     + 浅色系微重力槽（--island-ambient）自然分界；高对比主题由 ::after 的 --island-rim 兜底描边 */
   background: var(--bg-panel);
   border: none;
-  border-radius: var(--island-radius) var(--island-radius) 0 0;
-  box-shadow: var(--island-rim);
+  border-radius: var(--island-radius);
+  box-shadow: var(--island-ambient, none);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -731,6 +745,15 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   overflow: hidden;
   z-index: 20;
+}
+
+.touch-accessory-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: var(--island-radius);
+  box-shadow: var(--island-rim, none);
 }
 
 .touch-bar__track {
@@ -839,11 +862,11 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   max-height: 100%;
+  margin: 0;
   /* 独立竖岛上下各留 6px 呼吸，键盘弹起时底端用 cushion（防 OEM 输入法顶边压住） */
   padding: 6px 4px max(6px, var(--touch-bar-bottom-cushion, 0px));
   border: none;
   border-radius: var(--island-radius);
-  box-shadow: var(--island-rim);
   touch-action: none;
 }
 

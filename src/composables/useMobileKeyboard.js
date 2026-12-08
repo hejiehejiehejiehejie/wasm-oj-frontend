@@ -129,10 +129,13 @@ const TAIL_SWALLOW_MS = 800
  * 新手势的判定带一道 `tailDown` 闸：有的引擎把同一发的 `touchstart` 排在 `pointerdown`
  * 之后（甚至重新命中到 body 冒上来），不能把它误认成新手势 —— 只有**抬手之后**再来
  * 的 `pointerdown` / `touchstart` 才算新的一发。
+ * 若调用方本身就在 `pointerup` 阶段卸载自己（例如快捷栏的收起键盘按钮），可传
+ * `{ alreadyLifted: true }`：本发已经抬手，允许随后的 `touchend` / 兼容鼠标事件被整段
+ * 吞掉，同时用户紧接着发起的下一发 `pointerdown` / `touchstart` 立刻放行，绝不吃下一次点击。
  */
-export function swallowGestureTail() {
+export function swallowGestureTail({ alreadyLifted = false } = {}) {
   clearGestureTail()
-  let tailDown = false
+  let tailDown = Boolean(alreadyLifted)
   const stop = (event) => {
     // 抬手 / 取消这两个收尾**不能 stopPropagation**：文档上的 Monaco Gesture 与
     // useTabDrag / useTreeDrag 的 window 抬手清理都要收到它，吞掉会让惯性滚动与拖拽收尾
@@ -163,7 +166,7 @@ export function swallowGestureTail() {
     'touchend',
     MONACO_GESTURE_TAP,
   ]
-  for (const name of events) window.addEventListener(name, stop, true)
+  for (const name of events) window.addEventListener(name, stop, { capture: true, passive: false })
   window.addEventListener('pointerdown', onNewGesture, true)
   window.addEventListener('touchstart', onNewGesture, true)
   const timer = window.setTimeout(clearGestureTail, TAIL_SWALLOW_MS)

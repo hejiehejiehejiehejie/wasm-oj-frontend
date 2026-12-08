@@ -2449,7 +2449,10 @@ onBeforeUnmount(() => {
          .workspace 之前。非全屏或设置里关掉时不渲染、不占一行高度。 -->
     <FullscreenStatusBar v-if="isFullscreen && showFullscreenStatusBar" />
 
-    <div class="app-body">
+    <div
+      class="app-body"
+      :class="{ 'is-bar-bottom': showTouchAccessoryBar && !accessoryVertical }"
+    >
       <main
         ref="workspace"
         class="workspace"
@@ -2469,6 +2472,7 @@ onBeforeUnmount(() => {
         :class="{
           'is-split': paneSplit,
           'is-has-vertical-bar': showTouchAccessoryBar && accessoryVertical,
+          'is-has-bottom-bar': showTouchAccessoryBar && !accessoryVertical,
           'is-bar-right': panelPosition === 'right',
         }"
         :style="editorPaneStyle"
@@ -2517,6 +2521,17 @@ onBeforeUnmount(() => {
           @submit="requestSubmitConfirmation"
           @dock-tests="dockTestsPane"
           @open-tests="openTestsPaneFromSidebar"
+        />
+        <!-- 竖屏/平板横排快捷栏：作为独立圆角岛摆在编辑区正下方；
+             窄屏悬浮键盘态下自然落在底部折叠侧边栏（ActivityBar）上方，与代码岛及底栏各保持 6px 统一岛缝，
+             停靠键盘态下底栏自动收起，快捷栏顺势紧贴键盘上沿。 -->
+        <TouchAccessoryBar
+          v-if="showTouchAccessoryBar && !accessoryVertical"
+          :language="activeLanguage"
+          :vertical="false"
+          :smart-keys="activeSmartKeys"
+          @action="onTouchAccessoryAction"
+          @dismiss="dismissTouchKeyboard"
         />
         <!-- 全站通知（toast）：锚在编辑区右下角（容器 absolute，含块 = 本栏）。
              不用视口右下角：侧边栏可停靠右侧，浮层会盖在侧栏上。
@@ -2619,15 +2634,6 @@ onBeforeUnmount(() => {
         @select="selectSidebarPanel"
       />
       </main>
-
-      <TouchAccessoryBar
-        v-if="showTouchAccessoryBar && !accessoryVertical"
-        :language="activeLanguage"
-        :vertical="false"
-        :smart-keys="activeSmartKeys"
-        @action="onTouchAccessoryAction"
-        @dismiss="dismissTouchKeyboard"
-      />
     </div>
 
     <!-- Android 端首次准备随包编译器时的等待遮罩（固定定位，不参与上面的排版） -->
@@ -2899,6 +2905,12 @@ html[data-ambient='off'] .app {
   flex-direction: column;
 }
 
+/* 非 iOS 停靠键盘弹起且快捷栏贴底时，给工作区底边补足 cushion（11px）吸收 OEM 输入法顶边压入；
+   悬浮键盘态（:not(.is-typing)）与 iOS 保持 --workspace-pad（8px），窄屏折叠底栏稳稳垫在最底。 */
+.app.is-typing .app-body.is-bar-bottom > .workspace {
+  padding-bottom: max(var(--workspace-pad), var(--touch-bar-bottom-cushion, 0px));
+}
+
 /* 停靠键盘视口恢复后的极小悬浮唤起钮：锚在编辑区右下角，半透明去线框，不抢代码视野 */
 .touch-accessory-recall {
   position: absolute;
@@ -3058,28 +3070,43 @@ html[data-ambient='off'] .app {
   box-shadow: none;
 }
 
-/* 横屏竖排快捷栏嵌在编辑区靠近侧边栏的一侧：用 --island-gap 拉开与代码岛的 6px 缝，
-   两者各自保持 10px 圆角岛面，不把快捷栏顶到屏幕最外缘（避开系统边缘防误触与侧滑返回）。 */
-.pane--editor.is-has-vertical-bar {
+/* 快捷栏嵌在编辑区内侧成为独立圆角岛，用 --island-gap（6px）拉开与代码岛的统一岛缝：
+   - 横屏竖排（is-has-vertical-bar）：贴靠近侧边栏一侧，避开屏幕物理边缘防误触区与侧滑返回热区；
+   - 竖屏/平板横排（is-has-bottom-bar）：摆在编辑区正下方、窄屏折叠侧边栏上方，左右与代码岛严格齐平。 */
+.pane--editor.is-has-vertical-bar,
+.pane--editor.is-has-bottom-bar {
+  min-height: 0;
   gap: var(--island-gap);
   box-shadow: none;
+  overflow: visible;
+}
+
+.pane--editor.is-has-bottom-bar {
+  flex-direction: column;
 }
 
 .pane--editor.is-has-vertical-bar.is-bar-right {
   flex-direction: row-reverse;
 }
 
-.pane--editor.is-has-vertical-bar > :deep(.touch-accessory-bar.is-vertical) {
+.pane--editor.is-has-vertical-bar > :deep(.touch-accessory-bar.is-vertical),
+.pane--editor.is-has-bottom-bar > :deep(.touch-accessory-bar) {
   flex: 0 0 auto;
 }
 
-.pane--editor.is-has-vertical-bar:not(.is-split) > :deep(.editor-grid) {
+.pane--editor.is-has-bottom-bar > :deep(.editor-grid) {
+  min-height: 0;
+}
+
+.pane--editor.is-has-vertical-bar:not(.is-split) > :deep(.editor-grid),
+.pane--editor.is-has-bottom-bar:not(.is-split) > :deep(.editor-grid) {
   border-radius: var(--island-radius);
   overflow: hidden;
   box-shadow: var(--island-ambient, none);
 }
 
-.pane--editor.is-has-vertical-bar:not(.is-split)::after {
+.pane--editor.is-has-vertical-bar:not(.is-split)::after,
+.pane--editor.is-has-bottom-bar:not(.is-split)::after {
   display: none;
 }
 
