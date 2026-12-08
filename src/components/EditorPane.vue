@@ -841,6 +841,7 @@ onMounted(() => {
   scheduleSyntaxCheck(instance.getModel(), { immediate: true })
 
   instance.onDidChangeCursorPosition((event) => {
+    if (!internalPadMove) padGoalColumn = null
     cursor.value = { lineNumber: event.position.lineNumber, column: event.position.column }
     if (instance.hasTextFocus()) scheduleSmartKeys(instance)
   })
@@ -1096,6 +1097,7 @@ function scheduleSmartKeys(instance) {
  * - command：执行 undo / redo 等编辑命令。
  */
 let padGoalColumn = null
+let internalPadMove = false
 
 function execTouchKey(payload) {
   const instance = editor.value
@@ -1146,7 +1148,7 @@ function execTouchKey(payload) {
         col = edge.column
         padGoalColumn = col
       } else {
-        if (payload.resetGoal || padGoalColumn === null) {
+        if (padGoalColumn === null) {
           padGoalColumn = col
         }
         if (dy !== 0) {
@@ -1157,10 +1159,16 @@ function execTouchKey(payload) {
         if (dx !== 0) {
           const maxCol = model.getLineMaxColumn(line)
           col = Math.max(1, Math.min(maxCol, col + dx))
-          padGoalColumn = col
+          // 空行（maxCol === 1）无法横向移动，不拿空行第 1 列覆写已记住的目标列
+          if (maxCol > 1) padGoalColumn = col
         }
       }
-      instance.setPosition({ lineNumber: line, column: col })
+      internalPadMove = true
+      try {
+        instance.setPosition({ lineNumber: line, column: col })
+      } finally {
+        internalPadMove = false
+      }
     }
   } else if (payload.type === 'command' && typeof payload.id === 'string') {
     instance.trigger('keyboard', payload.id, null)

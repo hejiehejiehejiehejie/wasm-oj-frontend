@@ -61,6 +61,7 @@ const PAD_STEP_Y_PX = 20
 const PAD_CROSS_DAMP = 0.35
 const PAD_ICON_SHIFT_MAX_PX = 3
 const PAD_HOLD_THRESHOLD_PX = 16
+const PAD_FAST_THRESHOLD_PX = 38
 const PAD_HOLD_MAX_DEFLECT_PX = 64
 const PAD_HOLD_DELAY_MS = 200
 const PAD_HOLD_RAMP_MS = 350
@@ -69,6 +70,8 @@ const PAD_HOLD_MIN_RATE_X = 3
 const PAD_HOLD_MAX_RATE_X = 20
 const PAD_HOLD_MIN_RATE_Y = 2.2
 const PAD_HOLD_MAX_RATE_Y = 12
+const PAD_HUD_RADIUS_PX = 34
+const PAD_HUD_EDGE_PAD_PX = 14
 
 const trackEl = ref(null)
 const pressedKeyId = ref('')
@@ -76,6 +79,11 @@ const dismissPressed = ref(false)
 const padActive = ref(false)
 const padOffsetX = ref(0)
 const padOffsetY = ref(0)
+const padHudPos = ref(null)
+const padDirX = ref(0)
+const padDirY = ref(0)
+const padHoldEngaged = ref(false)
+const padFastMode = ref(false)
 const canScrollStart = ref(false)
 const canScrollEnd = ref(false)
 let trackResizeObs = null
@@ -83,6 +91,19 @@ let trackResizeObs = null
 const padIconStyle = computed(() =>
   padOffsetX.value || padOffsetY.value
     ? { transform: `translate3d(${padOffsetX.value}px, ${padOffsetY.value}px, 0)` }
+    : undefined,
+)
+
+const padHudStyle = computed(() =>
+  padHudPos.value
+    ? {
+        left: `${padHudPos.value.cx}px`,
+        top: `${padHudPos.value.cy}px`,
+        '--pad-r-up': `${padHudPos.value.rUp}px`,
+        '--pad-r-down': `${padHudPos.value.rDown}px`,
+        '--pad-r-left': `${padHudPos.value.rLeft}px`,
+        '--pad-r-right': `${padHudPos.value.rRight}px`,
+      }
     : undefined,
 )
 
@@ -726,7 +747,6 @@ function stepPadHold(now) {
           type: 'moveCursor',
           dx: dxSteps,
           dy: dySteps,
-          resetGoal: !padGesture.moved,
         })
         padGesture.moved = true
       }
@@ -742,6 +762,50 @@ function startPadHoldLoop() {
   padHoldFrame = window.requestAnimationFrame(stepPadHold)
 }
 
+function computePadHudPos(el) {
+  const vw = window.innerWidth
+  const vh = window.innerHeight
+  const rect = el?.getBoundingClientRect?.()
+  if (!rect) return null
+  const cx = Math.round(rect.left + rect.width / 2)
+  const cy = Math.round(rect.top + rect.height / 2)
+  // 以摇杆按钮正中心为圆心向四向展开；贴近屏幕/键盘边缘的那一侧单独收紧半径，确保 4 枚箭头完整可见
+  const clampR = (avail) => Math.round(Math.max(18, Math.min(PAD_HUD_RADIUS_PX, avail - PAD_HUD_EDGE_PAD_PX)))
+  return {
+    cx,
+    cy,
+    rUp: clampR(cy),
+    rDown: clampR(vh - cy),
+    rLeft: clampR(cx),
+    rRight: clampR(vw - cx),
+  }
+}
+
+function updatePadHudVisual(totalDx, totalDy) {
+  const dist = Math.hypot(totalDx, totalDy)
+  if (dist < PAD_DEADZONE_PX) {
+    padDirX.value = 0
+    padDirY.value = 0
+    padHoldEngaged.value = false
+    padFastMode.value = false
+    return
+  }
+  padHoldEngaged.value = dist >= PAD_HOLD_THRESHOLD_PX
+  padFastMode.value = dist >= PAD_FAST_THRESHOLD_PX
+  const absX = Math.abs(totalDx)
+  const absY = Math.abs(totalDy)
+  if (absX > absY * 1.6) {
+    padDirX.value = Math.sign(totalDx)
+    padDirY.value = 0
+  } else if (absY > absX * 1.6) {
+    padDirX.value = 0
+    padDirY.value = Math.sign(totalDy)
+  } else {
+    padDirX.value = absX >= PAD_DEADZONE_PX ? Math.sign(totalDx) : 0
+    padDirY.value = absY >= PAD_DEADZONE_PX ? Math.sign(totalDy) : 0
+  }
+}
+
 function onPadPointerDown(event) {
   if (event.button !== 0) return
   if (event.pointerType !== 'mouse') markTouchActivity()
@@ -750,7 +814,12 @@ function onPadPointerDown(event) {
   padActive.value = true
   padOffsetX.value = 0
   padOffsetY.value = 0
+  padDirX.value = 0
+  padDirY.value = 0
+  padHoldEngaged.value = false
+  padFastMode.value = false
   const el = event.currentTarget instanceof Element ? event.currentTarget : null
+  padHudPos.value = computePadHudPos(el)
   const now = performance.now()
   padGesture = {
     pointerId: event.pointerId,
@@ -784,6 +853,11 @@ function finishPadGesture() {
   padActive.value = false
   padOffsetX.value = 0
   padOffsetY.value = 0
+  padHudPos.value = null
+  padDirX.value = 0
+  padDirY.value = 0
+  padHoldEngaged.value = false
+  padFastMode.value = false
   try {
     if (current.el?.hasPointerCapture?.(current.pointerId)) {
       current.el.releasePointerCapture(current.pointerId)
@@ -800,6 +874,7 @@ function onPadPointerMove(event) {
   const totalDy = event.clientY - padGesture.startY
   padGesture.totalDx = totalDx
   padGesture.totalDy = totalDy
+  updatePadHudVisual(totalDx, totalDy)
   if (!padGesture.engaged) {
     if (Math.hypot(totalDx, totalDy) < PAD_DEADZONE_PX) return
     padGesture.engaged = true
@@ -851,6 +926,9 @@ function onPadPointerMove(event) {
     dySteps -= 1
   }
   if (dxSteps !== 0 || dySteps !== 0) {
+    // 单轴步进时清零正交轴残余，防止上拖再折返下拖时手部轻微弧线累积出幽灵横向步进、冲掉记忆目标列
+    if (dySteps !== 0 && dxSteps === 0) padGesture.accX = 0
+    else if (dxSteps !== 0 && dySteps === 0) padGesture.accY = 0
     padGesture.lastMoveAt = performance.now()
     padGesture.holdAccX = 0
     padGesture.holdAccY = 0
@@ -858,7 +936,6 @@ function onPadPointerMove(event) {
       type: 'moveCursor',
       dx: dxSteps,
       dy: dySteps,
-      resetGoal: !padGesture.moved,
     })
     padGesture.moved = true
   } else if (Math.hypot(rawDx, rawDy) >= PAD_HOLD_JITTER_PX) {
@@ -922,7 +999,11 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="touch-accessory-bar"
-    :class="{ 'is-vertical': vertical, 'is-flush-bottom': !vertical && flushBottom }"
+    :class="{
+      'is-vertical': vertical,
+      'is-flush-bottom': !vertical && flushBottom,
+      'is-pad-active': padActive,
+    }"
     role="toolbar"
     :aria-label="t('app.touchBar.label')"
   >
@@ -989,7 +1070,7 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="touch-bar__key touch-bar__pad"
-        :class="{ 'is-pressed': padActive }"
+        :class="{ 'is-pressed': padActive, 'is-fast': padFastMode }"
         :aria-label="t('app.touchBar.cursorPad')"
         @touchstart.passive="markTouchActivity"
         @touchend.passive="markTouchActivity"
@@ -1024,6 +1105,58 @@ onBeforeUnmount(() => {
         <AppIcon name="keyboard-hide" :size="16" />
       </button>
     </div>
+
+    <!-- 以摇杆按钮为中心的四向透明箭头提示：慢速为柔和单箭头微脉动，拉远快速档展开双箭头光环与高频推进 -->
+    <Teleport to="body">
+      <div
+        v-if="padActive && padHudPos"
+        class="touch-pad-hud"
+        :class="{
+          'has-active': padDirX !== 0 || padDirY !== 0,
+          'is-gliding': padHoldEngaged,
+          'is-fast': padFastMode,
+        }"
+        :style="padHudStyle"
+        aria-hidden="true"
+      >
+        <span
+          class="touch-pad-hud__zone touch-pad-hud__zone--up"
+          :class="{ 'is-active': padDirY < 0 }"
+        >
+          <AppIcon name="chevron-up" :size="18" />
+          <span class="touch-pad-hud__trail">
+            <AppIcon name="chevron-up" :size="15" />
+          </span>
+        </span>
+        <span
+          class="touch-pad-hud__zone touch-pad-hud__zone--left"
+          :class="{ 'is-active': padDirX < 0 }"
+        >
+          <AppIcon name="chevron-left" :size="18" />
+          <span class="touch-pad-hud__trail">
+            <AppIcon name="chevron-left" :size="15" />
+          </span>
+        </span>
+        <span
+          class="touch-pad-hud__zone touch-pad-hud__zone--right"
+          :class="{ 'is-active': padDirX > 0 }"
+        >
+          <AppIcon name="chevron-right" :size="18" />
+          <span class="touch-pad-hud__trail">
+            <AppIcon name="chevron-right" :size="15" />
+          </span>
+        </span>
+        <span
+          class="touch-pad-hud__zone touch-pad-hud__zone--down"
+          :class="{ 'is-active': padDirY > 0 }"
+        >
+          <AppIcon name="chevron" :size="18" />
+          <span class="touch-pad-hud__trail">
+            <AppIcon name="chevron" :size="15" />
+          </span>
+        </span>
+      </div>
+    </Teleport>
   </div>
 </template>
 
@@ -1090,6 +1223,13 @@ onBeforeUnmount(() => {
   touch-action: none;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  transition: opacity 0.12s var(--ease-fade);
+}
+
+/* 拖移摇杆期间温和退淡其余按键，让以摇杆为中心的四向透明箭头清晰无遮挡 */
+.touch-accessory-bar.is-pad-active .touch-bar__track,
+.touch-accessory-bar.is-pad-active .touch-bar__dismiss {
+  opacity: 0.14;
 }
 
 /* 双向动态羽化渐隐：滚离起点后首尾两端同步柔和过渡，自然提示两侧均可继续滑动 */
@@ -1234,6 +1374,10 @@ onBeforeUnmount(() => {
   cursor: grabbing;
 }
 
+.touch-bar__pad.is-pressed.is-fast {
+  background: var(--accent-face);
+}
+
 .touch-bar__pad-icon {
   display: inline-flex;
   align-items: center;
@@ -1246,6 +1390,11 @@ onBeforeUnmount(() => {
   min-width: 32px;
   padding: 0;
   color: var(--text-dim);
+  transition:
+    background-color 0.08s var(--ease-fade),
+    color 0.08s var(--ease-fade),
+    opacity 0.12s var(--ease-fade),
+    transform 0.1s var(--ease-motion);
 }
 
 .touch-bar__dismiss.is-pressed {
@@ -1331,5 +1480,198 @@ onBeforeUnmount(() => {
   width: 18px;
   height: 3px;
   margin: 5px 0;
+}
+</style>
+
+<style>
+/* Teleport 到 body 的摇杆中心透明四向箭头：无框无卡片，按住从按钮中心向外绽放，移入方向高亮外推 + 持续推进脉动 */
+.touch-pad-hud {
+  position: fixed;
+  z-index: 140;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.touch-pad-hud__zone {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  opacity: 0.44;
+  transform: translate3d(var(--pad-tx, 0px), var(--pad-ty, 0px), 0) scale(1);
+  transition:
+    transform 0.14s var(--ease-motion),
+    opacity 0.12s var(--ease-fade),
+    background-color 0.12s var(--ease-fade),
+    color 0.12s var(--ease-fade);
+  animation: touch-pad-arrow-bloom 0.15s var(--ease-motion);
+}
+
+@keyframes touch-pad-arrow-bloom {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--pad-tx, 0px) * 0.35), calc(var(--pad-ty, 0px) * 0.35), 0) scale(0.6);
+  }
+  to {
+    opacity: 0.44;
+    transform: translate3d(var(--pad-tx, 0px), var(--pad-ty, 0px), 0) scale(1);
+  }
+}
+
+.touch-pad-hud__zone--up {
+  --pad-tx: 0px;
+  --pad-ty: calc(-1 * var(--pad-r-up, 34px));
+  --pad-push-x: 0px;
+  --pad-push-y: -4px;
+  --pad-pulse-x: 0px;
+  --pad-pulse-y: -7px;
+  --pad-fast-x: 0px;
+  --pad-fast-y: -8px;
+  --pad-fast-pulse-x: 0px;
+  --pad-fast-pulse-y: -13px;
+  --pad-trail-x: 0px;
+  --pad-trail-y: 7px;
+}
+
+.touch-pad-hud__zone--down {
+  --pad-tx: 0px;
+  --pad-ty: var(--pad-r-down, 34px);
+  --pad-push-x: 0px;
+  --pad-push-y: 4px;
+  --pad-pulse-x: 0px;
+  --pad-pulse-y: 7px;
+  --pad-fast-x: 0px;
+  --pad-fast-y: 8px;
+  --pad-fast-pulse-x: 0px;
+  --pad-fast-pulse-y: 13px;
+  --pad-trail-x: 0px;
+  --pad-trail-y: -7px;
+}
+
+.touch-pad-hud__zone--left {
+  --pad-tx: calc(-1 * var(--pad-r-left, 34px));
+  --pad-ty: 0px;
+  --pad-push-x: -4px;
+  --pad-push-y: 0px;
+  --pad-pulse-x: -7px;
+  --pad-pulse-y: 0px;
+  --pad-fast-x: -8px;
+  --pad-fast-y: 0px;
+  --pad-fast-pulse-x: -13px;
+  --pad-fast-pulse-y: 0px;
+  --pad-trail-x: 7px;
+  --pad-trail-y: 0px;
+}
+
+.touch-pad-hud__zone--right {
+  --pad-tx: var(--pad-r-right, 34px);
+  --pad-ty: 0px;
+  --pad-push-x: 4px;
+  --pad-push-y: 0px;
+  --pad-pulse-x: 7px;
+  --pad-pulse-y: 0px;
+  --pad-fast-x: 8px;
+  --pad-fast-y: 0px;
+  --pad-fast-pulse-x: 13px;
+  --pad-fast-pulse-y: 0px;
+  --pad-trail-x: -7px;
+  --pad-trail-y: 0px;
+}
+
+.touch-pad-hud__trail {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translate3d(0, 0, 0) scale(0.7);
+  transition:
+    opacity 0.14s var(--ease-fade),
+    transform 0.16s var(--ease-motion);
+  pointer-events: none;
+}
+
+.touch-pad-hud.has-active .touch-pad-hud__zone:not(.is-active) {
+  opacity: 0.2;
+}
+
+/* 慢速精调态：单箭头 + 淡强调光晕 + 柔和短距外推 */
+.touch-pad-hud__zone.is-active {
+  opacity: 0.95;
+  color: var(--accent-text);
+  background: var(--accent-face-soft);
+  transform: translate3d(
+      calc(var(--pad-tx, 0px) + var(--pad-push-x, 0px)),
+      calc(var(--pad-ty, 0px) + var(--pad-push-y, 0px)),
+      0
+    )
+    scale(1.12);
+}
+
+.touch-pad-hud.is-gliding:not(.is-fast) .touch-pad-hud__zone.is-active {
+  background: var(--accent-face);
+  animation: touch-pad-arrow-pulse-slow 0.72s var(--ease-motion) infinite alternate;
+}
+
+/* 快速推进态：双箭头尾迹展开 + 深强调光环 + 更大幅度高频快进脉动 */
+.touch-pad-hud.is-fast .touch-pad-hud__zone.is-active {
+  opacity: 1;
+  background: var(--accent-face-hover);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-text) 38%, transparent);
+  animation: touch-pad-arrow-pulse-fast 0.32s var(--ease-motion) infinite alternate;
+}
+
+.touch-pad-hud.is-fast .touch-pad-hud__zone.is-active .touch-pad-hud__trail {
+  opacity: 0.72;
+  transform: translate3d(var(--pad-trail-x, 0px), var(--pad-trail-y, 0px), 0) scale(0.92);
+}
+
+@keyframes touch-pad-arrow-pulse-slow {
+  from {
+    transform: translate3d(
+        calc(var(--pad-tx, 0px) + var(--pad-push-x, 0px)),
+        calc(var(--pad-ty, 0px) + var(--pad-push-y, 0px)),
+        0
+      )
+      scale(1.1);
+  }
+  to {
+    transform: translate3d(
+        calc(var(--pad-tx, 0px) + var(--pad-pulse-x, 0px)),
+        calc(var(--pad-ty, 0px) + var(--pad-pulse-y, 0px)),
+        0
+      )
+      scale(1.16);
+  }
+}
+
+@keyframes touch-pad-arrow-pulse-fast {
+  from {
+    transform: translate3d(
+        calc(var(--pad-tx, 0px) + var(--pad-fast-x, 0px)),
+        calc(var(--pad-ty, 0px) + var(--pad-fast-y, 0px)),
+        0
+      )
+      scale(1.18);
+  }
+  to {
+    transform: translate3d(
+        calc(var(--pad-tx, 0px) + var(--pad-fast-pulse-x, 0px)),
+        calc(var(--pad-ty, 0px) + var(--pad-fast-pulse-y, 0px)),
+        0
+      )
+      scale(1.28);
+  }
 }
 </style>
