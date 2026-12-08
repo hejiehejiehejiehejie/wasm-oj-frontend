@@ -420,13 +420,40 @@ const {
   viewportHeight,
 } = useMobileKeyboard()
 
-// 触屏编码快捷栏（方案 A：竖屏/平板贴底横排，手机横屏贴右竖排）：
-// 显隐按「触屏 + 焦点在 Monaco 编辑区 + 未被收键盘抑制」判定，同时兼容停靠键盘与悬浮键盘。
+// 触屏编码快捷栏（方案 A：竖屏/平板贴底横排，手机横屏贴侧边栏竖排）：
+// 显隐按「触屏 + 焦点在 Monaco 编辑区 + 未被收键盘抑制 + 非实体键盘输入态」判定，
+// 同时兼容停靠软键盘、悬浮软键盘与外接实体键盘（蓝牙 / 磁吸 / USB）。
 const editorFocused = ref(false)
 const accessorySuppressed = ref(false)
 // 停靠键盘视口恢复（可能是返回键收起，也可能是切到悬浮模式）：收起整栏并在编辑区右下角留极小唤起钮，
 // 滑代码/点外部随焦点清除自动消失，切悬浮模式点一下或直接敲字/点正文即刻展开。
 const accessoryRecallable = ref(false)
+// 实体键盘接管态：触屏平板连接蓝牙/磁吸键盘敲字时自动隐藏快捷栏与唤起钮，点编辑区换光标也不反复弹出；
+// 切回停靠软键盘（keyboardUp → true）或用悬浮软键盘打字（无物理扫描码的编辑）时自动恢复。
+const HW_KEY_WINDOW_MS = 450
+const HARDWARE_KEY_CODE_RE =
+  /^(Key[A-Z]|Digit[0-9]|Numpad|Space|Tab|Escape|Arrow|Home|End|PageUp|PageDown|Delete|Insert|Minus|Equal|Bracket|Backslash|IntlBackslash|Semicolon|Quote|Backquote|Comma|Period|Slash|Shift|Control|Alt|Meta|F([1-9]|1[0-2]))/
+const hardwareKeyboardActive = ref(false)
+let lastHardwareKeyAt = 0
+
+function noteHardwareKeyboard(event) {
+  if (!keyboardMode.value || !event.isTrusted || keyboardUp.value) return
+  const code = event.code
+  if (!code) return
+  if (HARDWARE_KEY_CODE_RE.test(code)) {
+    lastHardwareKeyAt = performance.now()
+    if (!hardwareKeyboardActive.value) {
+      hardwareKeyboardActive.value = true
+      accessoryRecallable.value = false
+    }
+    return
+  }
+  // 极少数安卓 OEM 软键盘可能对 Enter/Backspace 补写同名 code，不拿它首次触发实体态；
+  // 但已处于实体键盘态后，实体 Enter/Backspace 需续期时间窗，避免被 onDidEdit 误认成悬浮软键盘输入。
+  if (hardwareKeyboardActive.value && (code === 'Enter' || code === 'Backspace')) {
+    lastHardwareKeyAt = performance.now()
+  }
+}
 const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
 const windowHeight = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
 
@@ -473,17 +500,19 @@ function onEditorFocusOut() {
 // 切到悬浮模式则可一键唤起，或直接敲字（onDidEdit）/ 轻点正文（-monaco-gesturetap）自动展开。
 watch(keyboardUp, (up, prev) => {
   if (up) {
+    hardwareKeyboardActive.value = false
     accessorySuppressed.value = false
     accessoryRecallable.value = false
     editorFocused.value = isFocusedInEditor()
   } else if (prev) {
     accessorySuppressed.value = true
-    accessoryRecallable.value = editorFocused.value && isFocusedInEditor()
+    accessoryRecallable.value =
+      !hardwareKeyboardActive.value && editorFocused.value && isFocusedInEditor()
   }
 })
 
 function onEditorGestureTap(event) {
-  if (event.defaultPrevented || !accessorySuppressed.value) return
+  if (event.defaultPrevented || !accessorySuppressed.value || hardwareKeyboardActive.value) return
   const inEditor =
     event.target instanceof Element && Boolean(event.target.closest('.monaco-editor'))
   if (!inEditor) return
@@ -493,6 +522,7 @@ function onEditorGestureTap(event) {
 }
 
 function recallTouchAccessoryBar() {
+  hardwareKeyboardActive.value = false
   accessorySuppressed.value = false
   accessoryRecallable.value = false
   editorFocused.value = true
@@ -503,6 +533,7 @@ const showTouchAccessoryBar = computed(
     keyboardMode.value &&
     editorFocused.value &&
     !accessorySuppressed.value &&
+    !hardwareKeyboardActive.value &&
     !mdFullscreen.value,
 )
 
@@ -512,6 +543,7 @@ const showTouchAccessoryRecall = computed(
     editorFocused.value &&
     accessorySuppressed.value &&
     accessoryRecallable.value &&
+    !hardwareKeyboardActive.value &&
     !mdFullscreen.value,
 )
 
@@ -1794,10 +1826,16 @@ watch(
 let staleTimer = 0
 const staleNodeIds = new Set()
 const stopEditWatch = modelManager.onDidEdit((id) => {
-  if (accessorySuppressed.value && isFocusedInEditor()) {
-    accessorySuppressed.value = false
-    accessoryRecallable.value = false
-    editorFocused.value = true
+  const recentHardwareKey = performance.now() - lastHardwareKeyAt < HW_KEY_WINDOW_MS
+  if (!recentHardwareKey && isFocusedInEditor()) {
+    if (hardwareKeyboardActive.value) {
+      hardwareKeyboardActive.value = false
+    }
+    if (accessorySuppressed.value) {
+      accessorySuppressed.value = false
+      accessoryRecallable.value = false
+      editorFocused.value = true
+    }
   }
   staleNodeIds.add(id)
   window.clearTimeout(staleTimer)
@@ -2023,6 +2061,8 @@ function inMonacoEditor(event) {
 }
 
 function onKeydown(event) {
+  // 实体键盘检测放在最前：即便是拼音输入法组字期间（isComposing === true），实体键盘仍带物理扫描码
+  noteHardwareKeyboard(event)
   // 输入法组字期间的按键不算快捷键（否则拼音选词会被当成命令）
   if (event.isComposing) return
   // 提交确认弹窗打开时，键盘只归它自己：全局快捷键不执行，而且**带修饰键的站点组合要拦下来** ——

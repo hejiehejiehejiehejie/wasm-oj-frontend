@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { swallowGestureTail } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import AppIcon from './AppIcon.vue'
@@ -56,6 +56,24 @@ const COMPAT_CLICK_GUARD_MS = 800
 const trackEl = ref(null)
 const pressedKeyId = ref('')
 const dismissPressed = ref(false)
+const canScrollStart = ref(false)
+const canScrollEnd = ref(false)
+let trackResizeObs = null
+
+function syncScrollEdges() {
+  const el = trackEl.value
+  if (!el) {
+    canScrollStart.value = false
+    canScrollEnd.value = false
+    return
+  }
+  const pos = props.vertical ? el.scrollTop : el.scrollLeft
+  const max = props.vertical
+    ? Math.max(0, el.scrollHeight - el.clientHeight)
+    : Math.max(0, el.scrollWidth - el.clientWidth)
+  canScrollStart.value = pos > 2
+  canScrollEnd.value = max - pos > 2
+}
 
 // 只有方向键开启长按连发：Tab / Undo / Redo 在可滚动窄轨上误触发长按代价过大
 const CONTROL_KEYS = [
@@ -156,11 +174,13 @@ function writeScroll(value) {
     const max = Math.max(0, el.scrollHeight - el.clientHeight)
     const clamped = Math.max(0, Math.min(max, value))
     el.scrollTop = clamped
+    syncScrollEdges()
     return clamped
   }
   const max = Math.max(0, el.scrollWidth - el.clientWidth)
   const clamped = Math.max(0, Math.min(max, value))
   el.scrollLeft = clamped
+  syncScrollEdges()
   return clamped
 }
 
@@ -628,8 +648,25 @@ function onDocumentVisibilityChange() {
 }
 document.addEventListener('visibilitychange', onDocumentVisibilityChange)
 
+onMounted(() => {
+  syncScrollEdges()
+  if (typeof ResizeObserver === 'function' && trackEl.value) {
+    trackResizeObs = new ResizeObserver(syncScrollEdges)
+    trackResizeObs.observe(trackEl.value)
+  }
+})
+
+watch(
+  () => [props.vertical, props.language, props.smartKeys.length],
+  () => {
+    nextTick(syncScrollEdges)
+  },
+)
+
 onBeforeUnmount(() => {
   document.removeEventListener('visibilitychange', onDocumentVisibilityChange)
+  trackResizeObs?.disconnect()
+  trackResizeObs = null
   stopMomentum()
   finishGesture()
   finishDismissGesture()
@@ -646,6 +683,8 @@ onBeforeUnmount(() => {
     <div
       ref="trackEl"
       class="touch-bar__track"
+      :class="{ 'is-fade-start': canScrollStart, 'is-fade-end': canScrollEnd }"
+      @scroll.passive="syncScrollEdges"
       @touchstart.passive="markTouchActivity"
       @touchend.passive="markTouchActivity"
       @touchcancel.passive="onTrackTouchCancel"
@@ -659,7 +698,10 @@ onBeforeUnmount(() => {
           :data-key-id="`smart-${idx}`"
           type="button"
           class="touch-bar__key touch-bar__key--smart"
-          :class="{ 'is-pressed': pressedKeyId === `smart-${idx}` }"
+          :class="{
+            'is-primary': idx === 0,
+            'is-pressed': pressedKeyId === `smart-${idx}`,
+          }"
           :aria-label="item.label"
           @mousedown.prevent
         >
@@ -763,37 +805,64 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 4px;
-  padding-right: 10px;
+  gap: 3px;
+  padding-right: 6px;
   overflow-x: auto;
   overflow-y: hidden;
-  /* 末尾羽化渐隐替代硬分割线，同时自然暗示轨道可滑动 */
-  mask-image: linear-gradient(to right, black calc(100% - 14px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to right, black calc(100% - 14px), transparent 100%);
   /* 触屏滚动由 pointer 状态机 1:1 接管（4px 起滚 + 惯性），绕开浏览器窄条原生滚动的起滚死区 */
   touch-action: none;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 
+/* 双向动态羽化渐隐：滚离起点后首尾两端同步柔和过渡，自然提示两侧均可继续滑动 */
+.touch-bar__track.is-fade-end:not(.is-fade-start) {
+  mask-image: linear-gradient(to right, black calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 16px), transparent 100%);
+}
+
+.touch-bar__track.is-fade-start:not(.is-fade-end) {
+  mask-image: linear-gradient(to right, transparent 0%, black 16px);
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 16px);
+}
+
+.touch-bar__track.is-fade-start.is-fade-end {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 16px,
+    black calc(100% - 16px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0%,
+    black 16px,
+    black calc(100% - 16px),
+    transparent 100%
+  );
+}
+
 .touch-bar__track::-webkit-scrollbar {
   display: none;
 }
 
+/* 方案 A（通透无框工具栏）：常规键默认透明无底，按下/悬停浮出圆角底并带轻微缩放回弹 */
 .touch-bar__key {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   height: 30px;
-  min-width: 34px;
-  padding: 0 7px;
+  min-width: 32px;
+  padding: 0 6px;
   border: none;
   border-radius: 6px;
-  background: var(--bg-raised);
+  background: transparent;
   color: var(--text);
   font-family: var(--mono-font, monospace);
-  font-size: 13px;
+  font-size: 13.5px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   touch-action: none;
@@ -801,51 +870,78 @@ onBeforeUnmount(() => {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.08s var(--ease-fade);
+  transition:
+    background-color 0.08s var(--ease-fade),
+    color 0.08s var(--ease-fade),
+    transform 0.1s var(--ease-motion);
 }
 
 .touch-bar__key--ctrl {
+  min-width: 30px;
+  padding: 0 5px;
   font-family: var(--ui-font);
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   color: var(--text-dim);
 }
 
 .touch-bar__key--ctrl.is-wide {
-  min-width: 38px;
+  min-width: 36px;
+  padding: 0 7px;
+  color: color-mix(in srgb, var(--text) 78%, var(--text-dim));
+  letter-spacing: 0.01em;
 }
 
-/* 智能推荐槽位：固定宽度 + 柔和主题强调面，内容变化时不引起后面常规按钮抖动 */
+/* 智能推荐槽位：主次阶梯强调面（第 1 槽主推荐更清晰，第 2/3 备选退半档），固定宽度避免后续按键抖动 */
 .touch-bar__key--smart {
   min-width: 38px;
-  padding: 0 5px;
+  padding: 0 6px;
+  background: var(--accent-face-soft);
+  color: color-mix(in srgb, var(--accent-text) 85%, var(--text-dim));
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.touch-bar__key--smart.is-primary {
   background: var(--accent-face);
   color: var(--accent-text);
-  font-weight: 500;
+  font-weight: 600;
+}
+
+:where(html.is-hoverable) .touch-bar__key:hover {
+  background: var(--bg-hover-soft);
+  color: var(--text);
+}
+
+:where(html.is-hoverable) .touch-bar__key--smart:hover {
+  background: var(--accent-face-hover);
+  color: var(--accent-text);
 }
 
 .touch-bar__key.is-pressed {
   background: var(--bg-hover);
   color: var(--text);
+  transform: scale(0.93);
 }
 
 .touch-bar__key--smart.is-pressed {
   background: var(--accent-face-hover);
   color: var(--accent-text);
+  transform: scale(0.93);
 }
 
-/* 组间弱分隔点：替代刺眼的 1px 亮色细线，横竖排同形 */
+/* 组间弱分隔点：更低存在感的呼吸节点，横竖排同形 */
 .touch-bar__sep {
   flex: 0 0 auto;
   width: 4px;
   height: 4px;
   border-radius: 4px;
-  background: color-mix(in srgb, var(--text-dim) 32%, transparent);
-  margin: 0 3px;
+  background: color-mix(in srgb, var(--text-dim) 24%, transparent);
+  margin: 0 4px;
 }
 
 .touch-bar__dismiss {
-  min-width: 34px;
+  min-width: 32px;
   padding: 0;
   color: var(--text-dim);
 }
@@ -853,6 +949,7 @@ onBeforeUnmount(() => {
 .touch-bar__dismiss.is-pressed {
   background: var(--bg-hover);
   color: var(--text);
+  transform: scale(0.93);
 }
 
 /* 手机/平板横屏：切换为独立圆角竖排轨（嵌在编辑区靠侧边栏一侧，被活动栏/侧栏隔开屏幕边缘 ≥58px，避开防误触） */
@@ -874,13 +971,38 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: 100%;
   padding-right: 0;
-  padding-bottom: 10px;
+  padding-bottom: 6px;
   overflow-x: hidden;
   overflow-y: auto;
-  mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent 100%);
   touch-action: none;
   overscroll-behavior-y: contain;
+}
+
+.touch-accessory-bar.is-vertical .touch-bar__track.is-fade-end:not(.is-fade-start) {
+  mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 16px), transparent 100%);
+}
+
+.touch-accessory-bar.is-vertical .touch-bar__track.is-fade-start:not(.is-fade-end) {
+  mask-image: linear-gradient(to bottom, transparent 0%, black 16px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 16px);
+}
+
+.touch-accessory-bar.is-vertical .touch-bar__track.is-fade-start.is-fade-end {
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 16px,
+    black calc(100% - 16px),
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0%,
+    black 16px,
+    black calc(100% - 16px),
+    transparent 100%
+  );
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__key {
@@ -891,15 +1013,15 @@ onBeforeUnmount(() => {
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__key--ctrl.is-wide {
-  font-size: 10px;
+  font-size: 10.5px;
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__key--smart {
-  font-size: 11px;
+  font-size: 11.5px;
   padding: 0 2px;
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__sep {
-  margin: 3px 0;
+  margin: 4px 0;
 }
 </style>
