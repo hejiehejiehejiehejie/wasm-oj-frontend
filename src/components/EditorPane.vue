@@ -37,6 +37,7 @@ import {
   scheduleSyntaxCheck,
 } from '../services/monaco/syntaxDiagnostics.js'
 import { installPasteIndentGuard } from '../services/monaco/pasteIndentGuard.js'
+import { installFirefoxCompositionBridge } from '../services/monaco/firefoxCompositionBridge.js'
 import { updateActiveSmartKeys } from '../services/smartKeys.js'
 import {
   activeViewIdIn,
@@ -795,6 +796,9 @@ onMounted(() => {
     fixedOverflowWidgets: true,
   })
   editor.value = instance
+
+  // Firefox Android 的 textarea 组字会滞后一帧（候选栏 dfs、行内 df），补一次重读
+  installFirefoxCompositionBridge(instance)
 
   // 行号栏压缩档要看「这一片窗格到底有多宽」：窗格本身由网格按百分比摆，题解双栏时
   // Monaco 容器还会再让出一半，只有实测才知道。回调很密（拖分割条时每帧一次），但这里
