@@ -37,6 +37,7 @@ import {
   scheduleSyntaxCheck,
 } from '../services/monaco/syntaxDiagnostics.js'
 import { installPasteIndentGuard } from '../services/monaco/pasteIndentGuard.js'
+import { updateActiveSmartKeys } from '../services/smartKeys.js'
 import {
   activeViewIdIn,
   anyViewOpen,
@@ -835,11 +836,17 @@ onMounted(() => {
   syntaxSub = instance.onDidChangeModelContent(() => {
     scheduleSyntaxCheck(instance.getModel())
     syncGutterDigits(instance)
+    if (instance.hasTextFocus()) scheduleSmartKeys(instance)
   })
   scheduleSyntaxCheck(instance.getModel(), { immediate: true })
 
   instance.onDidChangeCursorPosition((event) => {
     cursor.value = { lineNumber: event.position.lineNumber, column: event.position.column }
+    if (instance.hasTextFocus()) scheduleSmartKeys(instance)
+  })
+
+  instance.onDidFocusEditorText(() => {
+    syncSmartKeys(instance)
   })
 
   instance.onDidChangeCursorSelection((event) => {
@@ -889,6 +896,10 @@ onBeforeUnmount(() => {
   paneWidthObserver?.disconnect()
   paneWidthObserver = null
   window.cancelAnimationFrame(scrollFrame)
+  if (smartKeysTimer) {
+    window.clearTimeout(smartKeysTimer)
+    smartKeysTimer = 0
+  }
   contentSub?.dispose()
   contentSub = null
   syntaxSub?.dispose()
@@ -929,6 +940,7 @@ watch(
     // 焦点本来就留在编辑器里（键盘弹着在改代码）的那种不受影响——这里只是不再主动 focus()，
     // 并没有 blur()，所以「键盘不许被自己收掉」那条口径照旧。
     if (!isTouchPointer()) instance.focus()
+    else if (instance.hasTextFocus()) syncSmartKeys(instance)
   },
 )
 
@@ -1009,9 +1021,45 @@ watch(gutterCompact, () => {
   editor.value?.updateOptions(currentEditorOptions())
 })
 
+// 触屏编码快捷栏的智能推荐键（最多向上回看 60 行，50ms 防抖避免长按方向键期间高频重算）
+const SMART_KEYS_LOOKBACK_LINES = 60
+const SMART_KEYS_DEBOUNCE_MS = 50
+let smartKeysTimer = 0
+
+function syncSmartKeys(instance) {
+  if (!instance || !isTouchPointer() || viewActive.value) return
+  const model = instance.getModel()
+  const pos = instance.getPosition()
+  if (!model || !pos) return
+  const startLine = Math.max(1, pos.lineNumber - (SMART_KEYS_LOOKBACK_LINES - 1))
+  const beforeText = model.getValueInRange({
+    startLineNumber: startLine,
+    startColumn: 1,
+    endLineNumber: pos.lineNumber,
+    endColumn: pos.column,
+  })
+  const afterLine = model.getLineContent(pos.lineNumber).slice(pos.column - 1)
+  updateActiveSmartKeys({
+    language: model.getLanguageId(),
+    beforeText,
+    afterLine,
+    count: 3,
+  })
+}
+
+function scheduleSmartKeys(instance) {
+  if (!isTouchPointer() || viewActive.value) return
+  if (smartKeysTimer) window.clearTimeout(smartKeysTimer)
+  smartKeysTimer = window.setTimeout(() => {
+    smartKeysTimer = 0
+    syncSmartKeys(instance)
+  }, SMART_KEYS_DEBOUNCE_MS)
+}
+
 /**
  * 执行来自触屏编码快捷栏（TouchAccessoryBar）的按键动作：
  * - text：走 Monaco 原生 `type` 处理器，自动触发括号配对、缩进与代码补全；
+ * - jumpOut：一步跳出紧邻闭合符（如 `)` / `]` / `"` / `>`），可选顺手追加字符（如 `);`）；
  * - tab：补全弹窗开着时优先接受选中项，否则执行正常缩进；
  * - command：执行 undo / redo / cursorLeft / cursorRight / cursorUp / cursorDown。
  */
@@ -1019,15 +1067,33 @@ function execTouchKey(payload) {
   const instance = editor.value
   if (!instance || !instance.getModel() || !payload) return
   if (payload.type === 'text' && typeof payload.text === 'string') {
-    instance.trigger('touch-bar', 'type', { text: payload.text })
+    // 必须传 'keyboard'：Monaco 的 cursor.type 只在 source === 'keyboard' 时走
+    // typeWithInterceptors（自动配对括号/引号、闭合符覆盖输入、自动反缩进）
+    instance.trigger('keyboard', 'type', { text: payload.text })
+  } else if (
+    payload.type === 'jumpOut' &&
+    Number.isFinite(payload.chars) &&
+    payload.chars > 0
+  ) {
+    const pos = instance.getPosition()
+    const model = instance.getModel()
+    if (pos && model) {
+      const maxCol = model.getLineMaxColumn(pos.lineNumber)
+      const nextCol = Math.min(maxCol, pos.column + payload.chars)
+      instance.setPosition({ lineNumber: pos.lineNumber, column: nextCol })
+      if (typeof payload.append === 'string' && payload.append.length > 0) {
+        instance.trigger('keyboard', 'type', { text: payload.append })
+      }
+    }
   } else if (payload.type === 'tab') {
     const suggestVisible = Boolean(host.value?.querySelector('.suggest-widget.visible'))
-    instance.trigger('touch-bar', suggestVisible ? 'acceptSelectedSuggestion' : 'tab', null)
+    instance.trigger('keyboard', suggestVisible ? 'acceptSelectedSuggestion' : 'tab', null)
   } else if (payload.type === 'command' && typeof payload.id === 'string') {
-    instance.trigger('touch-bar', payload.id, null)
+    instance.trigger('keyboard', payload.id, null)
   }
   const pos = instance.getPosition()
   if (pos) instance.revealPositionInCenterIfOutsideViewport(pos)
+  syncSmartKeys(instance)
 }
 
 // focus 给「从外部把焦点送回编辑区」用（扩展导入题目后 activeId 可能没变，

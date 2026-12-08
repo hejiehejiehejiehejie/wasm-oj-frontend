@@ -24,6 +24,7 @@ import { useInstallGuides } from './composables/useInstallGuides.js'
 import { actionForCombo, comboFromEvent, recordingActive } from './composables/useShortcutManager.js'
 import { contentElementAt } from './composables/contentHit.js'
 import { flush, initAutoSave } from './services/autoSave.js'
+import { activeSmartKeys } from './services/smartKeys.js'
 import { watchBackLayer } from './services/backStack.js'
 import { DEFAULT_ENGINE_ID, defaultBases, getEngine } from './services/engines/index.js'
 import { MEMORY_LIMIT_DEFAULT_BYTES, TIME_LIMIT_DEFAULT_MS, runCases } from './services/runner.js'
@@ -2545,6 +2546,7 @@ onBeforeUnmount(() => {
         v-if="showTouchAccessoryBar"
         :language="activeLanguage"
         :vertical="accessoryVertical"
+        :smart-keys="activeSmartKeys"
         @action="onTouchAccessoryAction"
         @dismiss="dismissTouchKeyboard"
       />

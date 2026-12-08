@@ -8,25 +8,38 @@ import AppIcon from './AppIcon.vue'
  * - 竖屏 / 平板：贴底横排（停靠键盘时随 .app 的 --vvh 紧贴键盘上沿；悬浮键盘时贴屏幕底边）。
  * - 手机横屏：复用同一组件切换为贴右竖排（flex-direction: column），0 像素垂直高度开销。
  *
- * 保焦约定：所有按键仅用 `@mousedown.prevent` 阻止焦点转移，不拦 `pointerdown` 默认行为，
- * 这样可滚动轨道的 `touch-action: pan-x` / `pan-y` 仍由浏览器原生流畅驱动；同时配合
- * `useMobileKeyboard.js` 对 `.touch-accessory-bar` 的豁免，悬浮键盘下点按或滑动都不会失焦。
+ * 轨道手势（方案一）：
+ * 在 38px / 42px 窄条上，浏览器原生 pan-x / pan-y 启动死区偏大、方向角严苛，斜划既滚不动又易误触发 click。
+ * 这里改由 pointer 状态机统一接管触屏滚动、阻尼惯性与点击裁决：
+ * 1) 沿主轴移动 ≥ 4px（或总位移 ≥ 5px）即刻进入 1:1 跟手滚动并 setPointerCapture，手指偏出窄条仍不断滚；
+ * 2) 抬手按末速度跑 rAF 阻尼惯性；惯性滑行中按下仅刹停轨道，绝不误触按键；
+ * 3) 触屏下唯一点击出口在 pointerup（非刹停 + 位移 < 5px + 未滚动 + 未触发连发），屏蔽浏览器补发的 compat click；
+ * 4) 鼠标仍走原生 click 与滚轮。
  */
 const props = defineProps({
   /** 当前活跃文件语言：决定符号区内容（cpp / python / markdown） */
   language: { type: String, default: 'cpp' },
   /** true = 手机横屏贴右竖排；false = 贴底横排 */
   vertical: { type: Boolean, default: false },
+  /** 固定 3 个智能推荐槽位（位于 Tab 之前，槽位宽度恒定避免后面按键抖动） */
+  smartKeys: { type: Array, default: () => [] },
 })
 
 const emit = defineEmits(['action', 'dismiss'])
 
+const DRAG_START_PX = 4
+const TAP_MAX_MOVE_PX = 5
 const REPEAT_DELAY_MS = 450
 const REPEAT_INTERVAL_MS = 65
-const REPEAT_MOVE_SLOP = 5
-const CLICK_CANCEL_SLOP = 8
+const MOMENTUM_WINDOW_MS = 90
+const MOMENTUM_STALE_MS = 60
+const MOMENTUM_MIN_VELOCITY = 0.08 // px/ms
+const MOMENTUM_STOP_VELOCITY = 0.03 // px/ms
+const MOMENTUM_FRICTION = 0.92 // 每 16ms 帧阻尼系数
+const COMPAT_CLICK_GUARD_MS = 500
 
 const trackEl = ref(null)
+const pressedKeyId = ref('')
 
 // 只有方向键开启长按连发：Tab / Undo / Redo 在可滚动窄轨上误触发长按代价过大
 const CONTROL_KEYS = [
@@ -94,161 +107,270 @@ const symbolKeys = computed(() => {
   return SYMBOLS_BY_LANGUAGE.cpp
 })
 
-// 长按连发状态（仅方向键启用）：任何滚动、touchmove/pointermove 越界或抬手/取消立刻中止
-let repeatState = null
-let suppressNextClickId = ''
-// 轨道滑动保护：本次触摸只要滚过轨道或手指移动超过阈值，抬手时不误触按键 click
-let trackTouch = null
-let suppressClickAfterScroll = false
-let suppressResetTimer = 0
-
-function onTrackTouchStart(event) {
-  const touch = event.touches[0]
-  if (suppressResetTimer) {
-    window.clearTimeout(suppressResetTimer)
-    suppressResetTimer = 0
+function resolveKey(keyId) {
+  if (!keyId) return null
+  if (keyId.startsWith('smart-')) {
+    const idx = Number(keyId.slice(6))
+    const item = props.smartKeys[idx]
+    return item?.payload ? { keyId, payload: item.payload, repeatable: false } : null
   }
-  suppressClickAfterScroll = false
-  trackTouch = touch
-    ? { x: touch.clientX, y: touch.clientY }
-    : null
-}
-
-function onTrackTouchMove(event) {
-  const touch = event.touches[0]
-  if (!touch) return
-  if (
-    trackTouch &&
-    (Math.abs(touch.clientX - trackTouch.x) > CLICK_CANCEL_SLOP ||
-      Math.abs(touch.clientY - trackTouch.y) > CLICK_CANCEL_SLOP)
-  ) {
-    suppressClickAfterScroll = true
-    stopRepeat()
+  if (keyId.startsWith('ctrl-')) {
+    const id = keyId.slice(5)
+    const item = CONTROL_KEYS.find((k) => k.id === id)
+    return item ? { keyId, payload: item.payload, repeatable: item.repeatable } : null
   }
-  if (
-    repeatState &&
-    (Math.abs(touch.clientX - repeatState.x) > REPEAT_MOVE_SLOP ||
-      Math.abs(touch.clientY - repeatState.y) > REPEAT_MOVE_SLOP)
-  ) {
-    stopRepeat()
+  if (keyId.startsWith('sym-')) {
+    const idx = Number(keyId.slice(4))
+    const sym = symbolKeys.value[idx]
+    return sym !== undefined ? { keyId, payload: { type: 'text', text: sym }, repeatable: false } : null
   }
+  return null
 }
 
-function onTrackTouchEnd() {
-  trackTouch = null
-  if (suppressClickAfterScroll) {
-    if (suppressResetTimer) window.clearTimeout(suppressResetTimer)
-    suppressResetTimer = window.setTimeout(() => {
-      suppressResetTimer = 0
-      suppressClickAfterScroll = false
-    }, 350)
-  }
-}
-
-function onTrackScroll() {
-  if (trackTouch) suppressClickAfterScroll = true
-  stopRepeat()
-}
-
-function stopRepeat() {
-  if (!repeatState) return
-  if (repeatState.delayTimer) window.clearTimeout(repeatState.delayTimer)
-  if (repeatState.intervalTimer) window.clearInterval(repeatState.intervalTimer)
-  window.removeEventListener('pointermove', onRepeatMove, true)
-  window.removeEventListener('pointerup', onRepeatEnd, true)
-  window.removeEventListener('pointercancel', onRepeatEnd, true)
-  window.removeEventListener('touchend', onRepeatEnd, true)
-  window.removeEventListener('touchcancel', onRepeatEnd, true)
-  window.removeEventListener('blur', onRepeatEnd)
-  repeatState = null
-}
-
-function hasTrackScrolled(state) {
+function readScroll() {
   const el = trackEl.value
-  if (!el) return false
-  return Math.abs(el.scrollTop - state.scrollTop) > 1 || Math.abs(el.scrollLeft - state.scrollLeft) > 1
+  if (!el) return 0
+  return props.vertical ? el.scrollTop : el.scrollLeft
 }
 
-function onRepeatMove(event) {
-  if (!repeatState || event.pointerId !== repeatState.pointerId) return
-  if (
-    Math.abs(event.clientX - repeatState.x) > REPEAT_MOVE_SLOP ||
-    Math.abs(event.clientY - repeatState.y) > REPEAT_MOVE_SLOP ||
-    hasTrackScrolled(repeatState)
-  ) {
-    stopRepeat()
+function writeScroll(value) {
+  const el = trackEl.value
+  if (!el) return 0
+  if (props.vertical) {
+    const max = Math.max(0, el.scrollHeight - el.clientHeight)
+    const clamped = Math.max(0, Math.min(max, value))
+    el.scrollTop = clamped
+    return clamped
+  }
+  const max = Math.max(0, el.scrollWidth - el.clientWidth)
+  const clamped = Math.max(0, Math.min(max, value))
+  el.scrollLeft = clamped
+  return clamped
+}
+
+// ------------------------------------------------------------ 惯性滑行
+let momentumFrame = 0
+let momentumVelocity = 0
+let momentumLastTs = 0
+
+function stopMomentum() {
+  const wasMoving = momentumFrame !== 0
+  if (momentumFrame) {
+    window.cancelAnimationFrame(momentumFrame)
+    momentumFrame = 0
+  }
+  momentumVelocity = 0
+  return wasMoving
+}
+
+function stepMomentum(now) {
+  momentumFrame = 0
+  const dt = Math.min(32, Math.max(1, now - momentumLastTs))
+  momentumLastTs = now
+  const before = readScroll()
+  const after = writeScroll(before + momentumVelocity * dt)
+  momentumVelocity *= Math.pow(MOMENTUM_FRICTION, dt / 16)
+  if (Math.abs(after - before) < 0.25 || Math.abs(momentumVelocity) < MOMENTUM_STOP_VELOCITY) {
+    momentumVelocity = 0
+    return
+  }
+  momentumFrame = window.requestAnimationFrame(stepMomentum)
+}
+
+function startMomentum(velocity) {
+  stopMomentum()
+  if (Math.abs(velocity) < MOMENTUM_MIN_VELOCITY) return
+  momentumVelocity = velocity
+  momentumLastTs = performance.now()
+  momentumFrame = window.requestAnimationFrame(stepMomentum)
+}
+
+// ------------------------------------------------------------ 统一手势状态机
+let gesture = null
+let repeatDelayTimer = 0
+let repeatIntervalTimer = 0
+let lastTouchGestureAt = 0
+
+function stopRepeatTimers() {
+  if (repeatDelayTimer) {
+    window.clearTimeout(repeatDelayTimer)
+    repeatDelayTimer = 0
+  }
+  if (repeatIntervalTimer) {
+    window.clearInterval(repeatIntervalTimer)
+    repeatIntervalTimer = 0
   }
 }
 
-function onRepeatEnd(event) {
-  if (!repeatState) return
-  if (event && event.pointerId != null && event.pointerId !== repeatState.pointerId) return
-  if (repeatState.fired) suppressNextClickId = repeatState.id
-  stopRepeat()
+function detachWindowListeners() {
+  window.removeEventListener('pointermove', onTrackPointerMove, true)
+  window.removeEventListener('pointerup', onTrackPointerUp, true)
+  window.removeEventListener('pointercancel', onTrackPointerCancel, true)
+  window.removeEventListener('blur', onTrackPointerCancel)
 }
 
-function onControlPointerDown(event, item) {
-  if (!item.repeatable || event.button !== 0) return
-  stopRepeat()
-  suppressNextClickId = ''
+function releaseCapture(pointerId) {
   const el = trackEl.value
-  repeatState = {
-    id: item.id,
+  if (!el || pointerId == null) return
+  try {
+    if (el.hasPointerCapture?.(pointerId)) el.releasePointerCapture(pointerId)
+  } catch {
+    /* 指针已释放 */
+  }
+}
+
+function finishGesture() {
+  if (!gesture) return null
+  const current = gesture
+  gesture = null
+  pressedKeyId.value = ''
+  stopRepeatTimers()
+  detachWindowListeners()
+  releaseCapture(current.pointerId)
+  return current
+}
+
+function onTrackPointerDown(event) {
+  if (event.button !== 0 || !event.isPrimary) return
+  // 鼠标保留原生 click + 滚轮体验，不劫持成拖拽滚动
+  if (event.pointerType === 'mouse') return
+
+  finishGesture()
+  const stoppedMomentum = stopMomentum()
+  const keyEl = event.target instanceof Element ? event.target.closest('[data-key-id]') : null
+  const keyItem = resolveKey(keyEl?.dataset?.keyId)
+  const now = performance.now()
+  const axisPos = props.vertical ? event.clientY : event.clientX
+
+  gesture = {
     pointerId: event.pointerId,
-    x: event.clientX,
-    y: event.clientY,
-    scrollTop: el ? el.scrollTop : 0,
-    scrollLeft: el ? el.scrollLeft : 0,
-    fired: false,
-    delayTimer: 0,
-    intervalTimer: 0,
+    startX: event.clientX,
+    startY: event.clientY,
+    maxDist: 0,
+    dragging: false,
+    dragAnchor: axisPos,
+    dragStartScroll: readScroll(),
+    startScroll: readScroll(),
+    stoppedMomentum,
+    keyItem,
+    firedRepeat: false,
+    samples: [{ t: now, pos: axisPos }],
   }
-  repeatState.delayTimer = window.setTimeout(() => {
-    if (!repeatState) return
-    if (suppressClickAfterScroll || hasTrackScrolled(repeatState)) {
-      stopRepeat()
-      return
+
+  if (!stoppedMomentum && keyItem) {
+    pressedKeyId.value = keyItem.keyId
+    if (keyItem.repeatable) {
+      repeatDelayTimer = window.setTimeout(() => {
+        repeatDelayTimer = 0
+        if (!gesture || gesture.dragging || gesture.stoppedMomentum || gesture.maxDist >= DRAG_START_PX) {
+          return
+        }
+        gesture.firedRepeat = true
+        emit('action', keyItem.payload)
+        repeatIntervalTimer = window.setInterval(() => {
+          if (!gesture || gesture.dragging) {
+            stopRepeatTimers()
+            return
+          }
+          emit('action', keyItem.payload)
+        }, REPEAT_INTERVAL_MS)
+      }, REPEAT_DELAY_MS)
     }
-    repeatState.delayTimer = 0
-    repeatState.fired = true
-    emit('action', item.payload)
-    repeatState.intervalTimer = window.setInterval(() => {
-      if (!repeatState || suppressClickAfterScroll || hasTrackScrolled(repeatState)) {
-        stopRepeat()
-        return
-      }
-      emit('action', item.payload)
-    }, REPEAT_INTERVAL_MS)
-  }, REPEAT_DELAY_MS)
-  window.addEventListener('pointermove', onRepeatMove, true)
-  window.addEventListener('pointerup', onRepeatEnd, true)
-  window.addEventListener('pointercancel', onRepeatEnd, true)
-  window.addEventListener('touchend', onRepeatEnd, true)
-  window.addEventListener('touchcancel', onRepeatEnd, true)
-  window.addEventListener('blur', onRepeatEnd)
+  }
+
+  window.addEventListener('pointermove', onTrackPointerMove, true)
+  window.addEventListener('pointerup', onTrackPointerUp, true)
+  window.addEventListener('pointercancel', onTrackPointerCancel, true)
+  window.addEventListener('blur', onTrackPointerCancel)
 }
 
-function onControlClick(item) {
-  if (suppressClickAfterScroll) {
-    suppressClickAfterScroll = false
-    return
+function onTrackPointerMove(event) {
+  if (!gesture || event.pointerId !== gesture.pointerId) return
+  const dx = event.clientX - gesture.startX
+  const dy = event.clientY - gesture.startY
+  const dist = Math.hypot(dx, dy)
+  if (dist > gesture.maxDist) gesture.maxDist = dist
+
+  const mainDelta = props.vertical ? dy : dx
+  const axisPos = props.vertical ? event.clientY : event.clientX
+
+  if (!gesture.dragging && (Math.abs(mainDelta) >= DRAG_START_PX || dist >= TAP_MAX_MOVE_PX)) {
+    gesture.dragging = true
+    pressedKeyId.value = ''
+    stopRepeatTimers()
+    // 抓牢指针：手指滑出 38px/42px 窄条之外依然 1:1 跟手滚动
+    try {
+      trackEl.value?.setPointerCapture(event.pointerId)
+    } catch {
+      /* 忽略 */
+    }
+    gesture.dragAnchor = axisPos
+    gesture.dragStartScroll = readScroll()
+    gesture.samples = [{ t: performance.now(), pos: axisPos }]
   }
-  if (suppressNextClickId === item.id) {
-    suppressNextClickId = ''
-    return
+
+  if (!gesture.dragging) return
+  event.preventDefault()
+  writeScroll(gesture.dragStartScroll - (axisPos - gesture.dragAnchor))
+
+  const now = performance.now()
+  gesture.samples.push({ t: now, pos: axisPos })
+  const cutoff = now - MOMENTUM_WINDOW_MS
+  while (gesture.samples.length > 2 && gesture.samples[0].t < cutoff) {
+    gesture.samples.shift()
   }
-  emit('action', item.payload)
 }
 
-function onSymbolClick(text) {
-  if (suppressClickAfterScroll) {
-    suppressClickAfterScroll = false
-    return
-  }
-  emit('action', { type: 'text', text })
+function computeFlickVelocity(samples) {
+  if (samples.length < 2) return 0
+  const last = samples[samples.length - 1]
+  if (performance.now() - last.t > MOMENTUM_STALE_MS) return 0
+  const first = samples[0]
+  const dt = last.t - first.t
+  if (dt < 4) return 0
+  // 手指向负方向拖（pos 减小）对应 scroll 增大，取反
+  return -(last.pos - first.pos) / dt
 }
 
-onBeforeUnmount(stopRepeat)
+function onTrackPointerUp(event) {
+  if (!gesture || event.pointerId !== gesture.pointerId) return
+  lastTouchGestureAt = performance.now()
+  const current = finishGesture()
+  if (!current) return
+
+  if (current.dragging) {
+    startMomentum(computeFlickVelocity(current.samples))
+    return
+  }
+  if (current.stoppedMomentum || current.firedRepeat) return
+  if (current.maxDist >= TAP_MAX_MOVE_PX) return
+  if (Math.abs(readScroll() - current.startScroll) >= 1) return
+  if (current.keyItem) emit('action', current.keyItem.payload)
+}
+
+function onTrackPointerCancel(event) {
+  if (!gesture) return
+  if (event && event.pointerId != null && event.pointerId !== gesture.pointerId) return
+  lastTouchGestureAt = performance.now()
+  finishGesture()
+}
+
+// 仅服务鼠标点击；触屏产生的兼容 click 一律由上面的状态机裁决并在此吞掉
+function onTrackClick(event) {
+  if (performance.now() - lastTouchGestureAt < COMPAT_CLICK_GUARD_MS) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  const keyEl = event.target instanceof Element ? event.target.closest('[data-key-id]') : null
+  const keyItem = resolveKey(keyEl?.dataset?.keyId)
+  if (keyItem) emit('action', keyItem.payload)
+}
+
+onBeforeUnmount(() => {
+  stopMomentum()
+  finishGesture()
+})
 </script>
 
 <template>
@@ -261,22 +383,35 @@ onBeforeUnmount(stopRepeat)
     <div
       ref="trackEl"
       class="touch-bar__track"
-      @touchstart.passive="onTrackTouchStart"
-      @touchmove.passive="onTrackTouchMove"
-      @touchend.passive="onTrackTouchEnd"
-      @touchcancel.passive="onTrackTouchEnd"
-      @scroll.passive="onTrackScroll"
+      @pointerdown="onTrackPointerDown"
+      @click="onTrackClick"
     >
+      <template v-if="smartKeys.length">
+        <button
+          v-for="(item, idx) in smartKeys"
+          :key="`smart-${idx}`"
+          :data-key-id="`smart-${idx}`"
+          type="button"
+          class="touch-bar__key touch-bar__key--smart"
+          :class="{ 'is-pressed': pressedKeyId === `smart-${idx}` }"
+          :aria-label="item.label"
+          @mousedown.prevent
+        >
+          <span>{{ item.label }}</span>
+        </button>
+
+        <span class="touch-bar__sep" aria-hidden="true"></span>
+      </template>
+
       <button
         v-for="item in CONTROL_KEYS"
         :key="item.id"
+        :data-key-id="`ctrl-${item.id}`"
         type="button"
         class="touch-bar__key touch-bar__key--ctrl"
-        :class="{ 'is-wide': item.wide }"
+        :class="{ 'is-wide': item.wide, 'is-pressed': pressedKeyId === `ctrl-${item.id}` }"
         :aria-label="item.ariaKey ? t(item.ariaKey) : item.label"
         @mousedown.prevent
-        @pointerdown="onControlPointerDown($event, item)"
-        @click="onControlClick(item)"
       >
         <AppIcon v-if="item.icon" :name="item.icon" :size="14" />
         <span v-else>{{ item.label }}</span>
@@ -285,13 +420,14 @@ onBeforeUnmount(stopRepeat)
       <span class="touch-bar__sep" aria-hidden="true"></span>
 
       <button
-        v-for="sym in symbolKeys"
+        v-for="(sym, idx) in symbolKeys"
         :key="sym"
+        :data-key-id="`sym-${idx}`"
         type="button"
         class="touch-bar__key touch-bar__key--sym"
+        :class="{ 'is-pressed': pressedKeyId === `sym-${idx}` }"
         :aria-label="sym"
         @mousedown.prevent
-        @click="onSymbolClick(sym)"
       >
         <span>{{ sym }}</span>
       </button>
@@ -322,7 +458,7 @@ onBeforeUnmount(stopRepeat)
   padding: 3px var(--workspace-pad, 8px);
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
-  touch-action: pan-x;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -341,10 +477,10 @@ onBeforeUnmount(stopRepeat)
   gap: 4px;
   overflow-x: auto;
   overflow-y: hidden;
-  touch-action: pan-x;
+  /* 触屏滚动由 pointer 状态机 1:1 接管（4px 起滚 + 惯性），绕开浏览器窄条原生滚动的起滚死区 */
+  touch-action: none;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
 }
 
 .touch-bar__track::-webkit-scrollbar {
@@ -367,6 +503,7 @@ onBeforeUnmount(stopRepeat)
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
+  touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -384,9 +521,25 @@ onBeforeUnmount(stopRepeat)
   min-width: 38px;
 }
 
-.touch-bar__key:active {
+/* 智能推荐槽位：固定宽度 + 柔和主题强调面，内容变化时不引起后面常规按钮抖动 */
+.touch-bar__key--smart {
+  min-width: 38px;
+  padding: 0 5px;
+  background: var(--accent-face);
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.touch-bar__key.is-pressed,
+:where(html.is-hoverable) .touch-bar__key:active {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.touch-bar__key--smart.is-pressed,
+:where(html.is-hoverable) .touch-bar__key--smart:active {
+  background: var(--accent-face-hover);
+  color: var(--accent-text);
 }
 
 .touch-bar__sep,
@@ -404,6 +557,11 @@ onBeforeUnmount(stopRepeat)
   color: var(--text-dim);
 }
 
+.touch-bar__dismiss:active {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
 /* 手机横屏：切换为右侧竖排轨，0 像素垂直高度消耗 */
 .touch-accessory-bar.is-vertical {
   flex-direction: column;
@@ -414,7 +572,7 @@ onBeforeUnmount(stopRepeat)
   padding: var(--workspace-pad, 8px) 3px;
   border-top: none;
   border-left: 1px solid var(--border);
-  touch-action: pan-y;
+  touch-action: none;
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__track {
@@ -422,7 +580,7 @@ onBeforeUnmount(stopRepeat)
   width: 100%;
   overflow-x: hidden;
   overflow-y: auto;
-  touch-action: pan-y;
+  touch-action: none;
   overscroll-behavior-y: contain;
 }
 
@@ -435,6 +593,11 @@ onBeforeUnmount(stopRepeat)
 
 .touch-accessory-bar.is-vertical .touch-bar__key--ctrl.is-wide {
   font-size: 10px;
+}
+
+.touch-accessory-bar.is-vertical .touch-bar__key--smart {
+  font-size: 11px;
+  padding: 0 2px;
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__sep,
