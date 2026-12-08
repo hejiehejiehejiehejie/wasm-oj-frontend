@@ -159,6 +159,19 @@ export function installPasteIndentGuard(editor, host) {
   /** 刚按过键 = 这一发是真人敲的 */
   const typedRecently = () => now() - lastKeydownAt < KEYDOWN_GRACE_MS
 
+  /** 诊断用：隐藏 textarea 的长度与选区，只读不改状态 */
+  function taInfo() {
+    const ta = host.querySelector('textarea.inputarea')
+    return ta ? ` ta=${ta.value.length}/${ta.selectionStart}/${ta.selectionEnd}` : ' ta=-'
+  }
+
+  /** 诊断用：编辑器当前光标与主选区是否为空 */
+  function posInfo() {
+    const pos = editor.getPosition()
+    const sel = editor.getSelection()
+    return ` pos=${pos ? `${pos.lineNumber}:${pos.column}` : '-'} empty=${sel?.isEmpty() ? 1 : 0}`
+  }
+
   /**
    * 这一发输入该不该由我们接手。
    *
@@ -207,7 +220,7 @@ export function installPasteIndentGuard(editor, host) {
     diag(
       `bi type=${event.inputType} len=${data.length} nl=${data.includes('\n') ? 1 : 0} can=${
         event.cancelable ? 1 : 0
-      } take=${take ? 1 : 0}`,
+      } comp=${event.isComposing ? 1 : 0}${posInfo()}${taInfo()} take=${take ? 1 : 0}`,
     )
     if (!take) return
     event.preventDefault()
@@ -220,8 +233,14 @@ export function installPasteIndentGuard(editor, host) {
     diag(`in type=${event.inputType} len=${data.length} nl=${data.includes('\n') ? 1 : 0}`)
   }
 
-  function onKeyDown() {
+  function onKeyDown(event) {
     lastKeydownAt = now()
+    if (DIAG) {
+      const tag = event.target?.tagName?.toLowerCase() ?? '-'
+      diag(
+        `kd key=${event.key} code=${event.keyCode} comp=${event.isComposing ? 1 : 0} tgt=${tag}${posInfo()}${taInfo()}`,
+      )
+    }
   }
 
   handlers.add(onTextUpdate)
