@@ -2449,10 +2449,7 @@ onBeforeUnmount(() => {
          .workspace 之前。非全屏或设置里关掉时不渲染、不占一行高度。 -->
     <FullscreenStatusBar v-if="isFullscreen && showFullscreenStatusBar" />
 
-    <div
-      class="app-body"
-      :class="{ 'is-bar-vertical': showTouchAccessoryBar && accessoryVertical }"
-    >
+    <div class="app-body">
       <main
         ref="workspace"
         class="workspace"
@@ -2467,7 +2464,25 @@ onBeforeUnmount(() => {
            点它等于「收起抽屉」，与侧栏底栏那枚箭头是同一个动作（都是 togglePanel）。 -->
       <div class="drawer-scrim" aria-hidden="true" @click="togglePanel()"></div>
 
-      <section class="pane pane--editor" :class="{ 'is-split': paneSplit }" :style="editorPaneStyle">
+      <section
+        class="pane pane--editor"
+        :class="{
+          'is-split': paneSplit,
+          'is-has-vertical-bar': showTouchAccessoryBar && accessoryVertical,
+          'is-bar-right': panelPosition === 'right',
+        }"
+        :style="editorPaneStyle"
+      >
+        <!-- 手机/平板横屏竖排快捷栏：贴在编辑区靠近侧边栏的一侧（被活动栏/侧栏隔开屏幕物理边缘 ≥58px），
+             彻底避开设备边缘防误触区与系统侧滑返回热区，且随侧栏左右停靠自动换边。 -->
+        <TouchAccessoryBar
+          v-if="showTouchAccessoryBar && accessoryVertical"
+          :language="activeLanguage"
+          vertical
+          :smart-keys="activeSmartKeys"
+          @action="onTouchAccessoryAction"
+          @dismiss="dismissTouchKeyboard"
+        />
         <EditorPaneGrid
           ref="editorPane"
           :settings="editorSettings"
@@ -2606,9 +2621,9 @@ onBeforeUnmount(() => {
       </main>
 
       <TouchAccessoryBar
-        v-if="showTouchAccessoryBar"
+        v-if="showTouchAccessoryBar && !accessoryVertical"
         :language="activeLanguage"
-        :vertical="accessoryVertical"
+        :vertical="false"
         :smart-keys="activeSmartKeys"
         @action="onTouchAccessoryAction"
         @dismiss="dismissTouchKeyboard"
@@ -2884,10 +2899,6 @@ html[data-ambient='off'] .app {
   flex-direction: column;
 }
 
-.app-body.is-bar-vertical {
-  flex-direction: row;
-}
-
 /* 停靠键盘视口恢复后的极小悬浮唤起钮：锚在编辑区右下角，半透明去线框，不抢代码视野 */
 .touch-accessory-recall {
   position: absolute;
@@ -3045,6 +3056,31 @@ html[data-ambient='off'] .app {
 .pane--editor.is-split {
   background: transparent;
   box-shadow: none;
+}
+
+/* 横屏竖排快捷栏嵌在编辑区靠近侧边栏的一侧：用 --island-gap 拉开与代码岛的 6px 缝，
+   两者各自保持 10px 圆角岛面，不把快捷栏顶到屏幕最外缘（避开系统边缘防误触与侧滑返回）。 */
+.pane--editor.is-has-vertical-bar {
+  gap: var(--island-gap);
+  box-shadow: none;
+}
+
+.pane--editor.is-has-vertical-bar.is-bar-right {
+  flex-direction: row-reverse;
+}
+
+.pane--editor.is-has-vertical-bar > :deep(.touch-accessory-bar.is-vertical) {
+  flex: 0 0 auto;
+}
+
+.pane--editor.is-has-vertical-bar:not(.is-split) > :deep(.editor-grid) {
+  border-radius: var(--island-radius);
+  overflow: hidden;
+  box-shadow: var(--island-ambient, none);
+}
+
+.pane--editor.is-has-vertical-bar:not(.is-split)::after {
+  display: none;
 }
 
 /* 编辑区的岛沿：画在**内侧**（贴 padding-box，圆角 10px 与本栏一致），与分屏窗格、侧栏

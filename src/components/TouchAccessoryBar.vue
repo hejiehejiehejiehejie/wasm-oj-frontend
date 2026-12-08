@@ -832,18 +832,18 @@ onBeforeUnmount(() => {
   color: var(--text);
 }
 
-/* 手机横屏：切换为右侧竖排轨，0 像素垂直高度消耗 */
+/* 手机/平板横屏：切换为独立圆角竖排轨（嵌在编辑区靠侧边栏一侧，被活动栏/侧栏隔开屏幕边缘 ≥58px，避开防误触） */
 .touch-accessory-bar.is-vertical {
   flex-direction: column;
   width: 42px;
   height: 100%;
   min-height: 0;
   max-height: 100%;
-  /* 底端就是键盘上沿：只留 6px 呼吸，键盘弹起时用 cushion（防 OEM 输入法顶边压住），
-     不再叠加 workspace-pad，否则收起键盘按钮离键盘太远 */
-  padding: var(--workspace-pad, 8px) 4px max(6px, var(--touch-bar-bottom-cushion, 0px));
+  /* 独立竖岛上下各留 6px 呼吸，键盘弹起时底端用 cushion（防 OEM 输入法顶边压住） */
+  padding: 6px 4px max(6px, var(--touch-bar-bottom-cushion, 0px));
   border: none;
-  border-radius: var(--island-radius) 0 0 var(--island-radius);
+  border-radius: var(--island-radius);
+  box-shadow: var(--island-rim);
   touch-action: none;
 }
 
@@ -878,13 +878,5 @@ onBeforeUnmount(() => {
 
 .touch-accessory-bar.is-vertical .touch-bar__sep {
   margin: 3px 0;
-}
-
-/* 全屏横屏下右侧可能有挖孔安全区，竖轨自动让出 */
-@media (display-mode: fullscreen) and (orientation: landscape) {
-  .touch-accessory-bar.is-vertical {
-    width: calc(42px + env(safe-area-inset-right, 0px));
-    padding-right: calc(3px + env(safe-area-inset-right, 0px));
-  }
 }
 </style>
