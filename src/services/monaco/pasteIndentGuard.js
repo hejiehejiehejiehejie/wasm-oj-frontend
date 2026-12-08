@@ -230,7 +230,22 @@ export function installPasteIndentGuard(editor, host) {
   /** 只诊断，不接管：用来判断「beforeinput 压根没派发、只有 input」这种真机情形 */
   function onInputForDiag(event) {
     const data = typeof event.data === 'string' ? event.data : ''
-    diag(`in type=${event.inputType} len=${data.length} nl=${data.includes('\n') ? 1 : 0}`)
+    diag(
+      `in type=${event.inputType} len=${data.length} nl=${data.includes('\n') ? 1 : 0}${posInfo()}${taInfo()}`,
+    )
+  }
+
+  /**
+   * 只诊断，不接管：Monaco 的 textarea 通道在组字期间（`_currentComposition` 非空）会
+   * **整段忽略 input 事件**（见 textAreaEditContextInput.js 的 onInput 早退），只认
+   * compositionupdate / compositionend。软键盘删字若只派发 input、不派发 composition 事件，
+   * 就会被无声吞掉。真机排障时必须能看到组字何时开始、何时结束。
+   */
+  function onCompositionForDiag(event) {
+    const data = typeof event.data === 'string' ? event.data : ''
+    const tag =
+      event.type === 'compositionstart' ? 'cs' : event.type === 'compositionupdate' ? 'cu' : 'ce'
+    diag(`${tag} len=${data.length}${posInfo()}${taInfo()}`)
   }
 
   function onKeyDown(event) {
@@ -246,7 +261,12 @@ export function installPasteIndentGuard(editor, host) {
   handlers.add(onTextUpdate)
   host.addEventListener('keydown', onKeyDown, true)
   host.addEventListener('beforeinput', onBeforeInput, true)
-  if (DIAG) host.addEventListener('input', onInputForDiag, true)
+  if (DIAG) {
+    host.addEventListener('input', onInputForDiag, true)
+    host.addEventListener('compositionstart', onCompositionForDiag, true)
+    host.addEventListener('compositionupdate', onCompositionForDiag, true)
+    host.addEventListener('compositionend', onCompositionForDiag, true)
+  }
 
   // 记录「最后聚焦的编辑器」：真机上 hasTextFocus() 不一定可信
   const focusSub = editor.onDidFocusEditorText(() => {
@@ -270,6 +290,11 @@ export function installPasteIndentGuard(editor, host) {
     focusSub.dispose()
     host.removeEventListener('keydown', onKeyDown, true)
     host.removeEventListener('beforeinput', onBeforeInput, true)
-    if (DIAG) host.removeEventListener('input', onInputForDiag, true)
+    if (DIAG) {
+      host.removeEventListener('input', onInputForDiag, true)
+      host.removeEventListener('compositionstart', onCompositionForDiag, true)
+      host.removeEventListener('compositionupdate', onCompositionForDiag, true)
+      host.removeEventListener('compositionend', onCompositionForDiag, true)
+    }
   }
 }

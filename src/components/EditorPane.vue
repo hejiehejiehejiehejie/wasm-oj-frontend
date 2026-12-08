@@ -38,6 +38,7 @@ import {
 } from '../services/monaco/syntaxDiagnostics.js'
 import { installPasteIndentGuard } from '../services/monaco/pasteIndentGuard.js'
 import { installFirefoxCompositionBridge } from '../services/monaco/firefoxCompositionBridge.js'
+import { installLineStartBackspaceGuard } from '../services/monaco/lineStartBackspaceGuard.js'
 import { updateActiveSmartKeys } from '../services/smartKeys.js'
 import {
   activeViewIdIn,
@@ -331,6 +332,12 @@ async function openNodeById(id) {
  * 只影响「整段文本一次性灌进来」那几百毫秒，键盘 Ctrl+V / 菜单粘贴都不经过它。
  */
 let releasePasteGuard = null
+
+/**
+ * 行首退格守卫：Firefox 安卓的软退格会以「组字中的 input」到达，组字标志没清时
+ * Monaco 会把这一发删除整个丢掉（见 services/monaco/lineStartBackspaceGuard.js）。
+ */
+let releaseLineStartBackspaceGuard = null
 
 // ------------------------------------------------------------ 题解（.md）
 // 题解不判题、只编辑，于是多出一行工具栏（视图模式）与一块预览面板。
@@ -817,6 +824,9 @@ onMounted(() => {
   // 手机输入法的粘贴是逐行 IME 提交，行间的回车会把缩进越叠越深（见该文件头）
   releasePasteGuard = installPasteIndentGuard(instance, host.value)
 
+  // 行首软退格：组字标志没清时 Monaco 会忽略这次删除（见该文件头）
+  releaseLineStartBackspaceGuard = installLineStartBackspaceGuard(instance, host.value)
+
   // 启动时安静挂上当前 model（不抢焦点；会话恢复已建好 model）
   if (paneActiveId.value) {
     const model = modelManager.getExistingModel(paneActiveId.value)
@@ -904,6 +914,8 @@ onBeforeUnmount(() => {
   stopBackFullscreen()
   releasePasteGuard?.()
   releasePasteGuard = null
+  releaseLineStartBackspaceGuard?.()
+  releaseLineStartBackspaceGuard = null
   // 卸载前把本窗格当前文件的光标 / 滚动 / 折叠存回全局表（按 fileId，跨窗格共享）。
   // 关窗格 / 合并窗格 / 切换工作区都会真的卸载窗格，不存的话再打开就跳回文件开头。
   const leaving = editor.value
