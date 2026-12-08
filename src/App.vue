@@ -1,6 +1,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppDialog from './components/AppDialog.vue'
+import AppIcon from './components/AppIcon.vue'
 import EditorPaneGrid from './components/EditorPaneGrid.vue'
 import FullscreenStatusBar from './components/FullscreenStatusBar.vue'
 import TouchAccessoryBar from './components/TouchAccessoryBar.vue'
@@ -423,6 +424,9 @@ const {
 // 显隐按「触屏 + 焦点在 Monaco 编辑区 + 未被收键盘抑制」判定，同时兼容停靠键盘与悬浮键盘。
 const editorFocused = ref(false)
 const accessorySuppressed = ref(false)
+// 停靠键盘视口恢复（可能是返回键收起，也可能是切到悬浮模式）：收起整栏并在编辑区右下角留极小唤起钮，
+// 滑代码/点外部随焦点清除自动消失，切悬浮模式点一下或直接敲字/点正文即刻展开。
+const accessoryRecallable = ref(false)
 const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
 const windowHeight = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
 
@@ -446,7 +450,10 @@ function onEditorFocusIn(event) {
   const inEditor =
     event.target instanceof Element && Boolean(event.target.closest('.monaco-editor'))
   editorFocused.value = inEditor
-  if (inEditor) accessorySuppressed.value = false
+  if (inEditor) {
+    accessorySuppressed.value = false
+    accessoryRecallable.value = false
+  }
 }
 
 function onEditorFocusOut() {
@@ -455,21 +462,23 @@ function onEditorFocusOut() {
   // 避免悬浮键盘下换光标时快捷栏闪一下并丢掉滚动位置。切到其它输入框或点收键盘仍会立即生效。
   focusOutTimer = window.setTimeout(() => {
     focusOutTimer = 0
-    editorFocused.value = isFocusedInEditor()
+    const focused = isFocusedInEditor()
+    editorFocused.value = focused
+    if (!focused) accessoryRecallable.value = false
   }, 60)
 }
 
-// 停靠键盘弹起时解除抑制并同步焦点；停靠键盘经返回键 / 键盘自带收起键关闭时
-// （keyboardUp: true → false），安卓浏览器常保留编辑区焦点且不派发 blur，这里立刻抑制快捷栏
-// 使其随键盘同步消失。若用户实际是把停靠键盘切到悬浮模式，下次敲字（modelManager.onDidEdit）
-// 或轻点正文（-monaco-gesturetap）会自动把快捷栏重新拉起；本就处于悬浮模式时 keyboardUp
-// 恒为 false，不触发本分支。
+// 停靠键盘弹起时解除抑制并同步焦点；停靠键盘视口恢复（keyboardUp: true → false）时立刻收起整栏
+// 并切到可唤起小钮态（accessoryRecallable）：返回键收键盘后滑代码/点外部会自动消失，
+// 切到悬浮模式则可一键唤起，或直接敲字（onDidEdit）/ 轻点正文（-monaco-gesturetap）自动展开。
 watch(keyboardUp, (up, prev) => {
   if (up) {
     accessorySuppressed.value = false
+    accessoryRecallable.value = false
     editorFocused.value = isFocusedInEditor()
   } else if (prev) {
     accessorySuppressed.value = true
+    accessoryRecallable.value = editorFocused.value && isFocusedInEditor()
   }
 })
 
@@ -479,6 +488,13 @@ function onEditorGestureTap(event) {
     event.target instanceof Element && Boolean(event.target.closest('.monaco-editor'))
   if (!inEditor) return
   accessorySuppressed.value = false
+  accessoryRecallable.value = false
+  editorFocused.value = true
+}
+
+function recallTouchAccessoryBar() {
+  accessorySuppressed.value = false
+  accessoryRecallable.value = false
   editorFocused.value = true
 }
 
@@ -487,6 +503,15 @@ const showTouchAccessoryBar = computed(
     keyboardMode.value &&
     editorFocused.value &&
     !accessorySuppressed.value &&
+    !mdFullscreen.value,
+)
+
+const showTouchAccessoryRecall = computed(
+  () =>
+    keyboardMode.value &&
+    editorFocused.value &&
+    accessorySuppressed.value &&
+    accessoryRecallable.value &&
     !mdFullscreen.value,
 )
 
@@ -507,6 +532,7 @@ function dismissTouchKeyboard() {
     focusOutTimer = 0
   }
   accessorySuppressed.value = true
+  accessoryRecallable.value = false
   const activeEl = document.activeElement
   if (activeEl instanceof HTMLElement && activeEl !== document.body) {
     activeEl.blur()
@@ -1770,6 +1796,7 @@ const staleNodeIds = new Set()
 const stopEditWatch = modelManager.onDidEdit((id) => {
   if (accessorySuppressed.value && isFocusedInEditor()) {
     accessorySuppressed.value = false
+    accessoryRecallable.value = false
     editorFocused.value = true
   }
   staleNodeIds.add(id)
@@ -2480,6 +2507,18 @@ onBeforeUnmount(() => {
              不用视口右下角：侧边栏可停靠右侧，浮层会盖在侧栏上。
              入口只有 services/notifications.js 的 notify()，谁都能发 -->
         <NotificationCenter />
+        <!-- 停靠键盘视口恢复后的极小唤起钮（方案 1）：切悬浮键盘一键恢复快捷栏，返回键退出后随滚屏/失焦自动消失 -->
+        <button
+          v-if="showTouchAccessoryRecall"
+          type="button"
+          class="touch-accessory-recall"
+          :aria-label="t('app.touchBar.recall')"
+          :title="t('app.touchBar.recall')"
+          @mousedown.prevent
+          @click="recallTouchAccessoryBar"
+        >
+          <AppIcon name="keyboard" :size="15" />
+        </button>
       </section>
 
       <!-- 折叠态的分隔条上不再画那三点抓手（2026-10-22 用户要求去掉，见样式表里
@@ -2847,6 +2886,36 @@ html[data-ambient='off'] .app {
 
 .app-body.is-bar-vertical {
   flex-direction: row;
+}
+
+/* 停靠键盘视口恢复后的极小悬浮唤起钮：锚在编辑区右下角，半透明去线框，不抢代码视野 */
+.touch-accessory-recall {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 18;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-raised) 84%, transparent);
+  color: var(--text-dim);
+  box-shadow: var(--menu-shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: background-color 0.08s var(--ease-fade), color 0.08s var(--ease-fade);
+}
+
+.touch-accessory-recall:active {
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
 .workspace {

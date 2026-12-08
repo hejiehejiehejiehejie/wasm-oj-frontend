@@ -305,7 +305,8 @@ export function useMobileKeyboard() {
     startY = touch ? touch.clientY : 0
     panning = false
     touchInAccessory =
-      event.target instanceof Element && Boolean(event.target.closest('.touch-accessory-bar'))
+      event.target instanceof Element &&
+      Boolean(event.target.closest('.touch-accessory-bar, .touch-accessory-recall'))
     keyboardUpAtTouchStart = keyboardUp.value
     const current = document.activeElement
     focusBeforeTouch = current instanceof HTMLElement && current !== document.body ? current : null
@@ -328,10 +329,10 @@ export function useMobileKeyboard() {
     if (
       isEditable(current) &&
       !isTouchOn(event, current) &&
-      // 选区手柄与编码快捷栏上的按下不是「点别处」：别把编辑器 blur 掉（悬浮键盘下尤其如此）
+      // 选区手柄、编码快捷栏及其唤起钮上的按下不是「点别处」：别把编辑器 blur 掉（悬浮键盘下尤其如此）
       !(
         event.target instanceof Element &&
-        event.target.closest('.selection-handle, .touch-accessory-bar')
+        event.target.closest('.selection-handle, .touch-accessory-bar, .touch-accessory-recall')
       ) &&
       (!keyboardUpAtTouchStart || inNativeFocus(current))
     ) {
