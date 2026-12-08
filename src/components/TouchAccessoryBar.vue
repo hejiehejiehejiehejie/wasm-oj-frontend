@@ -548,7 +548,7 @@ onBeforeUnmount(() => {
       @mousedown.prevent
       @click="onDismissClick"
     >
-      <AppIcon name="chevron" :size="15" />
+      <AppIcon name="keyboard-hide" :size="16" />
     </button>
   </div>
 </template>
