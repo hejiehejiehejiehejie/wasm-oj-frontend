@@ -108,33 +108,6 @@ function detectBrowserPlatform() {
 }
 
 /**
- * 触屏 / 移动设备（含伪装成桌面的平板）：只用于决定 Monaco 的输入通道。
- *
- * EditContext 通道在安卓 / 鸿蒙的第三方输入法下会丢组字最后一帧（普通 input 正常），
- * 触屏端要退回隐藏 textarea（见 editorOptions.js 的 editContext）。
- * 判据不能只看 UA：平板横屏或开「桌面版网页」时 UA 常伪装成 X11 / Macintosh；
- * 也不能只看 pointer: coarse：接了鼠标的平板会变成 fine。三条任一命中即按触屏处理：
- *   1. UA 带移动 / 平板 / 鸿蒙标记
- *   2. 主指针是 coarse
- *   3. 有触点，且 UA 是 Linux / Macintosh（桌面模式伪装的平板）
- * 纯键鼠桌面（无触点、fine 指针）不命中，继续用 EditContext。
- */
-export const IS_TOUCH_DEVICE = detectTouchDevice()
-
-function detectTouchDevice() {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined') return false
-  const ua = navigator.userAgent || ''
-  if (/Android|HarmonyOS|OpenHarmony|Mobile|Tablet|iPad|iPhone|iPod/i.test(ua)) return true
-  if (
-    typeof window.matchMedia === 'function' &&
-    window.matchMedia('(pointer: coarse)').matches
-  ) {
-    return true
-  }
-  return (navigator.maxTouchPoints ?? 0) > 0 && /Linux|Macintosh/i.test(ua)
-}
-
-/**
  * 把「跑在哪类设备上」写进 `<html data-platform>`，供 CSS 按平台分岔（2026-12-02 加）。
  *
  * 目前唯一消费方是 App.vue 的 `.app` 顶部避让：安卓上 `env(safe-area-inset-top)`

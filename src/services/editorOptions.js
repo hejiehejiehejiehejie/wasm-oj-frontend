@@ -13,8 +13,6 @@
  * 第三处是 cursorSmoothCaretAnimation（2026-11-14 用户要求默认关），理由同它自己那行。
  */
 
-import { IS_TOUCH_DEVICE } from './platform.js'
-
 /** 主题决定整套界面配色（见 styles/base.css 的变量）。
  *  每一套主题有两个身份，必须分开看：
  *    · `id` —— 具体配色方案的存档值，同时是 `<html data-theme>` 的取值与 Monaco 自定义主题名
@@ -600,11 +598,9 @@ export function editorOptions(
     // 顺带把 Shift+F10 / Menu 键那条键盘路也关掉（同一个开关，那条路捕获监听够不到）。
     // 它**不影响**我们那份菜单：菜单内容与两条拦截都在 `useEditorMenu.js`，与这个选项无关。
     contextmenu: false,
-    // 输入通道：触屏设备（含伪装成桌面的平板）的第三方输入法在 NativeEditContext 下会丢
-    // 组字的最后一个字符（普通输入框正常）；退回 Monaco 的 textarea 通道可绕开这条链路。
-    // 手机输入法的整段粘贴由 pasteIndentGuard 的 textarea / beforeinput 分支接管。
-    // 纯键鼠桌面继续用 EditContext，不改变既有输入体验。
-    editContext: !IS_TOUCH_DEVICE,
+    // 输入通道：保持 Monaco 默认的 EditContext（Firefox 不支持时它会自动回退 textarea）。
+    // 之前按触屏强制回退 textarea 会把 Chrome 也拖进 Firefox 那条组字滞后的路，已撤回。
+    editContext: true,
     // 编辑
     wordWrap: settings.wordWrap,
     wordWrapColumn: settings.wordWrapColumn,
