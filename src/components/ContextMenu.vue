@@ -194,6 +194,8 @@ function select(item) {
   visibility: hidden;
   /* 匣比菜单矮时（矮窗口 / 键盘顶起来）usePopoverLayer 会压一个 max-height，这里负责滚 */
   overflow-y: auto;
+  /* 滚到边界别再带着背后的页面一起滚 */
+  overscroll-behavior: contain;
   /* 弹开时从鼠标点那个角长出来（模板同）。被匣到锚点上方时翻到下半边，见 --flip */
   transform-origin: top left;
 }
@@ -274,6 +276,19 @@ function select(item) {
 :where(html.is-hoverable) .context-menu__item:hover:not(:disabled) {
   background: var(--menu-hover-bg);
   color: var(--menu-hover-text);
+}
+
+/* 触屏没有悬停：按下就给同样的反馈 */
+.context-menu__item:active:not(:disabled) {
+  background: var(--menu-hover-bg);
+  color: var(--menu-hover-text);
+}
+
+/* 粗指针设备：条目提到 38px，手指点得中 */
+@media (pointer: coarse) {
+  .context-menu__item {
+    min-height: 38px;
+  }
 }
 
 /* 悬停时快捷键也跟着提亮一档 —— 深蓝底上原本那档灰会糊掉 */

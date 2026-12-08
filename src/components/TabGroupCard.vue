@@ -13,6 +13,7 @@
  */
 import { ref, watch } from 'vue'
 import { usePopoverLayer } from '../composables/usePopoverLayer.js'
+import MenuScrim from './MenuScrim.vue'
 import { t } from '../i18n/index.js'
 import {
   GROUP_COLORS,
@@ -76,6 +77,8 @@ async function action(id) {
 
 <template>
   <Teleport to="body">
+    <!-- 与右键菜单同口径：卡片一开，底下整页不响应点击 / 滚动 -->
+    <MenuScrim :z="119" />
     <div
       ref="root"
       class="tab-group-card"
@@ -148,6 +151,8 @@ async function action(id) {
   visibility: hidden;
   /* 匣比卡片矮时（矮窗口 / 键盘顶起来）usePopoverLayer 会压一个 max-height，这里负责滚 */
   overflow-y: auto;
+  /* 滚到边界别再带着背后的页面一起滚 */
+  overscroll-behavior: contain;
   transform-origin: top left;
 }
 
@@ -248,6 +253,24 @@ async function action(id) {
 :where(html.is-hoverable) .tab-group-card__item:hover {
   background: var(--menu-hover-bg);
   color: var(--menu-hover-text);
+}
+
+/* 触屏没有悬停：按下就给同样的反馈 */
+.tab-group-card__item:active {
+  background: var(--menu-hover-bg);
+  color: var(--menu-hover-text);
+}
+
+/* 粗指针设备：条目与色点都放大到手指能稳稳点中的尺寸 */
+@media (pointer: coarse) {
+  .tab-group-card__item {
+    min-height: 38px;
+  }
+
+  .tab-group-card__color {
+    width: 28px;
+    height: 28px;
+  }
 }
 
 .tab-group-card__divider {

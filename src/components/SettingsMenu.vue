@@ -587,9 +587,9 @@ function inSubmenuCorridor(event) {
  */
 function onRowPointerEnter(event, index) {
   cancelClose()
-  activeIndex.value = index
-  // 空串的平台（老浏览器 / 合成事件）按鼠标算，与下面 onRootPointerLeave 同一条口径
+  // 触屏的 pointerenter 是 touchstart 带出来的：不记高亮，免得松手后 .is-active 残留
   if (event?.pointerType && event.pointerType !== 'mouse') return
+  activeIndex.value = index
   const row = rows.value[index]
   if (row?.kind === 'radio' || row?.kind === 'cloud') {
     openSubmenuAt(index)
@@ -624,9 +624,21 @@ function blocksSubmenu(event) {
  * `activeIndex` 于是停在半路那一行上。进了二级就没有「指针底下的一级行」了，
  * 高亮该回到这个二级的主人身上 —— 否则一级会亮着一行与当前操作无关的项。
  */
-function onSubmenuPointerEnter(index) {
+function onSubmenuPointerEnter(event, index) {
   cancelClose()
+  if (event?.pointerType && event.pointerType !== 'mouse') return
   activeIndex.value = index
+}
+
+/** 二级里的主题芯片 / 普通选项：触屏残留的高亮同样要挡掉（见 onRowPointerEnter） */
+function onThemeOptionPointerEnter(event, index) {
+  if (event?.pointerType && event.pointerType !== 'mouse') return
+  subActiveIndex.value = index
+}
+
+function onOptionPointerEnter(event, index) {
+  if (event?.pointerType && event.pointerType !== 'mouse') return
+  subActiveIndex.value = index
 }
 
 /**
@@ -973,7 +985,7 @@ function currentOption(row) {
               role="menu"
               :aria-label="t(row.labelKey)"
               @keydown="onRootKeydown"
-              @pointerenter="onSubmenuPointerEnter(index)"
+              @pointerenter="onSubmenuPointerEnter($event, index)"
               @pointerleave="onRootPointerLeave"
             >
               <!-- 主题：10 档横排成两行（深色一行、浅色一行）。竖排列表在这里会长到
@@ -993,7 +1005,7 @@ function currentOption(row) {
                     :aria-checked="row.current ? option.id === row.current() : undefined"
                     tabindex="-1"
                     @click.stop="pickOption(row, option)"
-                    @pointerenter="subActiveIndex = themeOptionIndex(option)"
+                    @pointerenter="onThemeOptionPointerEnter($event, themeOptionIndex(option))"
                   >
                     {{ optionLabel(option) }}
                   </button>
@@ -1014,7 +1026,7 @@ function currentOption(row) {
                   :aria-checked="row.current ? option.id === row.current() : undefined"
                   tabindex="-1"
                   @click.stop="pickOption(row, option)"
-                  @pointerenter="subActiveIndex = optionIndex"
+                  @pointerenter="onOptionPointerEnter($event, optionIndex)"
                 >
                   <!-- 打勾位常驻（哪怕这一档没选中也占位），选中的标记出现时文字不横向弹跳。
                        设置分类那几档带图标：图标就占这一格 —— 它本来对分类永远空着，
@@ -1043,7 +1055,7 @@ function currentOption(row) {
               role="group"
               :aria-label="t(row.labelKey)"
               @keydown="onRootKeydown"
-              @pointerenter="onSubmenuPointerEnter(index)"
+              @pointerenter="onSubmenuPointerEnter($event, index)"
               @pointerleave="onRootPointerLeave"
               @click.stop
             >
@@ -1338,6 +1350,8 @@ function currentOption(row) {
  */
 .settings-menu--scroll {
   overflow-y: auto;
+  /* 滚到边界别再带着背后的页面一起滚 */
+  overscroll-behavior: contain;
 }
 
 @keyframes settings-menu-in {
@@ -1379,6 +1393,18 @@ function currentOption(row) {
 :where(html.is-hoverable) .settings-menu__item:hover:not(:disabled) {
   background: var(--menu-hover-bg);
   color: var(--menu-hover-text);
+}
+
+/* 粗指针设备：条目与步进器都放大到手指能稳稳点中的尺寸 */
+@media (pointer: coarse) {
+  .settings-menu__item {
+    min-height: 38px;
+  }
+
+  .settings-menu__step {
+    width: 28px;
+    height: 28px;
+  }
 }
 
 .settings-menu__item:focus-visible {

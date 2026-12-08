@@ -181,6 +181,15 @@ function onFloatPointerDown(event) {
   const el = floatEl.value
   const grid = gridEl.value
   if (!el || !grid) return
+  // 用例列表自己可以滚动时，从它身上按下是滚列表，不是拖岛
+  const scrollBox =
+    event.target instanceof Element ? event.target.closest('.tests-rail__cases') : null
+  if (
+    scrollBox &&
+    (scrollBox.scrollHeight > scrollBox.clientHeight + 1 ||
+      scrollBox.scrollWidth > scrollBox.clientWidth + 1)
+  )
+    return
   floatDockReady.value = false
   document.body.classList.remove('is-tests-drop-sidebar')
   const stage = grid.getBoundingClientRect()
@@ -207,7 +216,9 @@ function onFloatPointerMove(event) {
   const dx = event.clientX - floatDrag.x
   const dy = event.clientY - floatDrag.y
   if (!floatDrag.moved) {
-    if (Math.hypot(dx, dy) < FLOAT_DRAG_THRESHOLD) return
+    // 触屏手指抖动比鼠标大：阈值单独放宽到 10px
+    const threshold = event.pointerType === 'mouse' ? FLOAT_DRAG_THRESHOLD : 10
+    if (Math.hypot(dx, dy) < threshold) return
     floatDrag.moved = true
     floatDragging.value = true
     try {
@@ -235,12 +246,26 @@ function onFloatPointerMove(event) {
 
 /** 拖拽松手后浏览器会补一发 click：捕获阶段吞掉，避免顺手展开 / 切样例 */
 function suppressFloatClick() {
-  const stop = (event) => {
-    event.stopPropagation()
-    event.preventDefault()
+  let timer = 0
+  let swallow = null
+  const cleanup = () => {
+    if (!swallow) return
+    window.removeEventListener('click', swallow, true)
+    window.removeEventListener('pointerdown', onDownCapture, true)
+    window.clearTimeout(timer)
+    swallow = null
   }
-  window.addEventListener('click', stop, true)
-  window.setTimeout(() => window.removeEventListener('click', stop, true), 0)
+  const onDownCapture = () => cleanup()
+  swallow = (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    cleanup()
+  }
+  window.addEventListener('click', swallow, true)
+  // 下一次按下就收网：这一发手势已经彻底过去，别误吞新点击
+  window.addEventListener('pointerdown', onDownCapture, true)
+  // 有些平台不补 click：350ms 兜底
+  timer = window.setTimeout(cleanup, 350)
 }
 
 function onFloatPointerUp(event) {
@@ -308,7 +333,7 @@ function onFloatPointerUp(event) {
   floatDrag = null
 }
 
-/** 触屏上滑到系统手势区等情况会被浏览器 pointercancel：只收尾，不吸附、不落位 */
+/** 触屏上滑到系统手势区等情况会被浏览器 pointercancel：收尾并吸回边缘 */
 function onFloatPointerCancel(event) {
   if (!floatDrag || event.pointerId !== floatDrag.id) return
   const el = floatEl.value
@@ -326,6 +351,8 @@ function onFloatPointerCancel(event) {
   window.removeEventListener('pointerup', onFloatPointerUp)
   window.removeEventListener('pointercancel', onFloatPointerCancel)
   floatDrag = null
+  // 指针可能停在半路：按当前锚点重新吸回边缘，别让岛悬在半空
+  placeFloat()
 }
 
 /** 外壳空白 / 读数区单击：第一下只冒「再次点击展开」气泡，第二下才展开 */
@@ -652,7 +679,7 @@ onBeforeUnmount(() => {
   clearToggleHint()
   window.removeEventListener('pointermove', onFloatPointerMove)
   window.removeEventListener('pointerup', onFloatPointerUp)
-  window.removeEventListener('pointercancel', onFloatPointerUp)
+  window.removeEventListener('pointercancel', onFloatPointerCancel)
   floatDrag = null
   floatObserver?.disconnect()
   floatObserver = null
@@ -694,6 +721,8 @@ function beginResize(event, splitter) {
   drag = {
     id: splitter.id,
     axis: splitter.axis,
+    // 多指时只有起手那根手指能改比例（另一根按下的 pointermove 一律忽略）
+    pointerId: event.pointerId,
     left: rect.left + (region.x / 100) * rect.width,
     top: rect.top + (region.y / 100) * rect.height,
     width: (region.w / 100) * rect.width,
@@ -718,7 +747,7 @@ function beginResize(event, splitter) {
 }
 
 function onResizeMove(event) {
-  if (!drag) return
+  if (!drag || event.pointerId !== drag.pointerId) return
   const ratio =
     drag.axis === 'y'
       ? (event.clientY - drag.top) / drag.height
@@ -756,7 +785,9 @@ function onResizeVisibility() {
   if (document.visibilityState === 'hidden') endResize()
 }
 
-function endResize() {
+function endResize(event) {
+  // 只认起手那根手指的抬手（blur / visibilitychange 没有 event，照常收尾）
+  if (drag && event?.pointerId != null && event.pointerId !== drag.pointerId) return
   drag = null
   resizingId.value = null
   endPaneResize()
@@ -878,6 +909,7 @@ defineExpose({
   exportImage: () => focusedPane()?.exportImage(),
   focus: () => focusedPane()?.focus(),
   openNode: (id) => focusedPane()?.openNode(id),
+  execTouchKey: (payload) => focusedPane()?.execTouchKey?.(payload),
 })
 </script>
 
@@ -1273,6 +1305,14 @@ defineExpose({
 
 .tests-float.is-dragging :deep(.tests-rail) {
   cursor: grabbing;
+}
+
+/* 岛内用例列表自己滚：竖排留给纵向、横排留给横向，别被外壳的拖拽手势抢走 */
+.tests-float :deep(.tests-rail__cases) {
+  touch-action: pan-y;
+}
+.tests-float.is-horizontal :deep(.tests-rail__cases) {
+  touch-action: pan-x;
 }
 
 /* 岛的「沿」：主题变量 --island-rim 接管几何（2026-11-18 深夜「去线框化」方案二：

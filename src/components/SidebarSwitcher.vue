@@ -593,6 +593,8 @@ const HEAD_ICON_SIZE = 19
    光标本身也换成 grab / grabbing，拖拽手势与评测岛页头保持一致。 */
 .sidebar-switcher__seg[data-panel='tests']:not(.is-detached) {
   cursor: grab;
+  /* 触屏上这一格是拖出口：交给拖拽手势，别让浏览器把它当滚动 / 双击缩放 */
+  touch-action: none;
 }
 
 .sidebar-switcher__seg[data-panel='tests']:not(.is-detached):active {

@@ -760,7 +760,6 @@ function onRailHeadPointerDown(event) {
   if (event.button !== 0) return
   if (isTestsPaneDragInteractive(event.target)) return
   emit('drag-start', event)
-  event.preventDefault()
 }
 
 /**
@@ -1207,6 +1206,8 @@ onBeforeUnmount(() => {
   gap: 6px;
   overflow-x: auto;
   overflow-y: hidden;
+  /* 横滑翻页签交给浏览器原生滚动 */
+  touch-action: pan-x;
   /* 原生横向条藏掉，改用两端的渐隐遮罩交代「还有」。
    ⚠️ 遮罩的色标只吃 alpha，`black` 在这里**不是配色**（它不会画到屏幕上，深色浅色一样跑），
    lint-css 的「写死十六进制颜色」也不适用于它 —— 别换成主题变量，那会被主题的透明度带跑。 */

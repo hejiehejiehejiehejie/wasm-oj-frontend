@@ -17,7 +17,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { t } from '../i18n/index.js'
 import { monaco } from '../monaco-setup.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
-import { isTouchPointer } from '../composables/useMobileKeyboard.js'
+import { isKeyboardShown, isTouchPointer, onViewportChange } from '../composables/useMobileKeyboard.js'
 import { pageDropTarget } from '../composables/usePageDrop.js'
 import { isNarrowLayout } from '../services/shellSettings.js'
 import { useEditorMenu } from '../composables/useEditorMenu.js'
@@ -255,6 +255,8 @@ function answerImage(action) {
 const handlesActive = computed(() => !viewActive.value && mdViewMode.value !== 'preview')
 /** 放大镜那层的外壳：拖动时 v-if 出来，useSelectionHandles 往它里面搬编辑器的 DOM */
 const magnifierEl = ref(null)
+/** 手柄层元素：触摸锁只挂它（见 useSelectionHandles 的 handlesEl），不打断编辑区普通滚动 */
+const handlesEl = ref(null)
 /**
  * 放大镜要**冒充一个 Monaco 编辑器**，搬过来的 DOM 才认得出那些样式：token 颜色是全局 `.mtk*` 规则，
  * 但选中 / 当前行 / 缩进参考线全是 `.monaco-editor .xxx` 前缀。所以跟着主编辑器的主题
@@ -272,11 +274,30 @@ const {
   stage,
   active: handlesActive,
   magnifier: magnifierEl,
+  handlesEl,
   // 按住手柄不动 450ms = 第二拍（长按选区含手柄 = 弹菜单，iOS 同款）：
   // 手柄层在 host 之外，useEditorMenu 那条长按计时器够不着它，所以由手柄这边
   // 自己判（见 useSelectionHandles.js 文件头），到点把菜单开在按压点。
   onLongPress: openEditorMenuAt,
 })
+
+// 键盘弹起后可视视口变矮：重排一次 Monaco，并把光标带回可视区中间 ——
+// 否则键盘顶上来之后，正在编辑的那一行常常被盖住（只在本片窗格保有文本焦点时做）。
+let wasKeyboardUp = isKeyboardShown()
+const stopViewportWatch = onViewportChange(() => {
+  const up = isKeyboardShown()
+  const becameUp = up && !wasKeyboardUp
+  wasKeyboardUp = up
+  if (!becameUp) return
+  const instance = editor.value
+  if (!instance?.hasTextFocus()) return
+  nextTick(() => {
+    instance.layout()
+    const position = instance.getPosition()
+    if (position) instance.revealPositionInCenterIfOutsideViewport(position)
+  })
+})
+onBeforeUnmount(stopViewportWatch)
 
 // ------------------------------------------------------------ 从外部打开文件
 
@@ -988,6 +1009,37 @@ watch(gutterCompact, () => {
   editor.value?.updateOptions(currentEditorOptions())
 })
 
+/**
+ * 执行来自触屏编码快捷栏（TouchAccessoryBar）的按键动作：
+ * - text：走 Monaco 原生 `type` 处理器，自动触发括号配对、缩进与代码补全；
+ * - tab：补全弹窗开着时优先接受选中项，否则执行正常缩进；
+ * - esc：依次关闭补全弹窗 / 查找框 / 退选区；
+ * - command：执行 undo / redo / cursorLeft / cursorRight / cursorUp / cursorDown。
+ */
+function execTouchKey(payload) {
+  const instance = editor.value
+  if (!instance || !instance.getModel() || !payload) return
+  if (payload.type === 'text' && typeof payload.text === 'string') {
+    instance.trigger('touch-bar', 'type', { text: payload.text })
+  } else if (payload.type === 'tab') {
+    const suggestVisible = Boolean(host.value?.querySelector('.suggest-widget.visible'))
+    instance.trigger('touch-bar', suggestVisible ? 'acceptSelectedSuggestion' : 'tab', null)
+  } else if (payload.type === 'esc') {
+    const hostEl = host.value
+    if (hostEl?.querySelector('.suggest-widget.visible')) {
+      instance.trigger('touch-bar', 'hideSuggestWidget', null)
+    } else if (hostEl?.querySelector('.find-widget.visible')) {
+      instance.trigger('touch-bar', 'closeFindWidget', null)
+    } else {
+      instance.trigger('touch-bar', 'cancelSelection', null)
+    }
+  } else if (payload.type === 'command' && typeof payload.id === 'string') {
+    instance.trigger('touch-bar', payload.id, null)
+  }
+  const pos = instance.getPosition()
+  if (pos) instance.revealPositionInCenterIfOutsideViewport(pos)
+}
+
 // focus 给「从外部把焦点送回编辑区」用（扩展导入题目后 activeId 可能没变，
 // 上面那个 watch 不会响，只能由调用方补一次）。触屏上同样不抢焦点，理由见上。
 defineExpose({
@@ -1002,6 +1054,7 @@ defineExpose({
   // 从外面把一个文件打开成常开页签（目前只有「从系统拖进来的单个文件」用，
   // 见 App.vue 的 importDroppedItems）：与拖到编辑区那条同源，都走 openNodeById
   openNode: (id) => openNodeById(id),
+  execTouchKey,
 })
 </script>
 
@@ -1156,6 +1209,7 @@ defineExpose({
            （提示 / 补全）与站点菜单之下 -->
       <div
         v-if="selectionHandles"
+        ref="handlesEl"
         class="selection-handles"
         :class="{ 'is-dragging': handlesDragging }"
         aria-hidden="true"
@@ -1602,8 +1656,6 @@ defineExpose({
   background: var(--probe-bg);
   border: 1px solid var(--probe-border);
   box-shadow: var(--probe-shadow);
-  /* 只写标准属性：成对写前缀会被 Lightning CSS 只留前缀、Chrome 141+ 又不认前缀（见 CountdownCard） */
-  backdrop-filter: blur(12px);
   /* 按下即弹出来的一下；松手是直接撤（不做退场）—— 拖完立刻清干净比留个淡出更利索 */
   animation: magnifier-in 120ms ease-out;
 }

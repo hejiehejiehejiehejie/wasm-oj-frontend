@@ -20,7 +20,7 @@
  * 打开 / 跳转页签。这类落点由面板自己用 `registerDropZone` 登记（见下方登记处），本模块只负责
  * 逐帧算出指针命中了哪一块，并把 `activeDropZone` 告诉它。命中顺序永远是「先树内、后树外」。
  */
-import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { getNodeById } from '../services/vfs/workspaceStore.js'
 import { dirname, isWithin } from '../services/vfs/paths.js'
 import { contentElementAt } from './contentHit.js'
@@ -37,9 +37,9 @@ const MOUSE_MOVE_PX = 4
 /** 触屏 armed 之后判定成拖拽的位移（比鼠标大一点，给手指留抖动的余量） */
 const TOUCH_MOVE_PX = 8
 /** 距树上下边缘多近开始自动滚动 */
-const EDGE_PX = 24
-/** 自动滚动的每帧步长 */
-const SCROLL_STEP = 8
+const EDGE_PX = 40
+/** 自动滚动的基准速度（px/s）：按时间推进，120Hz / 240Hz 屏幕上不会翻倍 */
+const SCROLL_SPEED = 480
 /** 拖拽结束后用来吃掉紧随其后那次 click 的时间上限 */
 const CLICK_SUPPRESS_MS = 300
 
@@ -154,6 +154,9 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
   let reportedDragOut = false
   let scrollFrame = 0
   let scrollDelta = 0
+  /** 上一帧自动滚动的时间戳与亚像素余数（按时间推进，不跟 rAF 频率绑定） */
+  let lastAutoScrollAt = 0
+  let scrollRemainder = 0
   /** 悬停在折叠目录上自动展开的时钟（与系统拖入共用一份实现，见 springOpen.js） */
   const springOpen = createSpringOpen()
   let suppressClick = false
@@ -185,6 +188,8 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
       pointerType: event.pointerType || 'mouse',
       startX: event.clientX,
       startY: event.clientY,
+      lastX: event.clientX,
+      lastY: event.clientY,
       armed: false,
       dragging: false,
       /** 长按到点时弹的那张菜单还在屏幕上（收它归这次手势负责，见 startDrag / onPointerCancel） */
@@ -192,7 +197,7 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
       captureEl: event.currentTarget instanceof Element ? event.currentTarget : null,
       timer: 0,
     }
-    if (press.pointerType !== 'mouse') {
+    if (press.pointerType === 'touch') {
       // 按压进度：行的底色从透明线性走到 --bg-hover（450ms 那条过渡写在 FileTreeItem 里，
       // 与下面这张表同步）；到点由 arm() 换成「就绪态」。
       pressingId.value = node.id
@@ -205,8 +210,10 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
     }
 
     window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onPointerCancel)
+    // 抬手 / 取消挂在 window 的捕获阶段：即使子树里哪一层 stopPropagation，收尾也不会丢
+    window.addEventListener('pointerup', onPointerUp, true)
+    window.addEventListener('pointercancel', onPointerCancel, true)
+    window.addEventListener('blur', onWindowBlur)
   }
 
   /** 触屏按住不动到点了：**当场把菜单弹出来**，并把本次手势的滚动按住（contextmenu 从按下就已接管） */
@@ -220,7 +227,16 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
     // 450ms linear 的过渡会跟着留下，松手时整行要用 450ms 才淡回去、比别的行慢一拍。
     pressingId.value = null
     armedId.value = press.node.id
-    window.addEventListener('touchmove', onTouchMoveBlock, { passive: false, capture: true })
+    // 武装这一刻的位置：此后「动了多少」按相对它算，按下到武装之间的抖动不累计
+    press.armX = press.lastX
+    press.armY = press.lastY
+    // 「抓起来了」：设备支持就轻震一下（iOS Safari 没有 vibrate，可选调用兜住）
+    try {
+      navigator.vibrate?.(15)
+    } catch {
+      /* 某些浏览器会因「非用户手势」抛错，震动只是锦上添花，吞掉 */
+    }
+    lockTreeScroll()
     // 菜单就弹在手指底下（到点这一刻指头离起点还不到 8px，用起点就够准）。接下来的分叉全看这根
     // 指头干什么：原地抬手 = 菜单留下接着点（见 onPointerUp）；一动 = 收掉菜单改判成拖（见 startDrag）。
     press.menuOpen = true
@@ -229,9 +245,42 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
     armSwallowClick()
   }
 
+  /** armed 之后把树的纵向滚动锁住（与 useTabDrag 的 lockStripScroll 对称），松手 / 取消时还原 */
+  let savedTreeOverflowY = ''
+  let treeScrollLocked = false
+  function lockTreeScroll() {
+    const el = treeEl?.value
+    if (!el || treeScrollLocked) return
+    savedTreeOverflowY = el.style.overflowY
+    el.style.overflowY = 'hidden'
+    treeScrollLocked = true
+  }
+  function unlockTreeScroll() {
+    if (!treeScrollLocked) return
+    const el = treeEl?.value
+    if (el) el.style.overflowY = savedTreeOverflowY
+    treeScrollLocked = false
+  }
+
+  /**
+   * 非被动 touchmove **常驻**挂在树容器上（见文件头「触屏滚动」）：浏览器在 touchstart
+   * 那一刻就按祖先链决定这次手势要不要等 JS，事后再补挂的监听拦不住已经开始的滚动。
+   * 拦截本身只在 armed / dragging / menuOpen 时进行（见 onTouchMoveBlock），短滑照旧是原生滚动。
+   */
+  let touchEl = null
+  function bindTreeTouchMove(el) {
+    if (touchEl === el) return
+    if (touchEl) touchEl.removeEventListener('touchmove', onTouchMoveBlock, true)
+    touchEl = el
+    if (el) el.addEventListener('touchmove', onTouchMoveBlock, { passive: false, capture: true })
+  }
+  watch(treeEl, (el) => bindTreeTouchMove(el ?? null), { immediate: true })
+
   /** armed 之后不让浏览器把这次手势当滚动（touch-action 已经改不动了，只能这样拦） */
   function onTouchMoveBlock(event) {
-    if (press && event.cancelable) event.preventDefault()
+    if (press && (press.armed || press.dragging || press.menuOpen) && event.cancelable) {
+      event.preventDefault()
+    }
   }
 
   function onContextMenuBlock(event) {
@@ -272,6 +321,8 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
 
   function onPointerMove(event) {
     if (!press || event.pointerId !== press.pointerId) return
+    press.lastX = event.clientX
+    press.lastY = event.clientY
 
     if (press.dragging) {
       updatePointer(event.clientX, event.clientY)
@@ -280,12 +331,13 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
 
     const distance = Math.hypot(event.clientX - press.startX, event.clientY - press.startY)
     if (press.armed) {
-      // 长按之后动了 = 收掉菜单、改判成拖拽；没动就松手 = 菜单留在屏幕上接着点（onPointerUp 那边
-      // 只需把这一下 click 吃掉，不再弹菜单）
-      if (distance > TOUCH_MOVE_PX) startDrag(event)
+      // 长按之后动了 = 收掉菜单、改判成拖拽（按相对武装点的位移算）；
+      // 没动就松手 = 菜单留在屏幕上接着点（onPointerUp 那边只需把这一下 click 吃掉）
+      const armedDistance = Math.hypot(event.clientX - press.armX, event.clientY - press.armY)
+      if (armedDistance > TOUCH_MOVE_PX) startDrag(event)
       return
     }
-    if (press.pointerType === 'mouse') {
+    if (press.pointerType !== 'touch') {
       if (distance > MOUSE_MOVE_PX) startDrag(event)
       return
     }
@@ -322,6 +374,15 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
     cancelPress()
     // 手势被浏览器收走（判成滚动等）：长按弹出的那张菜单没有了归属，一起收掉
     if (state.menuOpen) closeContextMenu?.()
+    disarmSwallowClick()
+  }
+
+  /** 窗口失焦（Cmd+Tab / 切应用 / 来电）：pointerup 发生在别的应用里回不来，按 cancel 收尾 */
+  function onWindowBlur() {
+    if (!press) return
+    const menuWasOpen = press.menuOpen
+    cancelPress()
+    if (menuWasOpen) closeContextMenu?.()
     disarmSwallowClick()
   }
 
@@ -369,7 +430,6 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
       }
     }
 
-    window.addEventListener('touchmove', onTouchMoveBlock, { passive: false, capture: true })
     window.addEventListener('contextmenu', onContextMenuBlock, true)
     window.addEventListener('keydown', onKeyDown, true)
 
@@ -499,24 +559,41 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
       return
     }
     let delta = 0
-    if (clientY < rect.top + EDGE_PX) delta = -SCROLL_STEP
-    else if (clientY > rect.bottom - EDGE_PX) delta = SCROLL_STEP
+    if (clientY < rect.top + EDGE_PX) delta = -1
+    else if (clientY > rect.bottom - EDGE_PX) delta = 1
 
     scrollDelta = delta
     if (!delta) {
       stopAutoScroll()
       return
     }
-    if (!scrollFrame) scrollFrame = window.requestAnimationFrame(stepAutoScroll)
+    if (!scrollFrame) {
+      lastAutoScrollAt = performance.now()
+      scrollRemainder = 0
+      scrollFrame = window.requestAnimationFrame(stepAutoScroll)
+    }
   }
 
-  function stepAutoScroll() {
+  function stepAutoScroll(now = performance.now()) {
     scrollFrame = 0
     const tree = treeEl?.value
     if (!tree || !scrollDelta || !press?.dragging) return
 
+    // 帧间隔切成时间片：切后台回来会给出巨大间隔，钳到 32ms（≈两帧），
+    // 120Hz / 240Hz 屏幕上步长也不会跟着翻倍。
+    const dt = Math.min(32, Math.max(0, now - lastAutoScrollAt))
+    lastAutoScrollAt = now
+    const exact = (SCROLL_SPEED * dt) / 1000 + scrollRemainder
+    const step = Math.floor(exact)
+    scrollRemainder = exact - step
+    if (step <= 0) {
+      // 这一帧攒下的余数还不够 1px：继续排下一帧，别把循环掐死
+      scrollFrame = window.requestAnimationFrame(stepAutoScroll)
+      return
+    }
+
     const before = tree.scrollTop
-    tree.scrollTop = before + scrollDelta
+    tree.scrollTop = before + scrollDelta * step
     // 已经到顶 / 到底：停下，别再空转（也没必要继续改落点）
     if (tree.scrollTop === before) return
 
@@ -527,6 +604,8 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
 
   function stopAutoScroll() {
     scrollDelta = 0
+    lastAutoScrollAt = 0
+    scrollRemainder = 0
     if (scrollFrame) {
       window.cancelAnimationFrame(scrollFrame)
       scrollFrame = 0
@@ -539,12 +618,13 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
   function cancelPress() {
     if (press?.timer) window.clearTimeout(press.timer)
     window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    window.removeEventListener('pointercancel', onPointerCancel)
-    window.removeEventListener('touchmove', onTouchMoveBlock, true)
+    window.removeEventListener('pointerup', onPointerUp, true)
+    window.removeEventListener('pointercancel', onPointerCancel, true)
+    window.removeEventListener('blur', onWindowBlur)
     window.removeEventListener('contextmenu', onContextMenuBlock, true)
     window.removeEventListener('keydown', onKeyDown, true)
     stopAutoScroll()
+    unlockTreeScroll()
     springOpen.cancel()
     press = null
     reportedDragOut = false
@@ -583,6 +663,7 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
 
   onBeforeUnmount(() => {
     cancelPress()
+    bindTreeTouchMove(null)
     // 卸载时那发 click 已经无从出口，网一并收掉（它挂在 window 上，留着会跨组件活）
     disarmSwallowClick()
   })

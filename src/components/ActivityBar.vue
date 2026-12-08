@@ -509,6 +509,8 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
    光标同步成 grab / grabbing，与胶囊「评测」段的拖拽提示一致。 */
 .activity-bar__item[data-panel='tests']:not(.is-detached) {
   cursor: grab;
+  /* 触屏上这一格是拖出口：交给拖拽手势，别让浏览器把它当滚动 / 双击缩放 */
+  touch-action: none;
 }
 
 .activity-bar__item[data-panel='tests']:not(.is-detached):active {

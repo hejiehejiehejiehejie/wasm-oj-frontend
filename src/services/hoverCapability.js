@@ -79,6 +79,18 @@ window.addEventListener(
   { capture: true, passive: true },
 )
 
+// 抬手 / 取消也补记触摸时刻：有些引擎的 pointerdown 不一定带 touch 类型
+//（或事件被上层吃掉），只靠按下那一刻记，静默期会提前结束、悬停态在手指离开后复活。
+for (const type of ['pointerup', 'pointercancel']) {
+  window.addEventListener(
+    type,
+    (event) => {
+      if (event.pointerType === 'touch') lastTouchAt = Date.now()
+    },
+    { capture: true, passive: true },
+  )
+}
+
 // 平板插拔键盘 / 接上鼠标这类切换会让媒体查询自己变，跟着它复位
 deviceHoverQuery.addEventListener('change', () => apply(deviceCanHover()))
 

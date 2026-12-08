@@ -129,11 +129,20 @@ export function swallowGestureTail() {
   clearGestureTail()
   let tailDown = false
   const stop = (event) => {
-    if (event.type === 'click' || event.type === 'pointercancel') {
+    // 抬手 / 取消这两个收尾**不能 stopPropagation**：文档上的 Monaco Gesture 与
+    // useTabDrag / useTreeDrag 的 window 抬手清理都要收到它，吞掉会让惯性滚动与拖拽收尾
+    // 永久卡死。这里只 preventDefault 掐掉合成鼠标事件。
+    if (event.type === 'pointercancel') {
       clearGestureTail()
-    } else if (event.type === 'pointerup' || event.type === 'touchend') {
-      tailDown = true
+      event.preventDefault()
+      return
     }
+    if (event.type === 'pointerup' || event.type === 'touchend') {
+      tailDown = true
+      event.preventDefault()
+      return
+    }
+    if (event.type === 'click') clearGestureTail()
     event.stopPropagation()
     event.preventDefault()
   }
@@ -223,12 +232,22 @@ export function useMobileKeyboard() {
   const shortViewport = ref(false)
   // 键盘此刻弹着没有（见 isKeyboardUp）。App.vue 拿它挂 .app.is-typing。
   const keyboardUp = ref(false)
+  // 实测可视高度（px）：App.vue 拿它区分手机横屏与竖屏/平板（决定编码快捷栏横排还是右侧竖排）
+  const viewportHeight = ref(window.innerHeight)
+  /** 粗指针能力（触屏 / 鼠标切换，见 onPointerKindChange） */
+  const coarsePointer = window.matchMedia('(pointer: coarse)')
+  function onPointerKindChange() {
+    active.value = coarsePointer.matches
+    if (active.value) start()
+    else stop()
+  }
 
   let listening = false
   // 本次触摸的状态：起点、是否已判为滑动、滑动前焦点在哪、开始那刻键盘弹没弹
   let startX = 0
   let startY = 0
   let panning = false
+  let touchInAccessory = false
   let focusBeforeTouch = null
   let keyboardUpAtTouchStart = false
 
@@ -237,9 +256,12 @@ export function useMobileKeyboard() {
 
   function isKeyboardUp() {
     const viewport = window.visualViewport
+    // 放大（双指缩放）时 visualViewport.height 变矮是缩放造成的，不是键盘：
+    // 只在未缩放时启用这条判据，否则捏合缩放会被误判成键盘弹起。
+    const unzoomed = !viewport || Math.abs(viewport.scale - 1) < 0.05
     return (
       baselineHeight - window.innerHeight > KEYBOARD_MIN ||
-      (viewport ? window.innerHeight - viewport.height > KEYBOARD_MIN : false)
+      (viewport && unzoomed ? window.innerHeight - viewport.height > KEYBOARD_MIN : false)
     )
   }
 
@@ -248,11 +270,8 @@ export function useMobileKeyboard() {
   // 两种时机都会调到这里——判定为滑动的那一刻（iOS 在 touchstart 就把焦点给了输入框，
   // 那时还没滑，得在滑动成立时补一次），以及滑动过程中焦点又被移走时（focusin）。
   function undoFocusChangeFromPan() {
-    // 键盘本来就弹着：用户是想滚动，不是想换焦点。此时清焦点正是「滑一下就收键盘」的
-    // 成因，而用户口径是除了键盘自己的返回键，键盘不许收——所以整场滑动都不碰焦点。
-    // 键盘没弹着（包括刚按过返回键、焦点还留在编辑器 / 普通输入框里的那种）才走下面，否则手势一结束
-    // 就会被系统把键盘重新弹起来。
-    if (keyboardUpAtTouchStart) return
+    // 键盘本来就弹着，或这次滑动发生在编码快捷栏（悬浮键盘下 keyboardUp 为 false）：都不碰焦点
+    if (keyboardUpAtTouchStart || touchInAccessory) return
     const current = document.activeElement
     if (!isEditable(current)) return
     // 编辑器里还留着焦点：直接清掉，别「还回去」。
@@ -280,6 +299,8 @@ export function useMobileKeyboard() {
     startX = touch ? touch.clientX : 0
     startY = touch ? touch.clientY : 0
     panning = false
+    touchInAccessory =
+      event.target instanceof Element && Boolean(event.target.closest('.touch-accessory-bar'))
     keyboardUpAtTouchStart = keyboardUp.value
     const current = document.activeElement
     focusBeforeTouch = current instanceof HTMLElement && current !== document.body ? current : null
@@ -302,6 +323,11 @@ export function useMobileKeyboard() {
     if (
       isEditable(current) &&
       !isTouchOn(event, current) &&
+      // 选区手柄与编码快捷栏上的按下不是「点别处」：别把编辑器 blur 掉（悬浮键盘下尤其如此）
+      !(
+        event.target instanceof Element &&
+        event.target.closest('.selection-handle, .touch-accessory-bar')
+      ) &&
       (!keyboardUpAtTouchStart || inNativeFocus(current))
     ) {
       current.blur()
@@ -393,6 +419,7 @@ export function useMobileKeyboard() {
     const top = idle ? 0 : Math.round(viewport?.offsetTop ?? 0)
 
     shortViewport.value = height < SHORT_VIEWPORT
+    viewportHeight.value = height
     // 只在变化时写：`--vvh` / `--vv-top` 是 `<html>` 上的自定义属性，每次写都会让整棵树重算样式，
     // 而看门狗每 250ms 就可能跑一次。通知同理 —— 订阅方要的是「挪了」，不是「又量了一次」。
     if (height !== lastVvh || top !== lastVvTop) {
@@ -503,8 +530,14 @@ export function useMobileKeyboard() {
 
   onMounted(() => {
     if (active.value) start()
+    // 混合设备（触屏笔记本 / 平板接鼠标）：粗指针能力变化时同步开关键盘适配，
+    // 否则切到鼠标后仍按触屏处理（或反过来，鼠标设备上永远用不上）。
+    coarsePointer.addEventListener?.('change', onPointerKindChange)
   })
-  onBeforeUnmount(stop)
+  onBeforeUnmount(() => {
+    coarsePointer.removeEventListener?.('change', onPointerKindChange)
+    stop()
+  })
 
-  return { active, shortViewport, keyboardUp }
+  return { active, shortViewport, keyboardUp, viewportHeight }
 }

@@ -270,6 +270,9 @@ export function useSwipeTrack({
 
   function onTouchStart(event) {
     if (!enabled() || !width()) return
+    // 新手势一落手就作废上一手的「吞点击」窗口：否则这次的轻点会被上一手吃掉
+    window.clearTimeout(swallowTimer)
+    swallowClick = false
     if (event.touches.length !== 1) {
       abortTouch()
       return
@@ -277,11 +280,10 @@ export function useSwipeTrack({
     const point = event.touches[0]
     const target = event.target
     if (!(target instanceof Element)) return
+    // 屏幕左右 20px 是系统边缘返回手势区：不接管，避免和系统手势打架
+    if (point.clientX <= 20 || point.clientX >= window.innerWidth - 20) return
     if (target.closest(ignoreSelector)) return
     if (startsInHScroller(target)) return
-
-    window.clearTimeout(swallowTimer)
-    swallowClick = false
 
     // 上一趟还在飞：按下这一刻就冻住（指哪停哪），新手势从这个像素接着走
     let base = 0
@@ -316,6 +318,11 @@ export function useSwipeTrack({
       abortTouch()
       return
     }
+    // 事件已不可取消（浏览器已经决定不等 JS / 手势被系统接管）：不再跟手，就地落位
+    if (!event.cancelable) {
+      abortTouch()
+      return
+    }
 
     const dx = point.clientX - touch.x
     const dy = point.clientY - touch.y
@@ -330,14 +337,18 @@ export function useSwipeTrack({
       swiping = true
       touch.lastDx = dx
       touch.lastT = performance.now()
-      touch.vx = 0
+      // 起手就给出初速度：用「按下到现在」的时长算，别从 0 起步
+      //（否则快速甩动的前两帧永远是 0，甩不起来）
+      const initDt = Math.max(8, performance.now() - touch.startT)
+      touch.vx = dx / initDt
       // 判方向已经用掉了 dx，基准要让出这一截，否则第一帧会从冻结位置再跳一个 dx
       touch.base -= dampShift(dx)
     } else {
       // 瞬时速度：一阶低通（单帧抖动不至于把「甩」判错，也不至于把慢慢划判成甩）
       const now = performance.now()
       const dt = now - touch.lastT
-      if (dt > 0) {
+      // dt 太小时除出来的速度会被噪声放大（120Hz 下一帧只有 8ms），攒够 4ms 再更新
+      if (dt >= 4) {
         touch.vx = touch.vx * 0.35 + ((dx - touch.lastDx) / dt) * 0.65
         touch.lastT = now
         touch.lastDx = dx
@@ -370,8 +381,12 @@ export function useSwipeTrack({
     const speed = performance.now() - current.lastT > 60 ? 0 : Math.abs(current.vx)
     const widthPx = width()
     const far = moved >= Math.max(SWIPE_MIN, widthPx * SWIPE_RATIO)
-    // 甩一下也算：手机上一半的翻页是这么来的
-    const fling = moved >= SWIPE_MIN && speed >= SWIPE_FLING
+    // 甩一下也算：手机上一半的翻页是这么来的。速度方向必须与位移方向一致 ——
+    // 急刹 / 回拉时残存的反向速度不该把页面甩到反方向去。
+    const fling =
+      moved >= SWIPE_MIN &&
+      speed >= SWIPE_FLING &&
+      Math.sign(current.vx) === Math.sign(current.dx)
     // 方向听谁：甩的时候听速度，否则听总位移
     const toward = fling ? Math.sign(current.vx) : Math.sign(current.dx)
     const next = far || fling ? index() - toward : index()
@@ -425,6 +440,8 @@ export function useSwipeTrack({
       return
     }
     settling = false
+    // 非手势切页也是一趟落位：进落位态之后中途按下才接得住（见 beginSettle）
+    beginSettle()
     apply(0, FOLLOW_MS)
   }
 

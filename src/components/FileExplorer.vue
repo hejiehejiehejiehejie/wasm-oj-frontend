@@ -1684,7 +1684,7 @@ defineExpose({
         :aria-selected="index === searchActive"
         :title="node.meta?.url || node.path"
         @click="openSearchResult(node)"
-        @pointermove="searchActive = index"
+        @pointermove="$event.pointerType !== 'touch' && (searchActive = index)"
       >
         <AppIcon
           class="explorer__result-icon"
@@ -2580,6 +2580,11 @@ defineExpose({
   pointer-events: none;
   /* 挪到指针右下一点点，别挡住手指底下那一行 */
   transform: translate(10px, 8px);
+}
+
+/* 触屏上指针就是手指本身：幽灵挪到手指上方居中，免得盖住目标目录行 */
+:where(html:not(.is-hoverable)) .drag-ghost {
+  transform: translate(-50%, -44px);
 }
 
 .drag-ghost__label {

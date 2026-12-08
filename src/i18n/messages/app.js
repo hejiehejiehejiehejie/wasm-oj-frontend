@@ -191,6 +191,17 @@ export default {
           linesUnit: '行',
         },
       },
+
+      touchBar: {
+        label: '编码快捷栏',
+        undo: '撤销',
+        redo: '重做',
+        left: '左移光标',
+        right: '右移光标',
+        up: '上移光标',
+        down: '下移光标',
+        dismiss: '收起键盘',
+      },
     },
   },
 
@@ -350,6 +361,17 @@ export default {
           charsUnit: 'chars',
           linesUnit: 'lines',
         },
+      },
+
+      touchBar: {
+        label: 'Coding toolbar',
+        undo: 'Undo',
+        redo: 'Redo',
+        left: 'Move cursor left',
+        right: 'Move cursor right',
+        up: 'Move cursor up',
+        down: 'Move cursor down',
+        dismiss: 'Hide keyboard',
       },
     },
   },

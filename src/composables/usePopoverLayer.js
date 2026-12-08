@@ -87,7 +87,14 @@ export function resolveSubmenuRect(el, { menuRect, rowRect, gap = 4, offsetY = 0
   // 纵向：贴触发行的上沿（可微调），再夹进视口
   const wantTop = rowRect.top + offsetY
   const top = Math.max(box.top + gap, Math.min(wantTop, box.bottom - height - gap))
-  return { left, top, width, height, maxHeight: capped ? `${span}px` : undefined }
+  return {
+    left,
+    top,
+    width,
+    height,
+    maxHeight: capped ? `${span}px` : undefined,
+    maxWidth: `${Math.max(0, box.right - box.left - gap * 2)}px`,
+  }
 }
 
 /**
@@ -418,6 +425,7 @@ export function usePopoverLayer({
       left: `${left}px`,
       top: `${top}px`,
       maxHeight: capped ? `${span}px` : undefined,
+      maxWidth: `${Math.max(0, box.right - box.left - gap * 2)}px`,
     }
   }
 

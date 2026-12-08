@@ -148,9 +148,9 @@
  * 夹取要用 `--ui-scale` 与视口尺寸，这些东西待在 CSS 里拿不到。镜片尺寸也由这里发出去
  * （`--probe-lens-w / -h / -gap`），**只此一份常量** —— 与 `.magnifier*` 的 CSS 不重复定义。
  */
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { monaco } from '../monaco-setup.js'
-import { isTouchPointer } from './useMobileKeyboard.js'
+import { appViewportBox, isTouchPointer } from './useMobileKeyboard.js'
 
 /**
  * 手柄盒子的逻辑尺寸 —— **必须与 `.selection-handle` 的 CSS 宽高一致**。
@@ -268,10 +268,19 @@ function lensSize(instance, tip) {
  *   `stage` = 浮层的定位父层（手柄坐标相对它）
  *   `active` = 编辑区此刻真的露着（被设置 / 抽题 / 预览盖住时为 false，手柄整层收掉）
  *   `magnifier` = 放大镜那层的外壳（EditorPane 里 v-if 出来的，`paintProbe()` 往它里面搬 DOM）
+ *   `handlesEl` = 手柄层元素；传了就只在手柄层上挂触摸锁（不干扰编辑区里其它触摸）
  *   `onLongPress` = 按住手柄不动 450ms（第二拍）时回调，参数是按压点坐标。
  *     由 EditorPane 接到 useEditorMenu 的 `openMenu` 上 —— 菜单的判空 / 条目 / 定位都同源。
  */
-export function useSelectionHandles({ editor, host, stage, active, magnifier, onLongPress }) {
+export function useSelectionHandles({
+  editor,
+  host,
+  stage,
+  active,
+  magnifier,
+  handlesEl,
+  onLongPress,
+}) {
   /** 两颗手柄：相对 stage 的**盒子左上角**；null = 当下不该显示 */
   const handles = ref(null)
 
@@ -319,6 +328,10 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
   let edgeFrame = 0
   /** 重算的 rAF 句柄（滚动 / 选区变动会成串地来，一帧算一次够了） */
   let updateFrame = 0
+  /** 拖动帧句柄：applyDrag + schedule 合并成每帧一次（pointermove 可能一帧来多发） */
+  let dragFrame = 0
+  /** 上一次真正克隆放大镜内容时的现场 key（端点行 / 列 + 滚动位置），未变就跳过 DOM 克隆 */
+  let lastProbeKey = ''
 
   /** `--ui-scale` 是 `applyUiScale()` 写在 `<html>` 上的无单位倍数，读不到就按 1 */
   function uiScale() {
@@ -371,6 +384,7 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     const dy = hostRect.top - stageRect.top
     const viewW = hostEl.clientWidth
     const viewH = hostEl.clientHeight
+    const contentLeft = instance.getLayoutInfo().contentLeft
     const scale = uiScale()
     const box = HANDLE_BOX * scale
     /** 圆点半径 —— 夹取时按「圆点不出可视区」算，盒子超出的那部分交给 overflow 裁 */
@@ -398,6 +412,8 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
      */
     function place(pos) {
       if (!pos) return null
+      // 横向已滚出可视区（不在行号槽右侧的可视范围内）就不出手柄，免得留下越界的幽灵手柄
+      if (pos.left < contentLeft - 4 || pos.left > viewW + 4) return null
       // 整行都滚出去了就没有意义；只露半行时仍留手柄（贴在边上）
       if (pos.top + pos.height <= 0 || pos.top >= viewH) return null
       const anchorX = pos.left + dx
@@ -535,6 +551,9 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     window.addEventListener('pointermove', onDragMove, { passive: false })
     window.addEventListener('pointerup', onDragEnd)
     window.addEventListener('pointercancel', onDragEnd)
+    // 失焦 / 切后台时 pointerup 回不来：整场退掉抓取，别让手柄卡在拖动态
+    window.addEventListener('blur', abortDrag)
+    document.addEventListener('visibilitychange', onVisibilityAbort)
     // 长按判定窗。⚠️ 不能指望 useEditorMenu 那条长按：它的计时器挂在 host 的
     // pointerdown 上，而手柄层住在 stage 里（host 的**兄弟**层），host 的监听够不着
     // —— 过去按住圆点 / 热区只会被当场抓成拖拽，菜单在最自然的落点上永远开不出来
@@ -588,7 +607,6 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     if (!touchLock) return
     if (event.touches.length === 0) touchLock = false
     event.preventDefault()
-    event.stopPropagation()
   }
 
   /** 系统把触摸收走：锁当场解除，别把下一次手势也锁住 */
@@ -598,24 +616,37 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
 
   function onDragMove(event) {
     if (!drag || event.pointerId !== drag.pointerId) return
-    // 动过了（超过长按的位移窗）= 这一按是真拖拽，长按判定当场作废
+    // 长按判定窗内（还没动过 slop）：什么都不做，等长按到点弹菜单。
+    // 这里提前 return 是为了不把「按住不动」算成一帧拖动（放大镜 / 选区都不动）。
     if (
       handlePress &&
-      (Math.abs(event.clientX - handlePress.x) > HANDLE_LONG_PRESS_SLOP ||
-        Math.abs(event.clientY - handlePress.y) > HANDLE_LONG_PRESS_SLOP)
+      Math.abs(event.clientX - handlePress.x) <= HANDLE_LONG_PRESS_SLOP &&
+      Math.abs(event.clientY - handlePress.y) <= HANDLE_LONG_PRESS_SLOP
     ) {
+      event.preventDefault()
+      return
+    }
+    // 动过了（超过长按的位移窗）= 这一按是真拖拽，长按判定当场作废
+    if (handlePress) {
       window.clearTimeout(handlePress.timer)
       handlePress = null
     }
     event.preventDefault()
     drag.x = event.clientX
     drag.y = event.clientY
-    applyDrag()
-    // 手柄跟手是「每帧都在变」的，而 `schedule()` 只挂在选区变动上 —— 行没换时
-    // Monaco 不发事件，手柄就会卡在原地（见 `update()` 里那段覆写）。挂在 window 上
-    // 的 pointermove 每次都会走到这里，靠 rAF 合并成每帧一次。
-    schedule()
+    // applyDrag + schedule 合并到单帧：pointermove 一帧可能来好几发，重复算都是白工
+    scheduleDragFrame()
     pumpEdgeScroll()
+  }
+
+  /** applyDrag + schedule 合并到每帧一次；拖动结束统一取消 */
+  function scheduleDragFrame() {
+    if (dragFrame) return
+    dragFrame = window.requestAnimationFrame(() => {
+      dragFrame = 0
+      applyDrag()
+      schedule()
+    })
   }
 
   function applyDrag() {
@@ -711,6 +742,11 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     const scale = uiScale()
     const { lensW, lensH } = lensSize(instance, tip)
     const safe = PROBE_SAFE * scale
+    // 内容现场没变（端点行列 + 滚动位置都相同）时，放大镜只是挪了个位置：
+    // 跳过 4 层 innerHTML 克隆，只更新外框坐标。
+    const probeKey = `${at.lineNumber}:${at.column}:${instance.getScrollTop()}:${instance.getScrollLeft()}`
+    const unchanged = probeKey === lastProbeKey
+    lastProbeKey = probeKey
     /**
      * 选区端点（＝真正参与命中的那个点，也就是「指针」）在视口里的横坐标。
      * `getScrolledVisiblePosition().left` 相对 `.monaco-editor` 左缘（已含行号槽宽度与横向滚动），
@@ -728,9 +764,10 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
      * （编辑区上方是页签栏，那一条允许被镜片盖住，所以这里不需要翻到行下方 —— 见文件头那条 ⚠️）。
      */
     const gap = clamp(rowTop - safe - lensH, 0, LENS_GAP * scale)
+    const viewport = appViewportBox()
     const half = lensW / 2
-    const min = half + safe
-    const max = window.innerWidth - half - safe
+    const min = viewport.left + half + safe
+    const max = viewport.right - half - safe
     const geom = {
       /**
        * **跟着指针走**：横向锚在端点那一列、纵向锚在端点那一行。
@@ -739,7 +776,7 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
        * 横向仍夹进视口：端点可能在屏幕外（横向滚动 / 长行），夹住才不至于把人甩出画面。
        */
       left: Math.round(clamp(anchorX, min, Math.max(min, max))),
-      top: Math.round(Math.max(rowTop, safe + lensH + gap)),
+      top: Math.round(Math.max(rowTop, viewport.top + safe + lensH + gap)),
       lensW,
       lensH,
       gap,
@@ -754,7 +791,7 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     }
     probe.value = geom
     // 胶囊是 v-if 出来的 —— 第一帧它还不在 DOM 里，等 Vue 挂完再往里搬内容
-    nextTick(() => paintProbe(geom))
+    nextTick(() => paintProbe(geom, unchanged))
   }
 
   /**
@@ -767,7 +804,7 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
    * 位移算式（`transform-origin: 0 0`）：内容坐标 p → `translate + zoom × p`，
    * 于是把内容点 p0 顶到镜片中心 c 就是 `t = c − zoom × p0`。
    */
-  function paintProbe(geom) {
+  function paintProbe(geom, skipContent = false) {
     const instance = editor.value
     const editorEl = host.value?.querySelector('.monaco-editor')
     const shell = magnifier.value
@@ -783,6 +820,9 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     const tx = geom.lensW / 2 - zoom * contentX
     const ty = geom.lensH / 2 - zoom * contentY
     snapshot.style.transform = `translate(${tx}px, ${ty}px) scale(${zoom})`
+
+    // 现场没变：内容层（正文 / 覆盖层 / 光标 / 手柄）一字未动，跳过整轮 innerHTML 克隆
+    if (skipContent) return
 
     const overlayEl = snapshot.querySelector('.magnifier__overlays')
     const linesEl = snapshot.querySelector('.magnifier__lines')
@@ -846,15 +886,40 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     const hostEl = host.value
     if (!drag || !instance || !hostEl) return
     const rect = hostEl.getBoundingClientRect()
+    const scale = uiScale()
+    const zone = EDGE_ZONE * scale
+    const step = EDGE_STEP * scale
+    const layout = instance.getLayoutInfo()
+    let scrolled = false
+    // 纵向优先：判据用手柄顶边（与换行判据同一条线），整行滚出去之前就能持续滚
     let dir = 0
-    if (drag.y < rect.top + EDGE_ZONE) dir = -1
-    else if (drag.y > rect.bottom - EDGE_ZONE) dir = 1
-    if (dir === 0) return // 手指回到中间，循环就此停下（下一次 pointermove 会再拉起来）
-    const max = instance.getScrollHeight() - instance.getLayoutInfo().height
-    const current = instance.getScrollTop()
-    const next = clamp(current + dir * EDGE_STEP * uiScale(), 0, Math.max(0, max))
-    if (next === current) return // 已经到顶 / 到底
-    instance.setScrollTop(next)
+    if (drag.handleTop < rect.top + zone) dir = -1
+    else if (drag.handleTop + 20 > rect.bottom - zone) dir = 1
+    if (dir !== 0) {
+      const max = instance.getScrollHeight() - layout.height
+      const current = instance.getScrollTop()
+      const next = clamp(current + dir * step, 0, Math.max(0, max))
+      if (next !== current) {
+        instance.setScrollTop(next)
+        scrolled = true
+      }
+    } else {
+      // 横向边缘：手指停在内容左缘 / 视口右缘时横向滚动（长行不再只能靠拖到屏幕外）
+      const leftEdge = rect.left + layout.contentLeft
+      let dx = 0
+      if (drag.x < leftEdge + zone) dx = -1
+      else if (drag.x > rect.right - zone) dx = 1
+      if (dx !== 0) {
+        const max = Math.max(0, instance.getScrollWidth() - layout.width)
+        const current = instance.getScrollLeft()
+        const next = clamp(current + dx * step, 0, max)
+        if (next !== current) {
+          instance.setScrollLeft(next)
+          scrolled = true
+        }
+      }
+    }
+    if (!scrolled) return // 手指回到中间 / 已经到顶到底：循环就此停下（下一次 pointermove 会再拉起来）
     applyDrag()
     edgeFrame = window.requestAnimationFrame(stepEdgeScroll)
   }
@@ -868,6 +933,11 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     onDragEnd(null)
   }
 
+  /** 切后台（浏览器可能连 pointercancel 都不发）：按取消收尾 */
+  function onVisibilityAbort() {
+    if (document.hidden) abortDrag()
+  }
+
   function onDragEnd(event) {
     if (!drag || (event && event.pointerId !== drag.pointerId)) return
     if (handlePress) {
@@ -877,13 +947,22 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     drag = null
     dragging.value = false
     probe.value = null
+    lastProbeKey = ''
+    // 鼠标 / 笔收尾时顺手把长按锁复位；触摸交给 touchend 那条（多指时不能提前解）
+    if (event && event.pointerType !== 'touch') touchLock = false
     if (edgeFrame) {
       window.cancelAnimationFrame(edgeFrame)
       edgeFrame = 0
     }
+    if (dragFrame) {
+      window.cancelAnimationFrame(dragFrame)
+      dragFrame = 0
+    }
     window.removeEventListener('pointermove', onDragMove)
     window.removeEventListener('pointerup', onDragEnd)
     window.removeEventListener('pointercancel', onDragEnd)
+    window.removeEventListener('blur', abortDrag)
+    document.removeEventListener('visibilitychange', onVisibilityAbort)
     schedule()
   }
 
@@ -891,6 +970,7 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
 
   /** 编辑区里落下一次指针就更新「是不是触摸」；值真的变了才写 ref，免得空转重算 */
   function onHostPointerDown(event) {
+    touchLock = false
     const next = event.pointerType !== 'mouse'
     if (next !== touchActive.value) touchActive.value = next
   }
@@ -913,21 +993,35 @@ export function useSelectionHandles({ editor, host, stage, active, magnifier, on
     { immediate: true },
   )
 
+  /**
+   * 触摸锁挂在哪一层：传了 handlesEl 就只在手柄层上挂 —— 那条链只覆盖两颗手柄，
+   * 编辑区里普通的上下滑动不必等 JS；没传（或手柄层还没渲染）时退回 stage。
+   * 两层都是触摸事件的必经祖先，锁没开时监听直接早退，零影响。
+   */
+  const touchLayerEl = computed(() => handlesEl?.value ?? stage.value)
+  let touchLayer = null
+  function bindTouchLayer(el) {
+    if (touchLayer === el) return
+    if (touchLayer) {
+      touchLayer.removeEventListener('touchmove', onTouchMoveLock, true)
+      touchLayer.removeEventListener('touchend', onTouchEndLock, true)
+      touchLayer.removeEventListener('touchcancel', onTouchCancelLock, true)
+    }
+    touchLayer = el
+    if (!el) return
+    el.addEventListener('touchmove', onTouchMoveLock, { capture: true, passive: false })
+    el.addEventListener('touchend', onTouchEndLock, { capture: true, passive: false })
+    el.addEventListener('touchcancel', onTouchCancelLock, { capture: true })
+  }
+  watch(touchLayerEl, (el) => bindTouchLayer(el ?? null), { immediate: true })
+
   onMounted(() => {
     host.value?.addEventListener('pointerdown', onHostPointerDown, true)
-    // 滚动锁挂 stage（手柄这条触摸链的必经祖先）：touchmove 必须是非被动的，
-    // 与 useEditorMenu / useSwipeTrack 里那条结论同源 —— Chrome 在 touchstart
-    // 那一刻就按祖先链上的非被动监听决定要不要等 JS，事后补挂拦不住第一帧。
-    stage.value?.addEventListener('touchmove', onTouchMoveLock, { capture: true, passive: false })
-    stage.value?.addEventListener('touchend', onTouchEndLock, { capture: true, passive: false })
-    stage.value?.addEventListener('touchcancel', onTouchCancelLock, { capture: true })
   })
 
   onBeforeUnmount(() => {
     host.value?.removeEventListener('pointerdown', onHostPointerDown, true)
-    stage.value?.removeEventListener('touchmove', onTouchMoveLock, true)
-    stage.value?.removeEventListener('touchend', onTouchEndLock, true)
-    stage.value?.removeEventListener('touchcancel', onTouchCancelLock, true)
+    bindTouchLayer(null)
     touchLock = false
     onDragEnd(null)
     if (handlePress) {

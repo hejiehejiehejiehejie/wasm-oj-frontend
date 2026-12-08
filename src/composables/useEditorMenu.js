@@ -90,6 +90,7 @@ import {
 } from '../services/codeImage.js'
 import { renderMarkdownCanvas } from '../services/mdImage.js'
 import { notify } from '../services/notifications.js'
+import { BROWSER_PLATFORM } from '../services/platform.js'
 import { formatCombo, useShortcutManager } from './useShortcutManager.js'
 import { isKeyboardShown } from './useMobileKeyboard.js'
 
@@ -257,6 +258,9 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
    * 由 Monaco 的 `tapCount` 驱动：它报 1 就说明这一轮断了（间隔超 400ms），报 2 就往下数。
    */
   let tapSequence = 0
+  /** 上一击的指针坐标：Monaco 报 tapCount === 2 时要先验距离，隔太远的两下不算同一轮 */
+  let lastTapX = 0
+  let lastTapY = 0
   /**
    * 这一轮轻点是不是由我们接管（键盘没弹着时才置真）。置真期间 Monaco 的每一击都被拦掉，
    * 光标 / 选词 / 选行 / 全选全由这里做 —— 因为 Monaco 的 Tap 里带着 `focusTextArea()`，
@@ -529,11 +533,16 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
    * ② 临时 textarea + `document.execCommand('copy')` —— 没权限 / 非安全上下文时兜底。
    * 两条都失败就只能作罢（与 Monaco 自己的复制一样，没有可见反馈）。
    */
-  async function copyEntireModel() {
-    const model = editor.value?.getModel()
-    if (!model) return
-    const text = model.getValue()
-    // 空文件不写：写空串反而会把剪贴板里原有的内容清掉
+  /**
+   * 把一段文本写进剪贴板，供「复制全部」与「复制选区」共用。
+   *
+   * 写入分两条路，与评测正文的 copyText 同一套：
+   * ① `navigator.clipboard.writeText` —— 安全上下文（https / localhost）才有；
+   * ② 临时 textarea + `document.execCommand('copy')` —— 没权限 / 非安全上下文时兜底。
+   * 两条都失败就只能作罢（与 Monaco 自己的复制一样，没有可见反馈）。
+   */
+  async function copyTextToClipboard(text) {
+    // 空串不写：写空串反而会把剪贴板里原有的内容清掉
     if (!text) return
     if (navigator.clipboard?.writeText) {
       try {
@@ -561,6 +570,12 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
         previous.focus({ preventScroll: true })
       }
     }
+  }
+
+  async function copyEntireModel() {
+    const model = editor.value?.getModel()
+    if (!model) return
+    await copyTextToClipboard(model.getValue())
   }
 
   // ------------------------------------------------------------ 粘贴
@@ -621,7 +636,12 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
     instance.executeEdits(
       'editor-menu-paste',
       selections.map((selection) => ({ range: selection, text, forceMoveMarkers: true })),
-      ends.map((end) => new monaco.Selection(end.lineNumber, end.column, end.lineNumber, end.column)),
+      // 多光标时交给 Monaco 自己维护落点：手算的 ends 只对了单光标那一条
+      selections.length > 1
+        ? null
+        : ends.map(
+            (end) => new monaco.Selection(end.lineNumber, end.column, end.lineNumber, end.column),
+          ),
     )
     instance.pushUndoStop()
     instance.revealPositionInCenterIfOutsideViewport?.(ends[0])
@@ -642,6 +662,9 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
       return
     }
     insertVerbatim(instance, text)
+    // 键盘原本弹着、或本来就不是触屏：粘完把焦点还给 Monaco（接着打字）。
+    // 触屏且键盘没弹时别主动 focus —— 那会白弹一次键盘、把视口顶走。
+    if (isKeyboardShown() || BROWSER_PLATFORM === 'desktop') instance.focus()
   }
 
   function onMenuSelect(id) {
@@ -668,15 +691,30 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
       // 复制完却把焦点还给 Monaco，光标就留在代码里；触屏上还会因此把键盘弹出来。
       // 复制这两条路都不依赖焦点：Monaco 的 copy action 没有 editorTextFocus 前置条件，
       // 复制全文走的是剪贴板 API。所以这里不调 focus，菜单关掉后焦点自然留在原处。
-      if (hasSelection) instance.trigger('editor-menu', ACTIONS.copy, null)
-      else copyEntireModel()
+      if (hasSelection) {
+        const model = instance.getModel()
+        if (!model) return
+        const selections = instance.getSelections() ?? [selection]
+        const text = selections
+          .filter((s) => !s.isEmpty())
+          .map((s) => model.getValueInRange(s))
+          .join('\n')
+        if (text) void copyTextToClipboard(text)
+      } else {
+        copyEntireModel()
+      }
       return
     }
     if (id === 'paste') {
-      // 与其它条目一样先把焦点还给 Monaco：粘完通常接着打字，焦点本该在编辑器里。
-      // ⚠️ 这一步要留在读剪贴板**之前**（读剪贴板要在手势里、且不能等一个 await）
-      instance?.focus()
+      // 不在读剪贴板前抢焦点：触屏上这会把键盘弹起来、把视口顶走，
+      // 而读取本身只需要在手势里发出（见 pasteFromClipboard）。
       pasteFromClipboard()
+      return
+    }
+    if (id === 'selectAll') {
+      // 不先 focus：全选不依赖聚焦，触屏上白弹一次键盘只会把视口顶走
+      if (!instance) return
+      instance.trigger('editor-menu', ACTIONS.selectAll, null)
       return
     }
     if (!instance || !ACTIONS[id]) return
@@ -706,17 +744,28 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
   function onPointerDown(event) {
     // 鼠标路径不走这里（右键另有一条，见 onContextMenu）
     handledTouch = false
+    // 第二根手指按下：撤掉长按 / 待补聚焦，但**不动**已激活的 touchLock
+    //（菜单开着时的双指滑动仍不该滚动内容）
+    if (!event.isPrimary) {
+      clearPress()
+      cancelSettleFocus()
+      return
+    }
     // 上一发长按万一没等到 touchend（监听被摘、元素被换之类），锁不能带进新手势：
     // 这里是锁的最后一道兜底，宁可漏锁一帧也不许把普通滚动锁死。
     touchLock = false
     if (event.pointerType === 'mouse') return
+    // 只认编辑正文 / 行号槽上的按下；内嵌浮层（查找 / 补全 / 悬停）各自处理自己的手势
+    if (!(event.target instanceof Element)) return
+    if (!event.target.closest('.view-lines, .margin')) return
+    if (event.target.closest('.find-widget, .suggest-widget, .monaco-hover')) return
     clearPress()
-    press = { x: event.clientX, y: event.clientY, timer: 0 }
+    press = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, timer: 0 }
     press.timer = window.setTimeout(fireLongPress, LONG_PRESS_MS)
   }
 
   function onPointerMove(event) {
-    if (!press) return
+    if (!press || event.pointerId !== press.pointerId) return
     if (
       Math.abs(event.clientX - press.x) > MOVE_SLOP ||
       Math.abs(event.clientY - press.y) > MOVE_SLOP
@@ -925,20 +974,43 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
     // 减一下只是不让「哪天真能滚页面」时悄悄错位。
     const clientX = event.pageX - window.scrollX
     const clientY = event.pageY - window.scrollY
+    // 两次轻点隔得太远（> 28px）不算同一轮双击：Monaco 的 tapCount 只看时间不看距离，
+    // 手指在别处再点一下会被续成三击 / 四击（选行 / 全选），这里当场把这一轮断掉。
+    if (
+      event.tapCount === 2 &&
+      Math.hypot(clientX - lastTapX, clientY - lastTapY) > 28
+    ) {
+      tapSequence = 1
+    }
+    lastTapX = clientX
+    lastTapY = clientY
 
-    if (tapSequence === 1) deferFocus = !isKeyboardShown()
+    if (tapSequence === 1) deferFocus = !isKeyboardShown() && BROWSER_PLATFORM !== 'ios'
     if (deferFocus) {
       event.stopPropagation()
       event.preventDefault()
-      if (tapSequence === 1) placeCursor(clientX, clientY)
-      else if (tapSequence === 2) selectWordUnder(clientX, clientY)
-      else if (tapSequence === 3) selectLine(clientX, clientY)
-      else selectAll()
-      armSettleFocus()
+      if (tapSequence === 1) {
+        placeCursor(clientX, clientY)
+        armSettleFocus()
+      } else {
+        // 多击只完成选择，不再补聚焦：用户要的是选词 / 选区，不是键盘
+        cancelSettleFocus()
+        if (tapSequence === 2) selectWordUnder(clientX, clientY)
+        else if (tapSequence === 3) selectLine(clientX, clientY)
+        else selectAll()
+      }
       return
     }
 
-    if (tapSequence < 3) return // 键盘弹着：单击、双击照旧交给 Monaco（光标、选词）
+    if (tapSequence === 2) {
+      // 键盘弹着时也要自己接双击：部分安卓平板的 TouchHandler 会忽略双击，
+      // 不接管的话「双击选词」在真机上就是没反应。
+      event.stopPropagation()
+      event.preventDefault()
+      selectWordUnder(clientX, clientY)
+      return
+    }
+    if (tapSequence < 3) return // 键盘弹着：单击照旧交给 Monaco（光标）
     event.stopPropagation()
     event.preventDefault()
     if (tapSequence === 3) selectLine(clientX, clientY)
@@ -953,6 +1025,11 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
     const instance = editor.value
     const position = instance?.getTargetAtClientPoint(clientX, clientY)?.position
     if (position) instance.setPosition(position)
+  }
+
+  /** 落在编辑器外面的一次按下：撤销待补的聚焦，免得手指已经去了别处键盘才弹出来 */
+  function onWindowPointerDown(event) {
+    if (!host.value?.contains(event.target)) cancelSettleFocus()
   }
 
   /**
@@ -1028,6 +1105,8 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
   function onContextMenu(event) {
     event.preventDefault()
     event.stopPropagation()
+    // 触屏不走右键那条路：长按菜单由我们自己的手势层负责（见 onMonacoMenu / fireLongPress）
+    if (event.pointerType === 'touch') return
     // 触屏那一发已经由上面的长按手势弹过了（handledTouch），这里只管鼠标右键
     if (handledTouch) return
     openAt(event.clientX, event.clientY)
@@ -1082,7 +1161,6 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
     if (!touchLock) return
     if (event.touches.length === 0) touchLock = false
     event.preventDefault()
-    event.stopPropagation()
   }
 
   /** 系统把触摸收走（来电、手势劫持）：锁当场解除，别把下一次手势也锁住 */
@@ -1093,6 +1171,8 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
   // ------------------------------------------------------------ 挂 / 摘
 
   onMounted(() => {
+    // 外部按下：撤销待补的聚焦（落在 host 之内的由轻点那条路自己维护）
+    window.addEventListener('pointerdown', onWindowPointerDown, true)
     const el = host.value
     if (!el) return
     el.addEventListener('pointerdown', onPointerDown, true)
@@ -1111,6 +1191,7 @@ export function useEditorMenu({ editor, host, canRun = () => false, run = () => 
 
   onBeforeUnmount(() => {
     const el = host.value
+    window.removeEventListener('pointerdown', onWindowPointerDown, true)
     clearPress()
     cancelSettleFocus()
     answerImageAction(null) // 弹窗还开着就卸载：把那次 await 结掉，别让它永远悬着

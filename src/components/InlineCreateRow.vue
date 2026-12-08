@@ -71,6 +71,7 @@ onBeforeUnmount(() => {
       ref="input"
       v-model="state.value"
       class="create-row__input"
+      data-keep-focus-on-pan
       :placeholder="state.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
       @keydown.enter="submitCreateOnEnter"
       @keydown.esc.prevent="cancelCreate"

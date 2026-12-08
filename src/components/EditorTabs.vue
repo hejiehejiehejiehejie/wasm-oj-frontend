@@ -2212,6 +2212,8 @@ function onTabEnter(el, done) {
      ⚠️ 背景是元素盒背景，不随内容滚动（默认 attachment）—— 滚动中槽色恒铺满可见段，
      正确。 */
   flex: 0 1 auto;
+  /* 触屏：横向滑动留给条带自己滚，纵向不参与（页签拖拽由 useTabDrag 接管） */
+  touch-action: pan-x;
   /* 槽底 / 暗缝的**显影**（2026-11-30 微光总开关）：根节点按状态挂的
      --tab-slot-vis / --tab-seam-vis（编辑态半隐 35%、单页签全透明、悬停 / 拖拽原档，
      见 .editor-tabs 那三条规则），这里的 background-color 与 box-shadow 直接吃。不用伪元素 + opacity 的原因：
@@ -3062,6 +3064,16 @@ function onTabEnter(el, done) {
   filter: brightness(1.12);
 }
 
+/* 不可悬停设备：20×20 的芯片对指腹太小，用透明 ::after 把热区扩到 32×32 */
+:where(html:not(.is-hoverable)) .editor-tabs__chip {
+  position: relative;
+}
+:where(html:not(.is-hoverable)) .editor-tabs__chip::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
 /* 未命名的组没有文字，颜色就是它唯一的身份 —— 保留组色小方块（20×20 / r 6px；2026-10-20
    起由基础规则给角，原先这里还是一颗正圆）。
    有名字的胶囊九改起同样吃组色底（基础规则已改 --group-c，这里的覆盖只剩深字，
@@ -3287,19 +3299,20 @@ function onTabEnter(el, done) {
       伪元素挂在 × 自己身上，点它等于点 ×。右缘与页签右缘齐平（-7px = 页签的右内边距），
       所以一条边都不越到邻签上去；多出来的宽度全落在本页签内部。
       只在粗指针设备上给 —— 鼠标的 15px 框够用，32px 会把「点页签右半边」变成「关页签」。 */
-@media (pointer: coarse) {
+@media (pointer: coarse), (any-pointer: coarse) {
   .editor-tabs__item:not(.editor-tabs__item--active) .editor-tabs__close {
     opacity: 0;
     pointer-events: none;
   }
 
-  .editor-tabs__item--active .editor-tabs__close::after {
+  /* 不可悬停设备（触屏 / 混合设备）上把激活页签 × 的热区扩到 26×28 */
+  :where(html:not(.is-hoverable)) .editor-tabs__item--active .editor-tabs__close::after {
     content: '';
     position: absolute;
-    right: -7px;
+    right: -6px;
     top: 50%;
-    width: 32px;
-    height: 32px;
+    width: 26px;
+    height: 28px;
     transform: translateY(-50%);
   }
 }

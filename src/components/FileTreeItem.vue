@@ -622,6 +622,8 @@ function focusRowAt(el, extend) {
   color: var(--text);
   cursor: default;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   white-space: nowrap;
   /* 触屏的关键：声明 pan-y 把纵向留给浏览器滚列表，横向留给我们的拖拽。不能用 none——
      那样子指在行上滑动就再也滚不动树了。而「长按起手后不让它滚」得靠非被动 touchmove
@@ -630,6 +632,13 @@ function focusRowAt(el, extend) {
   /* 底色过渡：悬停、选中、取消选中都是同一支笔在同一行上加/减一层底，走同一条曲线
      就不会有「跳一下」的观感。只过渡背景色 —— 行的布局（高度、缩进）绝不参与动画。 */
   transition: background-color 150ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* 触屏行高提到 34px：24px 对指腹太窄，点行尾时经常落到相邻行 */
+@media (pointer: coarse) {
+  .tree-item__row {
+    height: 34px;
+  }
 }
 
 /* 悬停用比选中（--bg-hover）淡一档的底色，否则鼠标划过别的行时看不出哪一行才是选中的。

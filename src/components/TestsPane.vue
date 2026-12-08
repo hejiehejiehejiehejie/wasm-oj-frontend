@@ -752,7 +752,8 @@ onBeforeUnmount(() => railObserver?.disconnect())
      纵向拉出 ≥10px 才升级成岛拖拽（见 testsPaneDrag 的方向判定）。 */
   cursor: grab;
   user-select: none;
-  touch-action: pan-x;
+  /* 页头整体交给拖拽手势：横滑由内部 .tests-pane__tabs / .case-tabs__track 自己接管 */
+  touch-action: none;
 }
 
 .tests-pane__title {
@@ -862,6 +863,8 @@ onBeforeUnmount(() => railObserver?.disconnect())
   overflow: hidden;
   cursor: default;
   user-select: none;
+  /* 用例列表纵向滚动交给浏览器，横向（横排时）留给内部 cases 自己 */
+  touch-action: pan-y;
   background: var(--bg-panel);
 }
 

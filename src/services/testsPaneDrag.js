@@ -19,11 +19,13 @@ import { t } from '../i18n/index.js'
 import { testsPaneSide } from './editorPanes.js'
 
 /** 这次手势从哪里起手：'island' | 'sidebar' | null */
-const testsPaneDragSource = ref(null)
+export const testsPaneDragSource = ref(null)
 /** 当前落点：'right' | 'bottom' | 'sidebar' | 'editor' | null */
 export const testsDrop = ref(null)
 /** 落点是否就是「现在已经在的那一侧」（松手＝保持原位，不换边） */
 export const testsDropCurrent = ref(false)
+/** 是否已经越过阈值、真正进入拖拽（App 据此在窄屏收起抽屉，给编辑区让出落点） */
+export const testsPaneDragging = ref(false)
 
 /** 落点结算注入点（见文件头） */
 export const testsPaneDrag = { settle: null }
@@ -42,6 +44,8 @@ export const testsDropLabel = computed(() => {
 let origin = null
 let moved = false
 let suppressClick = false
+/** 本次手势认下的 pointerId：多指时只有起手那根手指能移动 / 结算 / 取消 */
+let activePointerId = null
 /** 本次手势的起手档位与阈值（见 getTestsPaneDragStartKind） */
 let startKind = 'head'
 let startThreshold = 5
@@ -96,13 +100,17 @@ const INTERACTIVE_SELECTOR =
 function endDrag() {
   origin = null
   moved = false
+  activePointerId = null
   testsPaneDragSource.value = null
   testsDrop.value = null
   testsDropCurrent.value = false
+  testsPaneDragging.value = false
   window.removeEventListener('pointermove', onMove, true)
   window.removeEventListener('pointerup', onUp, true)
   window.removeEventListener('pointercancel', onCancel, true)
   window.removeEventListener('keydown', onKeydown, true)
+  window.removeEventListener('blur', onCancel)
+  document.removeEventListener('visibilitychange', onVisibilityCancel)
   document.body.classList.remove('is-tests-pane-dragging')
   document.body.classList.remove('is-tests-drop-sidebar')
 }
@@ -114,14 +122,26 @@ function endDrag() {
  * `consumeTestsPaneDragClick` —— 页签、`+`、外部按钮都不用各自适配。
  */
 function suppressNextClick() {
-  const swallow = (event) => {
+  let timer = 0
+  let swallow = null
+  const cleanup = () => {
+    if (!swallow) return
+    window.removeEventListener('click', swallow, true)
+    window.removeEventListener('pointerdown', onDownCapture, true)
+    window.clearTimeout(timer)
+    swallow = null
+  }
+  const onDownCapture = () => cleanup()
+  swallow = (event) => {
     event.preventDefault()
     event.stopPropagation()
+    cleanup()
   }
   window.addEventListener('click', swallow, true)
-  // click 紧跟在 pointerup 之后、定时器之前派发，清掉这一发就够；
-  // 万一某次没有补发 click，下一轮宏任务也会把监听摘掉，不留后患。
-  setTimeout(() => window.removeEventListener('click', swallow, true), 0)
+  // 下一次按下（捕获阶段）说明这一发的手势已经彻底过去：立刻收网，别误吞新点击
+  window.addEventListener('pointerdown', onDownCapture, true)
+  // 有些平台根本不补 click：350ms 兜底（够覆盖惰性合成事件，又不至于误伤下一次操作）
+  timer = window.setTimeout(cleanup, 350)
 }
 
 /**
@@ -138,6 +158,7 @@ export function beginTestsPaneDrag(event, source) {
   if (!kind) return
   endDrag()
   suppressClick = false
+  activePointerId = event.pointerId
   origin = { x: event.clientX, y: event.clientY }
   startKind = kind.kind
   startThreshold = kind.threshold
@@ -148,6 +169,9 @@ export function beginTestsPaneDrag(event, source) {
   window.addEventListener('pointerup', onUp, true)
   window.addEventListener('pointercancel', onCancel, true)
   window.addEventListener('keydown', onKeydown, true)
+  // 失焦 / 切后台时 pointerup 回不来：按取消收尾，别让落点高亮永久挂着
+  window.addEventListener('blur', onCancel)
+  document.addEventListener('visibilitychange', onVisibilityCancel)
   // 2026-11-20 方案四：`is-tests-pane-dragging` 只在**跨过阈值、真正开始拖**时才挂
   // （见 onMove）。按下就挂会让整座岛在普通点击页签时闪一下半透明。
 }
@@ -161,6 +185,8 @@ function onKeydown(event) {
 
 function onMove(event) {
   if (!origin) return
+  if (activePointerId !== null && event?.pointerId != null && event.pointerId !== activePointerId)
+    return
   const dx = event.clientX - origin.x
   const dy = event.clientY - origin.y
   const distance = Math.hypot(dx, dy)
@@ -178,7 +204,10 @@ function onMove(event) {
       return
     }
   }
-  if (!moved) document.body.classList.add('is-tests-pane-dragging')
+  if (!moved) {
+    document.body.classList.add('is-tests-pane-dragging')
+    testsPaneDragging.value = true
+  }
   moved = true
   const previous = testsDrop.value
   testsDrop.value = resolveDrop(event.clientX, event.clientY, previous)
@@ -190,7 +219,9 @@ function onMove(event) {
   document.body.classList.toggle('is-tests-drop-sidebar', testsDrop.value === 'sidebar')
 }
 
-function onUp() {
+function onUp(event) {
+  if (activePointerId !== null && event?.pointerId != null && event.pointerId !== activePointerId)
+    return
   const target = testsDrop.value
   const source = testsPaneDragSource.value
   const didMove = moved
@@ -200,12 +231,19 @@ function onUp() {
   if (didMove) suppressNextClick()
   endDrag()
   if (didMove && target) testsPaneDrag.settle?.(target, source)
-  if (didMove) setTimeout(() => { suppressClick = false }, 0)
+  if (didMove) setTimeout(() => { suppressClick = false }, 350)
 }
 
-function onCancel() {
+function onCancel(event) {
+  if (activePointerId !== null && event?.pointerId != null && event.pointerId !== activePointerId)
+    return
   suppressClick = false
   endDrag()
+}
+
+/** 切后台（浏览器收走指针时可能连 pointercancel 都不发）：按取消收尾 */
+function onVisibilityCancel() {
+  if (document.hidden) onCancel()
 }
 
 /** 这一次手势是否已经变成拖动（供组件在 click 里吞掉那一下） */

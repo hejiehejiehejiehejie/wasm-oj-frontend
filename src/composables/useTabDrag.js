@@ -439,25 +439,22 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       armTimer: 0,
       menuTimer: 0,
     }
-    if (pointerType !== 'mouse') {
+    if (pointerType === 'touch') {
       // 按压进度：页签底色从当前底色线性走到 --bg-hover（200ms 那条过渡写在 EditorTabs 的
       // --pressing 上，与这张表同步）；到点由 arm() 换成「就绪态」。
       pressingId.value = id ?? sentinel(gid)
       press.armTimer = window.setTimeout(arm, LONG_PRESS_MS)
       press.menuTimer = window.setTimeout(openLongPressMenu, TOUCH_MENU_MS)
-      // 触屏专用的两条都挂在**按下这一刻**，不能等 armed 再挂（理由见文件头「触屏要补的三件事」）：
-      //   · touchmove 非被动 —— 浏览器在 touchstart 时就决定了「这次手势要不要等 JS 说话」，
-      //     中途补挂的监听器不保证还拦得住第一帧滚动；
-      //   · contextmenu —— 系统长按菜单也在 500ms 上下，等 armed 再拦晚一步。
-      // 按下就挂**不影响「短滑滚页签条」**：onTouchMoveBlock 只在 armed / dragging 时才
-      // preventDefault，那 200ms 里手指滑动照旧是原生横滚。
-      window.addEventListener('touchmove', onTouchMoveBlock, { passive: false, capture: true })
+      // 触屏专用的 contextmenu 挂在**按下这一刻**，不能等 armed 再挂（理由见文件头
+      // 「触屏要补的三件事」）：系统长按菜单也在 500ms 上下，等 armed 再拦晚一步。
+      // 非被动 touchmove 已常驻挂在 rootEl 上（见 bindStripTouchMove），不需要在这里补挂。
       window.addEventListener('contextmenu', onContextMenuBlock, true)
     }
 
     window.addEventListener('pointermove', onPointerMove)
-    window.addEventListener('pointerup', onPointerUp)
-    window.addEventListener('pointercancel', onPointerCancel)
+    // 抬手 / 取消挂在 window 的捕获阶段：子树任何一层 stopPropagation 都吞不掉收尾
+    window.addEventListener('pointerup', onPointerUp, true)
+    window.addEventListener('pointercancel', onPointerCancel, true)
     // 窗口失焦（Cmd+Tab / 切应用 / 来电）也要走完整清理链（审计发现的缺口）：pointerup
     // 发生在别的应用里、永远回不来，不拦 blur 的话 armed 的滚动锁与浮起态会永久挂在
     // DOM 上 —— 那是这套手势里最不能接受的死锁（见 cancelPress 的注释）。与 pointercancel
@@ -468,12 +465,15 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
   /** 窗口失焦 = 与 pointercancel 同一条出口：拖拽中取消回弹（不提交），按压中直接清 */
   function onWindowBlur() {
     if (!press) return
+    disarmSwallowClick()
     if (press.dragging) {
       finishDrag(false)
       markClickSuppressed()
       return
     }
+    const hadMenu = press.menuOpen
     cancelPress()
+    if (hadMenu) onMenuDismiss?.()
   }
 
   /**
@@ -520,6 +520,9 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     if (!press || press.dragging || press.menuOpen) return
     press.armTimer = 0
     press.armed = true
+    // 武装这一刻的指针位置：此后「动了多少」按相对它算，按下到武装之间的抖动不累计
+    press.armX = press.lastX
+    press.armY = press.lastY
     // 到点了：页签换成「就绪态」——弹一下 + 轻轻放大，底色停在 --bg-hover 上（不是页签
     // 自己的 --bg-tab-hover：那一档太淡，实拍量过只比栏底差 6 阶，当进度条等于没有；
     // 理由写在 EditorTabs 那段注释里），直到松手或开始拖。
@@ -563,6 +566,31 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     pressingId.value = null
     armedId.value = null
     onLongPress?.({ id: press.id, gid: press.gid, x: press.lastX, y: press.lastY })
+    // 菜单是手指还按着的时候浮上来的：抬手会补一发合成 click，落点可能正好是菜单条目，
+    // 从捕获阶段整段吃掉（与 useTreeDrag 的 armSwallowClick 同一套）。
+    armSwallowClick()
+  }
+
+  // ------------------------------------------------------------ 吞掉长按抬手那一发 click
+
+  let swallowClickOn = false
+  function onSwallowClick(event) {
+    event.preventDefault()
+    event.stopPropagation()
+    disarmSwallowClick()
+  }
+  function armSwallowClick() {
+    if (swallowClickOn) return
+    swallowClickOn = true
+    window.addEventListener('click', onSwallowClick, true)
+    // 兜底收网：没等到 click 就说明浏览器不补，下一根指头按下来时收掉
+    window.addEventListener('pointerdown', disarmSwallowClick, true)
+  }
+  function disarmSwallowClick() {
+    if (!swallowClickOn) return
+    swallowClickOn = false
+    window.removeEventListener('click', onSwallowClick, true)
+    window.removeEventListener('pointerdown', disarmSwallowClick, true)
   }
 
   /**
@@ -577,6 +605,20 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       event.preventDefault()
     }
   }
+
+  /**
+   * 非被动 touchmove 常驻挂在 `.editor-tabs` 根元素上（见文件头「触屏要补的三件事」）：
+   * 浏览器在 touchstart 那一刻就按祖先链决定这次手势要不要等 JS，按下时临时补挂的监听
+   * 不保证拦得住第一帧滚动。拦截本身仍只在 armed / dragging / menuOpen 时进行。
+   */
+  let touchEl = null
+  function bindStripTouchMove(el) {
+    if (touchEl === el) return
+    if (touchEl) touchEl.removeEventListener('touchmove', onTouchMoveBlock, true)
+    touchEl = el
+    if (el) el.addEventListener('touchmove', onTouchMoveBlock, { passive: false, capture: true })
+  }
+  watch(rootEl, (el) => bindStripTouchMove(el ?? null), { immediate: true })
 
   /**
    * 按住期间不让系统长按菜单插进来（页签没有自己的右键菜单，拦掉不损失功能）。
@@ -620,15 +662,15 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     }
 
     const distance = Math.hypot(event.clientX - press.startX, event.clientY - press.startY)
-    if (press.pointerType === 'mouse') {
+    if (press.pointerType !== 'touch') {
       if (distance > MOUSE_MOVE_PX) startDrag(event)
       return
     }
 
     if (press.armed) {
-      // 长按已成、手指终于动了 = 拖拽（菜单定时器在 startDrag 里销毁）；
-      // 没动就松手 = 什么都不做（在 onPointerUp 里处理）
-      if (distance > TOUCH_DRAG_PX) startDrag(event)
+      // 武装已经成立：此后按「相对武装点」的位移判拖拽，按下到武装之间的抖动不累计
+      const armedDistance = Math.hypot(event.clientX - press.armX, event.clientY - press.armY)
+      if (armedDistance > TOUCH_DRAG_PX) startDrag(event)
       return
     }
     // 还没到 200ms 就滑出 10px：这是一次「横向滚动页签条」。撤销长按 / 菜单两条计时、
@@ -647,14 +689,13 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       return
     }
 
-    // 轻点判据（触屏）：按下到抬手不足 200ms、位移 < 10px。
-    // 时间是现算的 —— 不能拿 armed 当「还没到 200ms」的证明（定时器可能还没轮到跑）。
-    const elapsed = performance.now() - state.startTime
+    // 轻点判据（触屏）：位移 < 10px。**不再卡时长**：200–499ms 之间原地抬手
+    // 以前既不算 tap（超时）也不算拖拽，点击被吞成黑洞。
     const distance = Math.hypot(event.clientX - state.startX, event.clientY - state.startY)
     const tap =
-      state.pointerType !== 'mouse' &&
+      state.pointerType === 'touch' &&
       !state.menuOpen &&
-      elapsed < TOUCH_TAP_MS &&
+      !state.dragging &&
       distance < TOUCH_SLOP_PX
 
     cancelPress()
@@ -675,12 +716,15 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     if (!press || event.pointerId !== press.pointerId) return
     // 触屏最容易被系统手势（边缘返回、多指、来电）从中间掐断。两条出口都要做完整清理：
     // 定时器、滚动锁、浮起态全在 cancelPress 里收，拖拽中的另外走一次回弹（不提交排序）。
+    disarmSwallowClick()
     if (press.dragging) {
       finishDrag(false)
       markClickSuppressed()
       return
     }
+    const hadMenu = press.menuOpen
     cancelPress()
+    if (hadMenu) onMenuDismiss?.()
   }
 
   function onKeyDown(event) {
@@ -697,6 +741,7 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
 
   function startDrag(event) {
     press.dragging = true
+    disarmSwallowClick()
     if (press.armTimer) {
       window.clearTimeout(press.armTimer)
       press.armTimer = 0
@@ -713,7 +758,7 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     armedId.value = null
     // 触屏：抓起来要放大 + 加深投影（模板据此挂 is-touch-drag）。鼠标不放大 —— 页签
     // 必须严丝合缝地跟着指针走。滚动锁在 armed 那 200ms 就上了，这里再兜一次。
-    touchDrag.value = press.pointerType !== 'mouse'
+    touchDrag.value = press.pointerType === 'touch'
     if (touchDrag.value) {
       lockStripScroll()
       // 触屏按下时故意没抢焦（见文件头），真正开拖的这一帧补上 —— 拖谁就切谁
@@ -731,10 +776,7 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       }
     }
 
-    // 触屏的 touchmove 拦截在 pointerdown 那一刻就挂好了，这里再挂一次是给**退化的那条路**
-    // 兜底：浏览器不给 pointerType 时上面按 'mouse' 处理（那时不会挂 touchmove），
-    // 而它仍然可能发真触摸事件。同一函数 + 同一 capture 重复挂是幂等的，没有副作用。
-    window.addEventListener('touchmove', onTouchMoveBlock, { passive: false, capture: true })
+    // 触屏的 touchmove 拦截已常驻挂在 rootEl 上（见 bindStripTouchMove），这里不再补挂。
     window.addEventListener('keydown', onKeyDown, true)
 
     // 起手盘点让位序列（量几何 + 算抓取锚点），失败（条带没了 / 单元找不到）就当没拖起来
@@ -1034,10 +1076,11 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     // （resolvePaneDrop 按指针坐标算，与页签的视觉位置无关），松手落盘走 onStripDrop
     // 的松手坐标 —— 回停都不碰它们。
     if (drag.kind === 'tab') {
-      const inStrip =
-        clientX >= rect.left && clientX <= rect.right &&
-        clientY >= rect.top && clientY <= rect.bottom
-      if (!inStrip) {
+      const yPad = press?.pointerType === 'touch' ? DRAG_Y_TOLERANCE : 0
+      const outY = clientY < rect.top - yPad || clientY > rect.bottom + yPad
+      const outX =
+        press?.pointerType === 'touch' ? false : clientX < rect.left || clientX > rect.right
+      if (outX || outY) {
         parkDrag()
         return
       }
@@ -1583,10 +1626,9 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     if (press?.armTimer) window.clearTimeout(press.armTimer)
     if (press?.menuTimer) window.clearTimeout(press.menuTimer)
     window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('pointerup', onPointerUp)
-    window.removeEventListener('pointercancel', onPointerCancel)
+    window.removeEventListener('pointerup', onPointerUp, true)
+    window.removeEventListener('pointercancel', onPointerCancel, true)
     window.removeEventListener('blur', onWindowBlur)
-    window.removeEventListener('touchmove', onTouchMoveBlock, true)
     window.removeEventListener('contextmenu', onContextMenuBlock, true)
     window.removeEventListener('keydown', onKeyDown, true)
     stopAutoScroll()
@@ -1637,7 +1679,11 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     return true
   }
 
-  onBeforeUnmount(cancelPress)
+  onBeforeUnmount(() => {
+    cancelPress()
+    bindStripTouchMove(null)
+    disarmSwallowClick()
+  })
 
   /**
    * 按压 / 拖拽在途时分隔条手势开始了 → 页签手势当场让位（双指并发：先按页签、
@@ -1653,7 +1699,9 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       markClickSuppressed()
       return
     }
+    const hadMenu = press.menuOpen
     cancelPress()
+    if (hadMenu) onMenuDismiss?.()
   })
 
   return {

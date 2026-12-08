@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppDialog from './components/AppDialog.vue'
 import EditorPaneGrid from './components/EditorPaneGrid.vue'
 import FullscreenStatusBar from './components/FullscreenStatusBar.vue'
+import TouchAccessoryBar from './components/TouchAccessoryBar.vue'
 import ContextMenu from './components/ContextMenu.vue'
 import TestPanel from './components/TestPanel.vue'
 import Sidebar from './components/Sidebar.vue'
@@ -101,6 +102,7 @@ import { editorSettings, updateEditorSettings } from './services/editorSettings.
 import './services/ambientSettings.js'
 import { isFullscreen } from './composables/useSystemStatus.js'
 import { testsGuideLayout } from './services/testsGuide.js'
+import { testsPaneDragSource, testsPaneDragging } from './services/testsPaneDrag.js'
 import {
   flipPanelPosition,
   isNarrowLayout,
@@ -411,7 +413,76 @@ const {
   active: keyboardMode,
   shortViewport,
   keyboardUp,
+  viewportHeight,
 } = useMobileKeyboard()
+
+// 触屏编码快捷栏（方案 A：竖屏/平板贴底横排，手机横屏贴右竖排）：
+// 显隐按「触屏 + 焦点在 Monaco 编辑区 + 未被收键盘抑制」判定，同时兼容停靠键盘与悬浮键盘。
+const editorFocused = ref(false)
+const accessorySuppressed = ref(false)
+const viewportWidth = ref(typeof window === 'undefined' ? 0 : window.innerWidth)
+const windowHeight = ref(typeof window === 'undefined' ? 0 : window.innerHeight)
+
+function syncWindowMetrics() {
+  viewportWidth.value = window.innerWidth
+  windowHeight.value = window.innerHeight
+}
+
+function isFocusedInEditor() {
+  const el = document.activeElement
+  return el instanceof Element && Boolean(el.closest('.monaco-editor'))
+}
+
+function onEditorFocusIn(event) {
+  const inEditor =
+    event.target instanceof Element && Boolean(event.target.closest('.monaco-editor'))
+  editorFocused.value = inEditor
+  if (inEditor) accessorySuppressed.value = false
+}
+
+function onEditorFocusOut() {
+  queueMicrotask(() => {
+    editorFocused.value = isFocusedInEditor()
+  })
+}
+
+watch(keyboardUp, (up, prev) => {
+  if (up) {
+    accessorySuppressed.value = false
+    editorFocused.value = isFocusedInEditor()
+  } else if (prev) {
+    // 停靠键盘由弹起变为收起（如安卓返回键）：即便焦点留在 Monaco，也同步收起快捷栏
+    accessorySuppressed.value = true
+  }
+})
+
+const showTouchAccessoryBar = computed(
+  () =>
+    keyboardMode.value &&
+    editorFocused.value &&
+    !accessorySuppressed.value &&
+    !mdFullscreen.value,
+)
+
+// 手机横屏（可视高 < 320 或屏高 < 500，且宽度充裕 ≥ 500 且横大于竖）：切为右侧竖排轨，0px 高度开销
+const accessoryVertical = computed(() => {
+  const w = viewportWidth.value
+  const vvh = viewportHeight.value
+  return w >= 500 && w > vvh && (vvh < 320 || windowHeight.value < 500)
+})
+
+function onTouchAccessoryAction(payload) {
+  editorPane.value?.execTouchKey?.(payload)
+}
+
+function dismissTouchKeyboard() {
+  accessorySuppressed.value = true
+  const activeEl = document.activeElement
+  if (activeEl instanceof HTMLElement && activeEl !== document.body) {
+    activeEl.blur()
+  }
+  editorFocused.value = false
+}
 // 页头耗时 = 本轮最慢的那张卡片，口径与卡片完全一致（只计运行段）：
 // 编译 / 链接 / 排队 / WASI 启动都不算，跑完一批后不会比最快的样例大出一个量级。
 const elapsed = computed(() => {
@@ -778,6 +849,14 @@ function collapsePanelForTreeDrag() {
   togglePanel({ instant: true })
 }
 
+// 窄屏：从侧栏 / 活动栏把「评测」拖向编辑区时，同样先把抽屉收起来 —— 抽屉盖在编辑区之上，
+// 不收的话指针底下永远是侧栏 / 遮罩，落点永远停在 `'sidebar'`，拖不进编辑区。
+// 与 collapsePanelForTreeDrag 同口径；只在越过阈值、真正进入拖拽后触发（普通点击不受影响）。
+watch(testsPaneDragging, (dragging) => {
+  if (!dragging || testsPaneDragSource.value !== 'sidebar') return
+  collapsePanelForTreeDrag()
+})
+
 /**
  * 新手引导读 / 写侧栏开合的注入点（2026-11-22）。
  *
@@ -822,6 +901,9 @@ function beginDrag(event) {
   // 右键按住一拖同样会改宽度，且松手还会弹原生菜单（现已被全局压掉）——
   // 与 EditorPaneGrid 的分屏分隔条（beginResize）同一条口径。
   if (event.button !== 0) return
+  // 上一趟的手势还活着（多指 / 收尾没来）：这一下不另起炉灶
+  if (dragLive) return
+  const startPointerId = event.pointerId
   const surface = workspace.value
   if (!surface) return
   // 取消 pointerdown 会按规范抑制兼容的 mousedown/mouseup，用来阻断从分隔条起手的
@@ -866,6 +948,8 @@ function beginDrag(event) {
   }
 
   const move = (moveEvent) => {
+    // 多指：只认起手那根手指，第二根手指的移动不参与改宽
+    if (moveEvent.pointerId !== startPointerId) return
     // 兜底：只要收到一个「没按任何键」的移动，就当场收尾。buttons 对鼠标是按键位、
     // 对触摸是按住期间恒为 1，所以松手后的第一下晃动就会结束拖拽，
     // 不会再出现「已经松手，面板还跟着鼠标走」。
@@ -888,7 +972,11 @@ function beginDrag(event) {
         editorPane.value?.layout()
         return
       }
-      dragPanelPx.value = Math.max(limits.minPanelPx, Math.min(limits.maxPanelPx, panelW))
+      if (moveEvent.pointerType !== 'mouse' && Math.abs(dragDx) < CLICK_SLOP_TOUCH) {
+        // 触屏起手的小抖动先不跟手：松手时按「轻点」原样退回，避免面板凭空宽十几像素
+      } else {
+        dragPanelPx.value = Math.max(limits.minPanelPx, Math.min(limits.maxPanelPx, panelW))
+      }
     } else {
       // 折叠态：蓝线钉在折叠位置（死区），直到鼠标越过 hingePx 才展开 ——
       // 与上面同一条线、同一个方向判据，不会「折叠要拖到底、展开只要抬一点」。
@@ -941,6 +1029,8 @@ function beginDrag(event) {
     if (document.visibilityState === 'hidden') finish()
   }
   const stop = (upEvent) => {
+    // 只认起手那根手指的抬手
+    if (upEvent.pointerId !== startPointerId) return
     // 判据 ② 必须在这里先算：下面 finish() 会把 dragPanelPx 清成 null
     const resized =
       dragPanelPx.value !== null && Math.abs(dragPanelPx.value - pressPanelW) > CLICK_WIDTH_EPS
@@ -2152,6 +2242,9 @@ const nativeFallbackMenu = ref(null)
 function onGlobalContextMenu(event) {
   // 站内处理器已经接管（开过自己的菜单 / 主动吞掉）：什么都不加
   if (event.defaultPrevented) return
+  // 输入框里的长按要留给系统的「粘贴 / 全选」菜单，不能连它一起压掉
+  if (event.target instanceof Element && event.target.closest('input, textarea, [contenteditable]'))
+    return
   // 压掉原生菜单。触屏长按、键盘菜单键也一并取消，与上一版口径一致
   event.preventDefault()
   if (event.button !== 2) return
@@ -2247,6 +2340,10 @@ onMounted(async () => {
   // 多半还要用户手势才批，卡在这里没意义。这是隐性申请：拿不到就算了，界面上不展示状态
   // 也不给按钮（设置 › 应用 只报占用）。
   void requestPersistence()
+  document.addEventListener('focusin', onEditorFocusIn, true)
+  document.addEventListener('focusout', onEditorFocusOut, true)
+  window.addEventListener('resize', syncWindowMetrics)
+  window.addEventListener('orientationchange', syncWindowMetrics)
 })
 
 onBeforeUnmount(() => {
@@ -2257,6 +2354,10 @@ onBeforeUnmount(() => {
   window.removeEventListener('blur', onWindowBlur)
   document.removeEventListener('visibilitychange', onVisibilityChange)
   window.removeEventListener('contextmenu', onGlobalContextMenu)
+  document.removeEventListener('focusin', onEditorFocusIn, true)
+  document.removeEventListener('focusout', onEditorFocusOut, true)
+  window.removeEventListener('resize', syncWindowMetrics)
+  window.removeEventListener('orientationchange', syncWindowMetrics)
   disposeAutoSave?.()
   disposeAutoSave = null
   stopEditWatch()
@@ -2281,15 +2382,19 @@ onBeforeUnmount(() => {
          .workspace 之前。非全屏或设置里关掉时不渲染、不占一行高度。 -->
     <FullscreenStatusBar v-if="isFullscreen && showFullscreenStatusBar" />
 
-    <main
-      ref="workspace"
-      class="workspace"
-      :class="[
-        `is-${panelPosition}`,
-        `is-fold-${narrowCollapseSide}`,
-        { 'is-dragging': dragging, 'is-collapsed': !panelVisible },
-      ]"
+    <div
+      class="app-body"
+      :class="{ 'is-bar-vertical': showTouchAccessoryBar && accessoryVertical }"
     >
+      <main
+        ref="workspace"
+        class="workspace"
+        :class="[
+          `is-${panelPosition}`,
+          `is-fold-${narrowCollapseSide}`,
+          { 'is-dragging': dragging, 'is-collapsed': !panelVisible },
+        ]"
+      >
       <!-- 窄屏抽屉的遮罩：只在「窄屏 + 侧栏展开」这一种形态下存在 —— 显隐全交给下面那条
            CSS 规则，模板里不重复判据。它拦住指针，于是背后那条编辑区只作为背景存在；
            点它等于「收起抽屉」，与侧栏底栏那枚箭头是同一个动作（都是 togglePanel）。 -->
@@ -2419,7 +2524,16 @@ onBeforeUnmount(() => {
         :panel-position="panelPosition"
         @select="selectSidebarPanel"
       />
-    </main>
+      </main>
+
+      <TouchAccessoryBar
+        v-if="showTouchAccessoryBar"
+        :language="activeLanguage"
+        :vertical="accessoryVertical"
+        @action="onTouchAccessoryAction"
+        @dismiss="dismissTouchKeyboard"
+      />
+    </div>
 
     <!-- Android 端首次准备随包编译器时的等待遮罩（固定定位，不参与上面的排版） -->
     <ToolchainGate />
@@ -2655,7 +2769,7 @@ html[data-ambient='off'] .app {
 }
 
 /* 键盘弹起时贴着底边的是键盘，Home 指示条被盖住，底部安全区不用再让出来 */
-.app:not(.is-keyboard) {
+.app:not(.is-typing) {
   padding-bottom: env(safe-area-inset-bottom);
 }
 
@@ -2675,9 +2789,22 @@ html[data-ambient='off'] .app {
 /* 临时调试读数条（.focus-probe）已随安卓状态栏透明沉浸一起删除（2026-12-02）：
    它 fixed 在 top: 0，透明状态栏之后会直接压在时间 / Wi-Fi / 电量图标背后。 */
 
+.app-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-body.is-bar-vertical {
+  flex-direction: row;
+}
+
 .workspace {
   flex: 1 1 auto;
   min-height: 0;
+  min-width: 0;
   display: flex;
   /* 窄屏的抽屉（侧栏展开时改为浮在编辑区之上，见下面「窄屏展开态」那一块）的定位基准。
      不写它，那个 `position: absolute` 会一路找到初始包含块（视口），抽屉就跑页头上面去了。
@@ -3022,6 +3149,9 @@ html[data-ambient='off'] .app {
    - 颜色走令牌 `--drawer-scrim`（深色 34% / 浅色 14%），深浅两套各自的权重见 base.css。 */
 .drawer-scrim {
   display: none;
+  /* 抽屉遮罩上的滑动不许滚动背后的内容，也不参与浏览器手势链 */
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
 :where(html.is-narrow) .workspace:not(.is-collapsed) .drawer-scrim {

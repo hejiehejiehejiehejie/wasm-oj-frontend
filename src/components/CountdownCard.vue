@@ -1037,6 +1037,13 @@ html[data-scheme='dark'] .cd-dms input {
   transform: translateX(-50%) scale(1);
 }
 
+/* 不可悬停设备（触屏）上没有任何 hover 态能把按钮显出来：常时给一档半透明，
+   否则锁定后用户永远看不见「解锁」入口。 */
+:where(html:not(.is-hoverable)) .cd-unlock {
+  opacity: 0.78;
+  transform: translateX(-50%) scale(1);
+}
+
 :where(html.is-hoverable) .cd-unlock:hover {
   background: var(--ok);
   color: var(--bg-raised);
