@@ -170,6 +170,7 @@ export default {
         groupImage: '代码图片',
         groupHover: '悬停提示',
         groupPerformance: '性能',
+        groupTouchSmartKeys: '触屏智能推荐',
 
         fontFamily: { label: '字体', hint: '代码编辑器使用的等宽字体' },
         lineHeightRatio: { label: '行高', hint: '行间距相对字号的倍数' },
@@ -250,6 +251,22 @@ export default {
         codeImageAction: {
           label: '默认动作',
           hint: '不询问时执行的导出动作',
+        },
+        smartKeysCorpus: {
+          label: '个性化符号语料',
+          hintEmpty: '尚未沉淀个人语料，当前使用通用语法规则与当前文件符号；保存工作区代码会自动学习，也可手动导入历史代码。',
+          hintStats: '已从 {files} 份代码学习 {tokens} 条符号上下文（仅本地保存统计权重，不保留源码原文）。',
+          importBtn: '导入代码',
+          importTitle: '选择本地 .cpp / .py 文件批量学习你的符号习惯（不写入工作区、不上传）',
+          rescanBtn: '扫描工作区',
+          rescanTitle: '立即扫描当前工作区已有代码更新个人符号统计',
+          resetBtn: '重置',
+          resetTitle: '清空全部个人符号统计，恢复通用默认推荐',
+          imported: '已从 {learned} 份新代码补充 {tokens} 条符号上下文',
+          importedNone: '未发现新的可学习代码（已自动跳过过短、非 C++/Python 或重复内容）',
+          rescanned: '工作区扫描完成，新增学习 {learned} 份代码',
+          rescannedNone: '工作区代码均已学习过，暂无新增',
+          resetDone: '已清空个人符号语料，恢复通用推荐',
         },
       },
 
@@ -842,6 +859,7 @@ export default {
         groupImage: 'Code image',
         groupHover: 'Hover',
         groupPerformance: 'Performance',
+        groupTouchSmartKeys: 'Touch smart keys',
 
         fontFamily: { label: 'Font family', hint: 'Monospace font used by the code editor' },
         lineHeightRatio: { label: 'Line height', hint: 'Line spacing as a multiple of the font size' },
@@ -931,6 +949,22 @@ export default {
         codeImageAction: {
           label: 'Default action',
           hint: 'Action used when the prompt is off.',
+        },
+        smartKeysCorpus: {
+          label: 'Personal symbol corpus',
+          hintEmpty: 'No personal corpus yet — using built-in syntax priors and live file symbols. Saving workspace files learns automatically, or import past code below.',
+          hintStats: 'Learned {tokens} symbol contexts from {files} files (local statistics only; source code is never stored).',
+          importBtn: 'Import code',
+          importTitle: 'Select local .cpp / .py files to learn your symbol habits (not added to workspace or uploaded)',
+          rescanBtn: 'Scan workspace',
+          rescanTitle: 'Scan existing workspace files now to update personal symbol statistics',
+          resetBtn: 'Reset',
+          resetTitle: 'Clear all personal symbol statistics and restore built-in defaults',
+          imported: 'Learned {tokens} symbol contexts from {learned} new files',
+          importedNone: 'No new learnable code found (short, unsupported, or duplicate files skipped)',
+          rescanned: 'Workspace scan complete: learned {learned} new files',
+          rescannedNone: 'All workspace code is already up to date',
+          resetDone: 'Personal symbol corpus cleared',
         },
       },
 

@@ -851,7 +851,22 @@ onMounted(() => {
 
   instance.onDidChangeCursorSelection((event) => {
     selectedChars.value = instance.getModel()?.getValueInRange(event.selection)?.length ?? 0
+    if (instance.hasTextFocus()) scheduleSmartKeys(instance)
   })
+
+  if (isTouchPointer() && host.value) {
+    suggestObserver = new MutationObserver(() => {
+      const nextVisible = Boolean(host.value?.querySelector('.suggest-widget.visible'))
+      if (nextVisible === lastSuggestVisible) return
+      lastSuggestVisible = nextVisible
+      if (instance.hasTextFocus()) syncSmartKeys(instance)
+    })
+    suggestObserver.observe(host.value, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    })
+  }
 
   // 保存：用 addAction（不是 addCommand）—— 多实例下 addCommand 是无 id 的裸键位，
   // 后创建的实例会覆盖先创建的；addAction 有稳定 id 与标签，且回调拿得到具体实例。
@@ -900,6 +915,9 @@ onBeforeUnmount(() => {
     window.clearTimeout(smartKeysTimer)
     smartKeysTimer = 0
   }
+  suggestObserver?.disconnect()
+  suggestObserver = null
+  lastSuggestVisible = false
   contentSub?.dispose()
   contentSub = null
   syntaxSub?.dispose()
@@ -1025,6 +1043,8 @@ watch(gutterCompact, () => {
 const SMART_KEYS_LOOKBACK_LINES = 60
 const SMART_KEYS_DEBOUNCE_MS = 50
 let smartKeysTimer = 0
+let suggestObserver = null
+let lastSuggestVisible = false
 
 function syncSmartKeys(instance) {
   if (!instance || !isTouchPointer() || viewActive.value) return
@@ -1039,10 +1059,21 @@ function syncSmartKeys(instance) {
     endColumn: pos.column,
   })
   const afterLine = model.getLineContent(pos.lineNumber).slice(pos.column - 1)
+  const sel = instance.getSelection()
+  const hasMultiLineSelection = Boolean(
+    sel && !sel.isEmpty() && sel.startLineNumber !== sel.endLineNumber,
+  )
+  const suggestVisible = Boolean(host.value?.querySelector('.suggest-widget.visible'))
+  lastSuggestVisible = suggestVisible
+  const inSnippetMode = Boolean(instance.getContribution?.('snippetController2')?.isInSnippet?.())
   updateActiveSmartKeys({
     language: model.getLanguageId(),
     beforeText,
     afterLine,
+    fullText: model.getValue(),
+    suggestVisible,
+    inSnippetMode,
+    hasMultiLineSelection,
     count: 3,
   })
 }
@@ -1087,7 +1118,13 @@ function execTouchKey(payload) {
     }
   } else if (payload.type === 'tab') {
     const suggestVisible = Boolean(host.value?.querySelector('.suggest-widget.visible'))
-    instance.trigger('keyboard', suggestVisible ? 'acceptSelectedSuggestion' : 'tab', null)
+    const inSnippetMode = Boolean(instance.getContribution?.('snippetController2')?.isInSnippet?.())
+    const cmd = suggestVisible
+      ? 'acceptSelectedSuggestion'
+      : inSnippetMode
+        ? 'jumpToNextSnippetPlaceholder'
+        : 'tab'
+    instance.trigger('keyboard', cmd, null)
   } else if (payload.type === 'command' && typeof payload.id === 'string') {
     instance.trigger('keyboard', payload.id, null)
   }

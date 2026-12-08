@@ -535,8 +535,6 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <span class="touch-bar__edge-sep" aria-hidden="true"></span>
-
     <button
       type="button"
       class="touch-bar__key touch-bar__dismiss"
@@ -561,11 +559,14 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: row;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-height: 38px;
-  padding: 3px var(--workspace-pad, 8px) calc(3px + var(--touch-bar-bottom-cushion, 0px));
+  padding: 4px var(--workspace-pad, 8px) calc(4px + var(--touch-bar-bottom-cushion, 0px));
+  /* 与全站 Zero-Border 去线框语言一致：不画 1px 亮色边界线，靠 Z=0 画布与 Z=1 岛面色阶 + 顶角圆弧自然分界 */
   background: var(--bg-panel);
-  border-top: 1px solid var(--border);
+  border: none;
+  border-radius: var(--island-radius) var(--island-radius) 0 0;
+  box-shadow: var(--island-rim);
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -583,8 +584,12 @@ onBeforeUnmount(() => {
   flex-direction: row;
   align-items: center;
   gap: 4px;
+  padding-right: 10px;
   overflow-x: auto;
   overflow-y: hidden;
+  /* 末尾羽化渐隐替代硬分割线，同时自然暗示轨道可滑动 */
+  mask-image: linear-gradient(to right, black calc(100% - 14px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black calc(100% - 14px), transparent 100%);
   /* 触屏滚动由 pointer 状态机 1:1 接管（4px 起滚 + 惯性），绕开浏览器窄条原生滚动的起滚死区 */
   touch-action: none;
   overscroll-behavior-x: contain;
@@ -650,13 +655,14 @@ onBeforeUnmount(() => {
   color: var(--accent-text);
 }
 
-.touch-bar__sep,
-.touch-bar__edge-sep {
+/* 组间弱分隔点：替代刺眼的 1px 亮色细线，横竖排同形 */
+.touch-bar__sep {
   flex: 0 0 auto;
-  width: 1px;
-  height: 18px;
-  background: var(--border);
-  margin: 0 2px;
+  width: 4px;
+  height: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-dim) 32%, transparent);
+  margin: 0 3px;
 }
 
 .touch-bar__dismiss {
@@ -677,18 +683,22 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   max-height: 100%;
-  padding: var(--workspace-pad, 8px) 3px
+  padding: var(--workspace-pad, 8px) 4px
     calc(var(--workspace-pad, 8px) + var(--touch-bar-bottom-cushion, 0px));
-  border-top: none;
-  border-left: 1px solid var(--border);
+  border: none;
+  border-radius: var(--island-radius) 0 0 var(--island-radius);
   touch-action: none;
 }
 
 .touch-accessory-bar.is-vertical .touch-bar__track {
   flex-direction: column;
   width: 100%;
+  padding-right: 0;
+  padding-bottom: 10px;
   overflow-x: hidden;
   overflow-y: auto;
+  mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, black calc(100% - 14px), transparent 100%);
   touch-action: none;
   overscroll-behavior-y: contain;
 }
@@ -709,11 +719,8 @@ onBeforeUnmount(() => {
   padding: 0 2px;
 }
 
-.touch-accessory-bar.is-vertical .touch-bar__sep,
-.touch-accessory-bar.is-vertical .touch-bar__edge-sep {
-  width: 18px;
-  height: 1px;
-  margin: 2px 0;
+.touch-accessory-bar.is-vertical .touch-bar__sep {
+  margin: 3px 0;
 }
 
 /* 全屏横屏下右侧可能有挖孔安全区，竖轨自动让出 */

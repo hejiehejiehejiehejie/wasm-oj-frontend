@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { predictSmartKeys } from '../smartKeys.js'
+import {
+  extractCorpusStats,
+  getSmartKeysProfile,
+  importCorpusFiles,
+  learnFromCode,
+  resetSmartKeysProfile,
+} from '../smartKeysProfile.js'
+import { BUILTIN_TEMPLATES } from '../templates.js'
 
 const labels = (ctx) => predictSmartKeys(ctx).map((item) => item.label)
 
@@ -95,5 +103,137 @@ describe('predictSmartKeys — Python & Markdown', () => {
       '\\',
     ])
     expect(labels({ language: 'markdown', beforeText: '$$\nx', afterLine: '$$' })[0]).toBe('→$$')
+  })
+})
+
+describe('predictSmartKeys — 3-layer fusion (priors + live file symbols + personal corpus)', () => {
+  beforeEach(() => {
+    resetSmartKeysProfile()
+  })
+
+  it('predicts ( for sort, common STL functions, member methods, and [ for auto lambda init', () => {
+    expect(labels({ beforeText: 'int main() {\n  sort' })[0]).toBe('(')
+    expect(labels({ beforeText: 'sort(a.begin' })[0]).toBe('(')
+    expect(labels({ beforeText: 'v.push_back' })[0]).toBe('(')
+    expect(labels({ beforeText: 'int x = max' })[0]).toBe('(')
+    expect(labels({ beforeText: 'auto dfs = ' })[0]).toBe('[')
+    // Struct/pair data fields should not push `(` first
+    expect(labels({ beforeText: 'int x = p.first' })[0]).not.toBe('(')
+    // Python built-in functions and list methods
+    expect(labels({ language: 'python', beforeText: 'print' })[0]).toBe('(')
+    expect(labels({ language: 'python', beforeText: 'arr.append' })[0]).toBe('(')
+  })
+
+  it('extracts live symbols from current file (functions, lambdas, macros, templates)', () => {
+    const cppFile = [
+      '#define rep(i, a, b) for (int i = (a); i < (b); ++i)',
+      'template<typename T> struct SegTree { int n; };',
+      'void custom_relax(int u, int v) { }',
+      'int main() {',
+      '  auto go_down = [&](int u) { return u; };',
+      '  int x = 1;',
+      '}',
+    ].join('\n')
+
+    expect(labels({ beforeText: '  custom_relax', fullText: cppFile })[0]).toBe('(')
+    expect(labels({ beforeText: '  int y = go_down', fullText: cppFile })[0]).toBe('(')
+    expect(labels({ beforeText: '  rep', fullText: cppFile })[0]).toBe('(')
+    expect(labels({ beforeText: '  SegTree', fullText: cppFile })[0]).toBe('<')
+
+    const pyFile = 'def calc_ans(n):\n    return n\n\nx = calc_ans'
+    expect(labels({ language: 'python', beforeText: 'x = calc_ans', fullText: pyFile })[0]).toBe(
+      '(',
+    )
+  })
+
+  it('learns personalized user habits from corpus and adapts recommendations per user', async () => {
+    const userACode = `
+#define pb push_back
+#define V vector
+void solve() {
+  V<int> a;
+  V<long long> b;
+  V<int> c;
+  for (int i = 0; i < 10; ++i) {
+    a.pb(i);
+    b.pb(i);
+    c.pb(i);
+    chkmax(ans, i);
+    chkmax(best, i);
+    chkmax(res, i);
+  }
+}
+`
+    const stats = extractCorpusStats('cpp', userACode)
+    expect(stats.member.pb['(']).toBe(3)
+    expect(stats.word.V['<']).toBe(3)
+    expect(stats.word.chkmax['(']).toBe(3)
+
+    const imported = await importCorpusFiles([
+      { name: 'a.cpp', text: userACode },
+      { name: 'a_dup.cpp', text: userACode },
+      { name: 'notes.txt', text: 'ignored file' },
+    ])
+    expect(imported.learnedFiles).toBe(1)
+    expect(imported.skippedFiles).toBe(2)
+
+    expect(labels({ beforeText: '  a.pb' })[0]).toBe('(')
+    expect(labels({ beforeText: '  V' })[0]).toBe('<')
+    expect(labels({ beforeText: '  int r = chkmax' })[0]).toBe('(')
+
+    // A different user whose corpus uses `.fi` as a pair field (followed by `,` and `==`)
+    const userBProfile = {
+      v: 1,
+      cpp: {
+        files: 5,
+        tokens: 300,
+        ctx: {},
+        word: {},
+        member: { fi: { ',': 18, '==': 12 } },
+      },
+      python: { files: 0, tokens: 0, ctx: {}, word: {}, member: {} },
+    }
+    expect(labels({ beforeText: '  int x = p.fi', profile: userBProfile })[0]).toBe(',')
+
+    // Starter template is skipped by automatic workspace learning
+    resetSmartKeysProfile()
+    const skipRes = learnFromCode('cpp', BUILTIN_TEMPLATES.cpp)
+    expect(skipRes.learned).toBe(false)
+    expect(getSmartKeysProfile().cpp.files).toBe(0)
+  })
+
+  it('recommends Tab for suggest popup, snippet mode, multi-line selection, and under-indented lines', () => {
+    // 1) Autocomplete popup on partial prefix -> Tab in slot 1
+    const suggestPartial = predictSmartKeys({ beforeText: 'v.push_b', suggestVisible: true })
+    expect(suggestPartial[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+    expect(suggestPartial).toHaveLength(3)
+
+    // 1b) Autocomplete popup on already-complete keyword/func -> keep `(` in slot 1, put Tab in slot 2
+    const suggestExact = predictSmartKeys({ beforeText: 'if', suggestVisible: true })
+    expect(suggestExact[0].label).toBe('(')
+    expect(suggestExact[1]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+
+    // 2) Snippet placeholder mode -> Tab in slot 1
+    const snippetKeys = predictSmartKeys({ beforeText: 'for (int i = 0', inSnippetMode: true })
+    expect(snippetKeys[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+
+    // 3) Multi-line selection -> Tab + outdent (⇤)
+    const multiKeys = predictSmartKeys({
+      beforeText: 'int a = 1;\nint b = 2;',
+      hasMultiLineSelection: true,
+    })
+    expect(multiKeys[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+    expect(multiKeys[1]).toMatchObject({
+      label: '⇤',
+      payload: { type: 'command', id: 'outdent' },
+    })
+
+    // 4) Leading-whitespace indentation zones
+    expect(labels({ beforeText: 'int main() {\n' })[0]).toBe('Tab')
+    expect(labels({ beforeText: 'int main() {\n    int a;\n' })[0]).toBe('Tab')
+    // Already aligned line inside block should not push Tab ahead of code symbols
+    expect(labels({ beforeText: 'int main() {\n    int a;\n    ' })[0]).not.toBe('Tab')
+    expect(labels({ language: 'python', beforeText: 'def solve():\n' })[0]).toBe('Tab')
+    expect(labels({ language: 'markdown', beforeText: '- ' })[0]).toBe('Tab')
   })
 })

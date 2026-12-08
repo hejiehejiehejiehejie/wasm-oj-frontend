@@ -25,6 +25,8 @@ import { actionForCombo, comboFromEvent, recordingActive } from './composables/u
 import { contentElementAt } from './composables/contentHit.js'
 import { flush, initAutoSave } from './services/autoSave.js'
 import { activeSmartKeys } from './services/smartKeys.js'
+import { disposeSmartKeysLearning, initSmartKeysLearning } from './services/smartKeysProfile.js'
+import { getVFS } from './services/vfs/vfsFactory.js'
 import { watchBackLayer } from './services/backStack.js'
 import { DEFAULT_ENGINE_ID, defaultBases, getEngine } from './services/engines/index.js'
 import { MEMORY_LIMIT_DEFAULT_BYTES, TIME_LIMIT_DEFAULT_MS, runCases } from './services/runner.js'
@@ -2367,6 +2369,8 @@ onMounted(async () => {
   syncSidebarPin()
   // 「本地运行环境」里勾了预下载的，等浏览器空闲再悄悄补齐（见 runtimePreload.js）
   scheduleAutoPreload()
+  // 触屏智能符号推荐：空闲期扫描本地工作区并监听保存，增量沉淀个人编码习惯（纯本地、不传云端）
+  initSmartKeysLearning(getVFS)
   // 趁早申请存储持久化：IndexedDB 默认是 best-effort，存储吃紧时浏览器能静默清掉
   // 整个源（也就是用户的全部代码）。**刻意不 await** —— 它要等浏览器回话，而 Chrome 之外
   // 多半还要用户手势才批，卡在这里没意义。这是隐性申请：拿不到就算了，界面上不展示状态
@@ -2395,6 +2399,7 @@ onBeforeUnmount(() => {
   if (focusOutTimer) window.clearTimeout(focusOutTimer)
   disposeAutoSave?.()
   disposeAutoSave = null
+  disposeSmartKeysLearning()
   stopEditWatch()
   window.clearTimeout(staleTimer)
   window.clearTimeout(reclampTimer)

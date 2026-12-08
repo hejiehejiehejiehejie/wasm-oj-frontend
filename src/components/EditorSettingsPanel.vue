@@ -158,6 +158,12 @@ import {
   templateForLanguage,
   templatesEnabled,
 } from '../services/fileTemplates.js'
+import {
+  importCorpusFiles,
+  learnFromWorkspace,
+  resetSmartKeysProfile,
+  smartKeysProfileStats,
+} from '../services/smartKeysProfile.js'
 import { LANGUAGES } from '../services/templates.js'
 
 const props = defineProps({
@@ -2736,6 +2742,55 @@ function confirmUnbind() {
 }
 
 // 解绑确认的默认焦点由 AppDialog 的 initial-focus 决定（落在「解绑」上）。
+
+// ---------------------------------------------------------------- 触屏个性化符号语料
+const corpusFileInput = ref(null)
+const corpusBusy = ref(false)
+const corpusNotice = ref('')
+
+function openCorpusFilePicker() {
+  corpusFileInput.value?.click()
+}
+
+async function onCorpusFilesPicked(event) {
+  const input = event.target
+  const files = input?.files
+  if (!files || !files.length) return
+  corpusBusy.value = true
+  corpusNotice.value = ''
+  try {
+    const res = await importCorpusFiles(files)
+    corpusNotice.value =
+      res.learnedFiles > 0
+        ? t('settings.editor.smartKeysCorpus.imported', {
+            learned: res.learnedFiles,
+            tokens: res.addedTokens,
+          })
+        : t('settings.editor.smartKeysCorpus.importedNone')
+  } finally {
+    corpusBusy.value = false
+    if (input) input.value = ''
+  }
+}
+
+async function rescanSmartKeysWorkspace() {
+  corpusBusy.value = true
+  corpusNotice.value = ''
+  try {
+    const res = await learnFromWorkspace()
+    corpusNotice.value =
+      res.learnedFiles > 0
+        ? t('settings.editor.smartKeysCorpus.rescanned', { learned: res.learnedFiles })
+        : t('settings.editor.smartKeysCorpus.rescannedNone')
+  } finally {
+    corpusBusy.value = false
+  }
+}
+
+function resetSmartKeysCorpus() {
+  resetSmartKeysProfile()
+  corpusNotice.value = t('settings.editor.smartKeysCorpus.resetDone')
+}
 </script>
 
 <template>
@@ -3148,6 +3203,70 @@ function confirmUnbind() {
             </template>
           </component>
         </template>
+        <p class="setting-subtitle">{{ t('settings.editor.groupTouchSmartKeys') }}</p>
+
+        <div class="setting-row setting-row--action">
+          <span class="setting-row__main">
+            <span class="setting-row__head">
+              <span class="setting-row__label">{{ t('settings.editor.smartKeysCorpus.label') }}</span>
+            </span>
+            <span class="setting-row__hint">
+              {{
+                smartKeysProfileStats.totalFiles > 0
+                  ? t('settings.editor.smartKeysCorpus.hintStats', {
+                      files: smartKeysProfileStats.totalFiles,
+                      tokens: smartKeysProfileStats.totalTokens,
+                    })
+                  : t('settings.editor.smartKeysCorpus.hintEmpty')
+              }}
+            </span>
+          </span>
+          <span class="setting-row__control setting-row__actions">
+            <input
+              ref="corpusFileInput"
+              class="sr-only-input"
+              type="file"
+              multiple
+              accept=".cpp,.cc,.cxx,.c,.h,.hpp,.py"
+              @change="onCorpusFilesPicked"
+            />
+            <button
+              type="button"
+              class="download-button"
+              :disabled="corpusBusy"
+              :title="t('settings.editor.smartKeysCorpus.importTitle')"
+              @click="openCorpusFilePicker"
+            >
+              <LoadingSpinner v-if="corpusBusy" :size="12" />
+              <AppIcon v-else name="upload" :size="13" />
+              <span>{{ t('settings.editor.smartKeysCorpus.importBtn') }}</span>
+            </button>
+            <button
+              type="button"
+              class="ghost-button"
+              :disabled="corpusBusy"
+              :title="t('settings.editor.smartKeysCorpus.rescanTitle')"
+              @click="rescanSmartKeysWorkspace"
+            >
+              <span>{{ t('settings.editor.smartKeysCorpus.rescanBtn') }}</span>
+            </button>
+            <button
+              v-if="smartKeysProfileStats.totalFiles > 0"
+              type="button"
+              class="ghost-button"
+              :disabled="corpusBusy"
+              :title="t('settings.editor.smartKeysCorpus.resetTitle')"
+              @click="resetSmartKeysCorpus"
+            >
+              <AppIcon name="reset" :size="12" />
+              <span>{{ t('settings.editor.smartKeysCorpus.resetBtn') }}</span>
+            </button>
+          </span>
+        </div>
+
+        <p v-if="corpusNotice" class="setting-group__note">
+          {{ corpusNotice }}
+        </p>
       </section>
 
       <!-- 模板：新建文件时按扩展名归一到语言、填入对应模板。
@@ -6660,5 +6779,25 @@ a.download-button {
 .confirm-desc {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.setting-row__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.sr-only-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 </style>
