@@ -52,10 +52,65 @@
         const supported =
           theme === 'dark' || theme === 'midnight' || theme === 'dusk' || theme === 'forest'
         document.documentElement.dataset.ambient = supported ? 'on' : 'off'
+        // 首帧底色用（见下面的 <style>）：浅色主题名单与 src/services/editorOptions.js 的
+        // THEMES（scheme: 'light'）保持一致；cph-light / vs 是迁移前的旧 id。
+        const LIGHT_THEMES = ['light', 'paper', 'leaf', 'mist', 'cph-light', 'vs']
+        document.documentElement.dataset.bootScheme = LIGHT_THEMES.includes(theme) ? 'light' : 'dark'
       } catch {
         document.documentElement.dataset.ambient = 'on'
       }
+      // 主脚本 / 主样式没取到（断网且缓存缺失、发版窗口 404）时，别留一整屏空白：
+      // 给一句能看懂的提示。只认 /assets/main-*，懒加载 chunk 的失败由各自功能处理。
+      window.addEventListener(
+        'error',
+        (event) => {
+          const el = event.target
+          const url = el && (el.src || el.href)
+          if (!url || !/\/assets\/main-[^/]+\.(js|css)$/.test(url)) return
+          if (document.getElementById('boot-failure')) return
+          const show = () => {
+            const zh = /^zh/i.test(navigator.language || '')
+            const box = document.createElement('div')
+            box.id = 'boot-failure'
+            box.setAttribute('role', 'alert')
+            box.textContent = zh
+              ? '页面资源加载失败。请联网后刷新页面（离线使用需先联网打开一次）。'
+              : 'Failed to load the app. Please reconnect and reload (open it online once to enable offline use).'
+            document.body.appendChild(box)
+          }
+          if (document.body) show()
+          else document.addEventListener('DOMContentLoaded', show, { once: true })
+        },
+        true,
+      )
     </script>
+    <!-- 首帧底色兜底（2026-12-08）：画布色原本只在 main-*.css 里，样式没加载出来（断网缺缓存）
+         时整页就是浏览器默认白底。这里先按存档主题给一个近似底色，main-*.css 到了之后
+         base.css 的 html { background } 排在后面，会按具体主题覆盖它。 -->
+    <style>
+      :where(html) {
+        background: #070708;
+        color-scheme: dark;
+      }
+      :where(html[data-boot-scheme='light']) {
+        background: #dcdfe4;
+        color-scheme: light;
+      }
+      #boot-failure {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        text-align: center;
+        font: 14px/1.6 system-ui, -apple-system, sans-serif;
+        color: #c8c8cc;
+      }
+      html[data-boot-scheme='light'] #boot-failure {
+        color: #3a3a40;
+      }
+    </style>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="unnamed" />

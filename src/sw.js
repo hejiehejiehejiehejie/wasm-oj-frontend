@@ -48,16 +48,51 @@
    所以它们由 vite.config.js 的 cp-service-worker 插件在构建期（dev 下是每次请求）
    生成一段 `const …` 声明前置到这份源码上 —— 要看定义和改名注意事项，去那个文件。 */
 
-// ⚠ 这份列表里的东西会被 fetch 处理器当**不变**的资产缓存优先生效，所以只放
-// 「构建产物 + 永不改内容的静态资源」。判据是**内容会不会变**，不是「在不在 public/ 下」——
-// 两类被挡在外面：
-//   · `/manifest.webmanifest` —— 随发版改（`theme_color` 就改过三次），见文件头边界 4；
-//   · 站点图标一组（`/favicon.svg`、`/favicon.ico`、`/icons/*.png`，2026-10-15 摘）——
-//     它们**改过**（白底改透明圆角），而路径里没有内容哈希，留着就等于拿装机那一刻的图
-//     永久盖住新图，见文件头边界 5。
-// 同一判据的另外两个样板是 `public/extension/*.zip` 与 `public/fonts/*.woff2`：同样是会变、
-// 无哈希的资产，靠**文件名带版本**轮换，所以也不进这份列表。
-const STATIC_ASSETS = ['/', '/index.html']
+// 主应用外壳在 SHELL_CACHE 里只保留唯一规范键 `/index.html`：
+// 过去同时存 `'/'` 与 `'/index.html'`，在线导航只覆写 `'/index.html'`、离线匹配却先命中
+// 旧的 `'/'`，发版后旧 `'/'` 指向已被 activate 回收的旧 `main-*.js` 会直接白屏。
+// 另外，`/manifest.webmanifest`、站点图标（`/favicon.*`、`/icons/*`）、`public/extension/*.zip`
+// 与 `public/fonts/*.woff2` 都不进预缓存（理由见文件头边界 4 / 5 与 vite.config.js）。
+const SHELL_ENTRY = '/index.html'
+
+/**
+ * 判断是否为主应用外壳导航路径：`/`、`/index.html`，以及云配置入口 `/<handle>`
+ * （线上由 vercel.json / EdgeOne 的 rewrite 交给 index.html 渲染，规则与 cloudEntry.js 的
+ * HANDLE_PATH 一致：单段、不带点号）。`/<handle>` 也必须按外壳处理 —— 按自身 URL 另存一份
+ * HTML 时没有资产配对保护，发版后离线打开（或 PWA 内刷新）会拿到指向已回收脚本的旧页面。
+ */
+const HANDLE_PATH = /^\/[A-Za-z0-9_-]+\/?$/
+function isShellNavigationPath(pathname) {
+  return pathname === '/' || pathname === '/index.html' || HANDLE_PATH.test(pathname)
+}
+
+/**
+ * 从外壳 HTML 里提取直接引用的 `/assets/*` 关键首屏资产（`main-*.js` / `main-*.css` 等）。
+ * 用于 install 阶段的原子配对预缓存、在线回填保护以及 activate 清理兜底，保证
+ * `SHELL_CACHE` 里的 `/index.html` 永远不会指向缺失的构建产物。
+ */
+function extractShellAssetUrls(html) {
+  const urls = new Set()
+  const pattern = /<(?:script|link)\b[^>]*?\b(?:src|href)=["'](\/assets\/[^"'?#]+)["']/gi
+  let match
+  while ((match = pattern.exec(html)) !== null) {
+    urls.add(match[1])
+  }
+  return [...urls]
+}
+
+/**
+ * 剥离 `redirected` 标记：若服务端对入口路径做过跳转，带 `redirected: true` 的缓存响应
+ * 直接回给 `mode === 'navigate'` 请求会被浏览器拒绝。保留原始状态码与响应头（含 COOP/COEP）。
+ */
+function toCleanResponse(response) {
+  if (!response.redirected) return response
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: new Headers(response.headers),
+  })
+}
 
 /**
  * 工具链桶里**旧条目**的存储编码标记（2026-11-05 加，P3）。
@@ -76,21 +111,67 @@ const STORAGE_ENCODING_HEADER = 'x-cp-storage-encoding'
 const STORAGE_ENCODING_GZIP = 'gzip'
 
 
-// 逐条容错：网络抖动或配额不足都属常见，一条失败不该让整次 install 作废
-// （install 失败等于永远装不上）。没进缓存的，之后真正请求时再由 fetch 处理器补。
+// 非关键资产逐条容错：已存在则跳过（文件名带内容哈希），单条失败不阻断安装，
+// 之后真正请求时再由 cacheFirst 补齐。
 async function addAllSafe(cache, urls) {
-  await Promise.all(urls.map((url) => cache.add(url).catch(() => {})))
+  await Promise.all(
+    urls.map(async (url) => {
+      try {
+        if (await cache.match(url, { ignoreVary: true })) return
+        const response = await fetch(url)
+        if (response.ok) await cache.put(url, response)
+      } catch {
+        /* 容错：单条次要资产失败不影响主外壳安装 */
+      }
+    }),
+  )
+}
+
+// 关键首屏资产（main-*.js / main-*.css）严格落盘：任意一条拉取或写入失败就抛错中止本次
+// install，让浏览器继续保留上一版完整可用的 SW 与缓存，绝不在残缺状态下 skipWaiting + 删旧资产。
+async function cacheAssetStrict(cache, url) {
+  if (await cache.match(url, { ignoreVary: true })) return
+  const response = await fetch(url)
+  if (!response.ok) throw new Error(`Precache failed (${response.status}): ${url}`)
+  await cache.put(url, response)
 }
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
-      const manifest = await fetch('/precache-manifest.json', { cache: 'no-store' })
-        .then((response) => (response.ok ? response.json() : []))
-        .catch(() => [])
+      const manifestResp = await fetch('/precache-manifest.json', { cache: 'no-store' })
+      if (!manifestResp.ok) throw new Error(`Manifest fetch failed (${manifestResp.status})`)
+      const manifest = await manifestResp.json()
+      if (!Array.isArray(manifest) || manifest.length === 0) {
+        throw new Error('Precache manifest is empty')
+      }
+
+      // 绕过 HTTP / CDN 缓存拉取最新外壳 HTML（请求 `/` 而非 `/index.html` 以避开 cleanUrls 重定向），
+      // 校验它引用的首屏资产都在本次清单里，避免发版窗口 CDN 偏斜把旧 HTML 写进新版本。
+      const htmlResp = await fetch('/', { cache: 'no-store' })
+      if (!htmlResp.ok) throw new Error(`Shell HTML fetch failed (${htmlResp.status})`)
+      const contentType = htmlResp.headers.get('content-type') || ''
+      if (!contentType.includes('text/html')) {
+        throw new Error(`Unexpected shell content-type: ${contentType}`)
+      }
+      const htmlText = await htmlResp.clone().text()
+      const criticalAssets = extractShellAssetUrls(htmlText)
+      const manifestSet = new Set(manifest)
+      if (criticalAssets.length === 0 || criticalAssets.some((url) => !manifestSet.has(url))) {
+        throw new Error('Shell HTML does not match precache manifest')
+      }
 
       const shell = await caches.open(SHELL_CACHE)
-      await addAllSafe(shell, [...STATIC_ASSETS, ...manifest])
+      // 1) 先把 HTML 引用的关键首屏资产全部落盘，确认完整后再覆写 `/index.html`
+      await Promise.all(criticalAssets.map((url) => cacheAssetStrict(shell, url)))
+      await shell.put(SHELL_ENTRY, toCleanResponse(htmlResp))
+      // 顺手清掉旧版本遗留的 `'/'` 冗余键
+      await shell.delete('/').catch(() => {})
+
+      // 2) 其余次要构建产物（worker、语言高亮、样式等）容错预缓存
+      const criticalSet = new Set(criticalAssets)
+      const secondaryAssets = manifest.filter((url) => !criticalSet.has(url))
+      await addAllSafe(shell, secondaryAssets)
 
       await self.skipWaiting()
     })(),
@@ -126,10 +207,35 @@ async function migrateLegacyBuckets() {
 }
 
 /**
- * 外壳桶里永远要留的两份入口。清单只管「按 URL 取」的静态资产，外壳不在清单里 ——
- * 而离线兜底正是靠 `caches.match('/index.html')` 取的，绝不能把它当残留删掉。
+ * 外壳桶里永远要留的唯一入口键。清单只管「按 URL 取」的静态资产，外壳不在清单里 ——
+ * 离线兜底统一靠 `caches.match('/index.html')` 取，历史遗留的 `'/'` 键会在回收时顺带删掉。
  */
-const SHELL_ALWAYS_KEEP = ['/', '/index.html']
+const SHELL_ALWAYS_KEEP = [SHELL_ENTRY]
+
+/**
+ * 「上一代」保留记录：存在外壳桶里的一份 JSON（内容是最近一次 activate 时的 retain 清单）。
+ *
+ * 为什么要多留一代：SW 用 skipWaiting + clients.claim，新版一激活就接管**仍开着的旧页面**。
+ * 旧页面跑的是旧版 main-*.js，它按需加载的懒加载 chunk（cpp / python / markdown /
+ * semanticHover / cfWorker / wasi.worker …）都是旧哈希。若 activate 只留新版清单，这些文件
+ * 当场就被删：此时断网（或服务端只保留当次构建、在线也 404），旧页面里的对应功能就加载失败。
+ *
+ * 规则：每次回收保留「新清单 ∪ 记录里的上一代清单」，然后把记录更新为新清单。于是第 N-1 代
+ * 的资产会活到第 N+1 代激活为止 —— 桶里最多两代，不会无限堆积。
+ * 从没有记录的旧 SW 升上来的那一次，拿不到上一代清单，就把桶里现有的 `/assets/*` 整体当作上一代保留。
+ */
+const RETAIN_RECORD = '/__sw-retain-record__.json'
+
+async function readRetainRecord(cache) {
+  try {
+    const response = await cache.match(RETAIN_RECORD, { ignoreVary: true })
+    if (!response) return null
+    const list = await response.json()
+    return Array.isArray(list) ? list : null
+  } catch {
+    return null
+  }
+}
 
 /**
  * 清掉外壳桶里「这一版再没人要」的条目 —— **清单驱动的回收**。
@@ -148,6 +254,7 @@ const SHELL_ALWAYS_KEEP = ['/', '/index.html']
  * 外壳入口，见 SHELL_ALWAYS_KEEP）。清单列的是「这一版还部署着的 URL」，任何其它 key
  * 都是不会再被按原样取用的死数据。带查询串的 key 按**整串**比对 —— 只比 pathname 的话，
  * `/retain-manifest.json` 在清单里就能把它的无数个 `?v=` 变体全保下来。
+ * 例外：上一代的清单（见 RETAIN_RECORD）再多留一代，给发版时仍开着的旧页面兜底。
  *
  * 代价是 `/guide.html`、`/notice.html` 这类固定 URL 的导航页也会在 activate 时被删掉：
  * 它们不堆积，但也不是这一版的资产。下一次打开那页会照常回填；这之间若断网打开，
@@ -162,6 +269,10 @@ const SHELL_ALWAYS_KEEP = ['/', '/index.html']
  * 硬编码一张「要清哪一代」的表又会漏掉下一代）。
  */
 async function pruneStaleShellArtifacts() {
+  const cache = await caches.open(SHELL_CACHE)
+  // 无论清单能否拉到，都先把历史遗留的 `'/'` 键删掉（现已统一只用 `/index.html`）
+  await cache.delete('/').catch(() => {})
+
   let retain
   try {
     const response = await fetch('/retain-manifest.json', { cache: 'no-store' })
@@ -173,15 +284,50 @@ async function pruneStaleShellArtifacts() {
   const keepList = retain?.shell
   if (!Array.isArray(keepList) || keepList.length === 0) return
 
-  const keep = new Set([...SHELL_ALWAYS_KEEP, ...keepList])
-  const cache = await caches.open(SHELL_CACHE)
+  const keep = new Set([...SHELL_ALWAYS_KEEP, RETAIN_RECORD, ...keepList])
+  const existingKeys = await cache.keys()
+
+  // 上一代资产再留一代（见 RETAIN_RECORD）。没有记录时把现有 `/assets/*` 整体当作上一代。
+  const previous = await readRetainRecord(cache)
+  if (previous) {
+    for (const url of previous) keep.add(url)
+  } else {
+    for (const request of existingKeys) {
+      const url = new URL(request.url)
+      if (!url.search && url.pathname.startsWith('/assets/')) keep.add(url.pathname)
+    }
+  }
+
+  // 二道防线：把当前桶里 `/index.html` 实际引用的 `/assets/*` 一并放进白名单，
+  // 任何竞态下都绝不删掉已缓存外壳所依赖的脚本与样式。
+  try {
+    const cachedShell = await cache.match(SHELL_ENTRY, { ignoreVary: true })
+    if (cachedShell) {
+      for (const assetUrl of extractShellAssetUrls(await cachedShell.text())) {
+        keep.add(assetUrl)
+      }
+    }
+  } catch {
+    /* 读壳失败时不阻断正常回收 */
+  }
+
   await Promise.all(
-    (await cache.keys()).map((request) => {
+    existingKeys.map((request) => {
       const url = new URL(request.url)
       const key = url.search ? `${url.pathname}${url.search}` : url.pathname
       return keep.has(key) ? null : cache.delete(request)
     }),
   )
+
+  // 把「这一代」记下来，下次发版时它就是要多留一代的「上一代」
+  await cache
+    .put(
+      RETAIN_RECORD,
+      new Response(JSON.stringify(keepList), {
+        headers: { 'content-type': 'application/json' },
+      }),
+    )
+    .catch(() => {})
 }
 
 self.addEventListener('activate', (event) => {
@@ -200,35 +346,58 @@ self.addEventListener('activate', (event) => {
   )
 })
 
-// 导航走网络优先：这样重新部署后刷新一次就能拿到新外壳，断网时再退回缓存里的 index.html。
+// 导航走网络优先：这样重新部署后刷新一次就能拿到新外壳，断网时再退回缓存里的 /index.html。
 //
-// 回填缓存必须按路径分情况，不能一律写 /index.html：离线兜底是靠 caches.match('/index.html')
-// 取的，只有「/ 与 /index.html」这两条配覆写它。像 /guide.html、/notice.html 同样是导航
-// （mode === 'navigate'）却是完全不同的页面，若也写到 /index.html 上，用户看过一次使用指南
-// 之后再断网打开站点，拿到的就是那份指南 —— 外壳被换掉了。这些页面按自己的 URL 存：
-// 离线再开同一页仍能命中，别的页拿到的还是外壳。
-async function networkFirstNavigation(request) {
+// 两条一致性约束：
+// 1) 只有「/ 与 /index.html」配覆写 `/index.html`，其余独立页面（/guide.html 等）按自身 URL 存；
+//    且离线遇到 `/` 时直取 `/index.html`，绝不读取历史遗留的 `'/'` 键。
+// 2) 在线拿到新的主外壳 HTML 时，仅当它引用的 `/assets/*` 已全部在桶里（或桶里尚无外壳）
+//    才覆写 `/index.html` —— 若刚发版新版 `main-*.js` 还没落盘，就留给随后触发的 SW install
+//    原子更新，避免中途断网把桶里原本完好的旧版外壳冲成“新 HTML + 无脚本”的半成品。
+async function networkFirstNavigation(event, request) {
+  const path = new URL(request.url).pathname
+  const isShell = isShellNavigationPath(path)
   try {
     const response = await fetch(request)
     if (response.ok) {
-      const path = new URL(request.url).pathname
-      // 站点的 /<handle> 入口（www.998244353.best/he-jie）也属于外壳：线上由 vercel.json 的
-      // rewrite 交给 index.html 渲染，所以它同样按自己的 URL 存即可，内容是对的。
-      const key = path === '/' || path === '/index.html' ? '/index.html' : request
-      const cache = await caches.open(SHELL_CACHE)
-      cache.put(key, response.clone())
+      const copy = response.clone()
+      const write = (async () => {
+        const cache = await caches.open(SHELL_CACHE)
+        if (!isShell) {
+          await cache.put(request, toCleanResponse(copy))
+          return
+        }
+        // 只认真正的外壳 HTML：不是 text/html、或里面一个 /assets/ 引用都没有（错误页 / 网关
+        // 兜底页之类），一律不覆写，否则离线时拿到的就是那张无脚本的页面。
+        if (!(copy.headers.get('content-type') || '').includes('text/html')) return
+        const refs = extractShellAssetUrls(await copy.clone().text())
+        if (refs.length === 0) return
+        const hasShell = Boolean(await cache.match(SHELL_ENTRY, { ignoreVary: true }))
+        if (hasShell) {
+          const checks = await Promise.all(
+            refs.map((url) => cache.match(url, { ignoreVary: true })),
+          )
+          if (checks.some((hit) => !hit)) return
+        }
+        await cache.put(SHELL_ENTRY, toCleanResponse(copy))
+      })().catch(() => {})
+      if (typeof event.waitUntil === 'function') event.waitUntil(write)
     }
     return response
   } catch {
-    const cached = (await caches.match(request)) ?? (await caches.match('/index.html'))
+    const cached = isShell
+      ? await caches.match(SHELL_ENTRY, { ignoreVary: true })
+      : (await caches.match(request, { ignoreVary: true })) ??
+        (await caches.match(SHELL_ENTRY, { ignoreVary: true }))
     return cached ?? Response.error()
   }
 }
 
 // 构建产物、工具链与题解渲染器都带 immutable 语义（文件名带哈希 / 目录名固定且带版本），
-// 可以放心缓存优先。
+// 可以放心缓存优先。匹配带 `ignoreVary: true`，避免 CDN 返回 `Vary: Accept / Origin`
+// 导致 SW `fetch()` 预缓存与页面 `<script crossorigin>` / `<link>` 请求无法命中同一条缓存。
 async function cacheFirst(event, request) {
-  const cached = await caches.match(request)
+  const cached = await caches.match(request, { ignoreVary: true })
   if (cached) return serveCachedToolchain(cached)
 
   const response = await fetch(request)
@@ -238,8 +407,12 @@ async function cacheFirst(event, request) {
     if (bucketFor(request.url) === TOOLCHAIN_CACHE && response.body) {
       return storeCompressedToolchain(event, request, response)
     }
-    const cache = await caches.open(bucketFor(request.url))
-    cache.put(request, response.clone())
+    const copy = response.clone()
+    const write = caches
+      .open(bucketFor(request.url))
+      .then((cache) => cache.put(request, copy))
+      .catch(() => {})
+    if (typeof event.waitUntil === 'function') event.waitUntil(write)
   }
   return response
 }
@@ -332,6 +505,16 @@ self.addEventListener('fetch', (event) => {
   // method 判断挡掉了；这里要挡的是读配置的 GET /api/config/<handle>。
   if (url.pathname.startsWith('/api/')) return
 
+  // SW 自身与两份构建清单：都是「每次构建都会变、无内容哈希」的元数据，页面侧读取时
+  // （cfClient 的 `/retain-manifest.json?v=<时间戳>`）若落进 cacheFirst，每次都会往外壳桶
+  // 多塞一条带时间戳的死条目。放行给网络，既不读也不写缓存。
+  if (
+    url.pathname === '/sw.js' ||
+    url.pathname === '/precache-manifest.json' ||
+    url.pathname === '/retain-manifest.json'
+  )
+    return
+
   // /manifest.webmanifest 与 /api/* 同类（边界 4）：会变、无内容哈希。放行进网络，
   // **既不读缓存也不写缓存** —— 下面 cacheFirst 在未命中时也会把响应写进兜底桶，
   // 只把它从 STATIC_ASSETS 里摘掉是不够的。
@@ -361,6 +544,8 @@ self.addEventListener('fetch', (event) => {
     return
 
   event.respondWith(
-    request.mode === 'navigate' ? networkFirstNavigation(request) : cacheFirst(event, request),
+    request.mode === 'navigate'
+      ? networkFirstNavigation(event, request)
+      : cacheFirst(event, request),
   )
 })

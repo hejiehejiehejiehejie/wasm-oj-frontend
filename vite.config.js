@@ -34,20 +34,46 @@ const apiProxy = {
 // 开头那条「首屏不要下用不到的大块」是同一个取舍。文件本身仍带哈希、按需请求后可长期缓存。
 const PRECACHE_SKIP = /tree-sitter(?:-cpp)?-\w+\.wasm$/u
 
+// 仅收集真正会落盘到 dist/assets/ 的产物：多入口静态页（guide/notice/privacy）只引 CSS、
+// 不含脚本，Rollup 会先生成空的入口 chunk，随后被 vite:css-post 删掉；在 post 阶段再过滤
+// 空 chunk 与非 assets 项，避免 precache-manifest / retain-manifest 混进 404 的幽灵文件。
+function listEmittedAssets(bundle) {
+  return Object.entries(bundle)
+    .filter(
+      ([name, item]) =>
+        name.startsWith('assets/') && (item.type !== 'chunk' || item.code.trim().length > 0),
+    )
+    .map(([name]) => name)
+    .sort()
+}
+
 function precacheManifest() {
   return {
     name: 'cp-precache-manifest',
     apply: 'build',
-    generateBundle(_options, bundle) {
-      const files = Object.keys(bundle)
-        .filter((name) => !PRECACHE_SKIP.test(name))
-        .sort()
-        .map((name) => `/${name}`)
-      this.emitFile({
-        type: 'asset',
-        fileName: 'precache-manifest.json',
-        source: JSON.stringify(files),
-      })
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const files = listEmittedAssets(bundle)
+          .filter((name) => !PRECACHE_SKIP.test(name))
+          .map((name) => `/${name}`)
+        // 例外：界面西文字体 Inter（~73KB，文件名带字体版本）是每帧都用的 UI 字体，不像等宽字体
+        // 那样按偏好二选一。首次访问时 SW 尚未接管，它没机会被 cacheFirst 回填，不预缓存的话
+        // 断网打开会退回系统字体、布局跟着跳。
+        try {
+          const fontsDir = fileURLToPath(new URL('./public/fonts', import.meta.url))
+          for (const name of readdirSync(fontsDir).sort()) {
+            if (/^inter-.*\.woff2$/.test(name)) files.push(`/fonts/${name}`)
+          }
+        } catch {
+          /* 没有字体目录就跳过 */
+        }
+        this.emitFile({
+          type: 'asset',
+          fileName: 'precache-manifest.json',
+          source: JSON.stringify(files),
+        })
+      },
     },
   }
 }
@@ -57,8 +83,8 @@ function precacheManifest() {
  * activate 回收用（见 sw.js 的 pruneStaleShellArtifacts）。
  *
  * 与 precache-manifest 分成两份、而不是合成一份：
- * - precache-manifest 是「install 时该预下载什么」，只装 rollup 产物（`/assets/`）；
- *   fonts 与扩展包**故意不预缓存**（第 1 节硬约束：它们靠文件名带版本轮换），塞进去
+ * - precache-manifest 是「install 时该预下载什么」，只装 rollup 产物（`/assets/`）+ UI 字体 Inter；
+ *   等宽字体与扩展包**故意不预缓存**（第 1 节硬约束：它们靠文件名带版本轮换），塞进去
  *   等于每次装 SW 都白拉几百 KB。
  * - retain-manifest 是「桶里哪些条目还有消费者」，所以要多扫 `public/` 下那两类
  *   按文件名带版本的静态资产 —— 构建期读目录，就是它们此刻的版本。
@@ -85,19 +111,20 @@ function retainManifest() {
   return {
     name: 'cp-retain-manifest',
     apply: 'build',
-    generateBundle(_options, bundle) {
-      const shell = [
-        ...Object.keys(bundle)
-          .filter((name) => name.startsWith('assets/'))
-          .map((name) => `/${name}`),
-        ...listPublic('fonts', '.woff2'),
-        ...listPublic('extension', '.zip'),
-      ].sort()
-      this.emitFile({
-        type: 'asset',
-        fileName: 'retain-manifest.json',
-        source: JSON.stringify({ shell }),
-      })
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const shell = [
+          ...listEmittedAssets(bundle).map((name) => `/${name}`),
+          ...listPublic('fonts', '.woff2'),
+          ...listPublic('extension', '.zip'),
+        ].sort()
+        this.emitFile({
+          type: 'asset',
+          fileName: 'retain-manifest.json',
+          source: JSON.stringify({ shell }),
+        })
+      },
     },
   }
 }
@@ -141,14 +168,17 @@ function renderServiceWorker(buildId = 'dev') {
 function serviceWorker() {
   return {
     name: 'cp-service-worker',
-    generateBundle(_options, bundle) {
-      // 指纹取「本次产物的文件名集合」：构建产物带内容哈希，任何一次真改动都会换掉
-      // 至少一个文件名，于是 sw.js 的字节也跟着变、浏览器才会去装这份新 SW
-      const buildId = createHash('sha1')
-        .update(Object.keys(bundle).sort().join('\n'))
-        .digest('hex')
-        .slice(0, 12)
-      this.emitFile({ type: 'asset', fileName: 'sw.js', source: renderServiceWorker(buildId) })
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        // 指纹取「本次落盘的资产文件名集合 + index.html 内容」：任何资源换哈希或仅改外壳 HTML，
+        // sw.js 的字节都会跟着变、浏览器才会去装这份新 SW 并走一趟外壳同步与旧资产回收。
+        const hash = createHash('sha1').update(listEmittedAssets(bundle).join('\n'))
+        const indexHtml = bundle['index.html']
+        if (indexHtml && indexHtml.type === 'asset') hash.update(indexHtml.source)
+        const buildId = hash.digest('hex').slice(0, 12)
+        this.emitFile({ type: 'asset', fileName: 'sw.js', source: renderServiceWorker(buildId) })
+      },
     },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
@@ -283,8 +313,8 @@ export default defineConfig({
     // notice 两页同理，而且它们**是生成物**——由 scripts/render-notice.mjs 从 NOTICE.md / NOTICE.en.md 生成
     // （npm run notice，已挂在 prebuild 上），不要手改那两页，改源文件后重新生成。
     // privacy 两页是手写的（与 guide 一样，共用 guide.css）；它同时是 Edge / Firefox 商店要求填写的隐私政策 URL。
-    // 注意：precacheManifest 在 generateBundle 阶段从 bundle 生成、早于 vite:build-html，
-    // 所以清单里只有内容页的 js/css，永远不含 .html，这些内容页都不进 Service Worker 预缓存。
+    // 注意：precacheManifest 通过 listEmittedAssets 只收集真正落盘的 /assets/* 产物，
+    // 排除空入口 chunk 与所有 .html，内容页都不进 Service Worker 预缓存。
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('./index.html', import.meta.url)),
