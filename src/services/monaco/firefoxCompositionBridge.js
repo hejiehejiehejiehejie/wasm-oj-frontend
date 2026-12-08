@@ -19,6 +19,7 @@ export function installFirefoxCompositionBridge(editor) {
 
   let composing = false
   let synthetic = false
+  let pending = 0
 
   const onStart = () => {
     composing = true
@@ -26,6 +27,10 @@ export function installFirefoxCompositionBridge(editor) {
 
   const onEnd = () => {
     composing = false
+    if (pending) {
+      cancelAnimationFrame(pending)
+      pending = 0
+    }
   }
 
   const onUpdate = (event) => {
@@ -33,8 +38,14 @@ export function installFirefoxCompositionBridge(editor) {
     const target = event.target
     if (!(target instanceof HTMLTextAreaElement)) return
 
-    requestAnimationFrame(() => {
+    // 事件派发时 textarea 可能还没写入这一帧的字符；等一帧后只有真的变了才补发，
+    // 避免快速连续输入时对同一个值反复触发。
+    const valueAtEvent = target.value
+    if (pending) cancelAnimationFrame(pending)
+    pending = requestAnimationFrame(() => {
+      pending = 0
       if (!composing || !target.isConnected) return
+      if (target.value === valueAtEvent) return
       synthetic = true
       try {
         target.dispatchEvent(
