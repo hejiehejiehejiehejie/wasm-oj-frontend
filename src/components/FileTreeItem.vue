@@ -634,13 +634,6 @@ function focusRowAt(el, extend) {
   transition: background-color 150ms cubic-bezier(0.22, 0.61, 0.36, 1);
 }
 
-/* 触屏行高提到 34px：24px 对指腹太窄，点行尾时经常落到相邻行 */
-@media (pointer: coarse) {
-  .tree-item__row {
-    height: 34px;
-  }
-}
-
 /* 悬停用比选中（--bg-hover）淡一档的底色，否则鼠标划过别的行时看不出哪一行才是选中的。
    下面 --active 的两条要留在 :hover 之后：同为 (0,2,0) 特异性，靠源序压回来，
    不然悬停选中的那一行会把它「淡成」悬停色。 */

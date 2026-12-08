@@ -284,10 +284,10 @@ function select(item) {
   color: var(--menu-hover-text);
 }
 
-/* 粗指针设备：条目提到 38px，手指点得中 */
+/* 粗指针设备：条目按基础 28px 抬半档到 33px，手指点得中又不至于把菜单拉得太长 */
 @media (pointer: coarse) {
   .context-menu__item {
-    min-height: 38px;
+    min-height: 33px;
   }
 }
 

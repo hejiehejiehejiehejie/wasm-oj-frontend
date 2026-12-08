@@ -235,7 +235,10 @@ async function action(id) {
    行高交给字体天然行盒（菜单那边也是），所以条目高度正好都是 28px。
    圆角 4px × 系数也是同一档（胶囊式悬停，2026-11-18）。 */
 .tab-group-card__item {
-  display: block;
+  /* 触屏加 min-height 后文字必须垂直居中：block 布局只会把行盒留在顶部，
+     多出来的高度全堆在文字下方（2026-12-08 触屏尺寸回退时发现） */
+  display: flex;
+  align-items: center;
   width: 100%;
   padding: calc(6px * var(--menu-scale)) calc(var(--menu-item-pad-x) * var(--menu-scale));
   background: transparent;
@@ -261,15 +264,11 @@ async function action(id) {
   color: var(--menu-hover-text);
 }
 
-/* 粗指针设备：条目与色点都放大到手指能稳稳点中的尺寸 */
+/* 粗指针设备：条目按基础 28px 抬半档到 33px。色点**不放视觉尺寸** —— 8 个 28px 的点
+   加间距会超出 180px 的版心，flex 只压宽不压高，正圆会被挤成竖椭圆（2026-12-08 修复）。 */
 @media (pointer: coarse) {
   .tab-group-card__item {
-    min-height: 38px;
-  }
-
-  .tab-group-card__color {
-    width: 28px;
-    height: 28px;
+    min-height: 33px;
   }
 }
 

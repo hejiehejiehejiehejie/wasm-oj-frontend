@@ -1395,15 +1395,16 @@ function currentOption(row) {
   color: var(--menu-hover-text);
 }
 
-/* 粗指针设备：条目与步进器都放大到手指能稳稳点中的尺寸 */
+/* 粗指针设备：条目与步进器按基础尺寸抬半档（28 → 33 / 16.56 → 22），
+   兼顾手指命中率与菜单高度 */
 @media (pointer: coarse) {
   .settings-menu__item {
-    min-height: 38px;
+    min-height: 33px;
   }
 
   .settings-menu__step {
-    width: 28px;
-    height: 28px;
+    width: 22px;
+    height: 22px;
   }
 }
 
