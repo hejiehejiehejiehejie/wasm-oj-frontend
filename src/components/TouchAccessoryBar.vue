@@ -54,20 +54,21 @@ const MOMENTUM_STOP_VELOCITY = 0.03 // px/ms
 const MOMENTUM_FRICTION = 0.92 // 每 16ms 帧阻尼系数
 const MOMENTUM_BRAKE_GRACE_MS = 150
 const COMPAT_CLICK_GUARD_MS = 800
-// 四向光标触控摇杆：近距 1:1 精调 + 推开按住持续变速推进（边角仅 15~20px 行程即可四向无限移动）
+// 四向光标触控摇杆：近距 1:1 精调 + 推开按住三次缓入变速推进（边角 16~24px 行程低速稳控，拉远再平滑提速）
 const PAD_DEADZONE_PX = 5
-const PAD_STEP_X_PX = 12
-const PAD_STEP_Y_PX = 18
+const PAD_STEP_X_PX = 14
+const PAD_STEP_Y_PX = 20
 const PAD_CROSS_DAMP = 0.35
 const PAD_ICON_SHIFT_MAX_PX = 3
-const PAD_HOLD_THRESHOLD_PX = 14
-const PAD_HOLD_MAX_DEFLECT_PX = 48
-const PAD_HOLD_DELAY_MS = 140
+const PAD_HOLD_THRESHOLD_PX = 16
+const PAD_HOLD_MAX_DEFLECT_PX = 64
+const PAD_HOLD_DELAY_MS = 200
+const PAD_HOLD_RAMP_MS = 350
 const PAD_HOLD_JITTER_PX = 3
-const PAD_HOLD_MIN_RATE_X = 6
-const PAD_HOLD_MAX_RATE_X = 22
-const PAD_HOLD_MIN_RATE_Y = 4.5
-const PAD_HOLD_MAX_RATE_Y = 14
+const PAD_HOLD_MIN_RATE_X = 3
+const PAD_HOLD_MAX_RATE_X = 20
+const PAD_HOLD_MIN_RATE_Y = 2.2
+const PAD_HOLD_MAX_RATE_Y = 12
 
 const trackEl = ref(null)
 const pressedKeyId = ref('')
@@ -662,14 +663,15 @@ function onDismissClick(event) {
   emit('dismiss')
 }
 
-// 四向光标触控摇杆：近距 1:1 跟手精调 + 推开按住变速持续推进（位于轨道外侧，与轨道滚动零冲突）
+// 四向光标触控摇杆：近距 1:1 跟手精调 + 推开按住三次缓入变速推进（位于轨道外侧，与轨道滚动零冲突）
 function calcPadHoldRate(absDeflect, minRate, maxRate) {
   if (absDeflect < PAD_HOLD_THRESHOLD_PX) return 0
   const t = Math.min(
     1,
     (absDeflect - PAD_HOLD_THRESHOLD_PX) / (PAD_HOLD_MAX_DEFLECT_PX - PAD_HOLD_THRESHOLD_PX),
   )
-  return minRate + (maxRate - minRate) * (t * t)
+  // 三次曲线（t³）：前大半段行程保持低速易控，只有大幅推远才拉高速度
+  return minRate + (maxRate - minRate) * (t * t * t)
 }
 
 function stopPadHoldLoop() {
@@ -693,36 +695,41 @@ function stepPadHold(now) {
     // 回到中心静区：清零速度累加，随时切回 1:1 微调
     padGesture.holdAccX = 0
     padGesture.holdAccY = 0
-  } else if (now - padGesture.lastMoveAt >= PAD_HOLD_DELAY_MS) {
-    const absX = Math.abs(tx)
-    const absY = Math.abs(ty)
-    let rateX = 0
-    let rateY = 0
-    // 主轴锁定：贴边横推/竖推时不因轻微斜角误串行或误串列
-    if (absX > absY * 1.6) {
-      rateX = Math.sign(tx) * calcPadHoldRate(absX, PAD_HOLD_MIN_RATE_X, PAD_HOLD_MAX_RATE_X)
-    } else if (absY > absX * 1.6) {
-      rateY = Math.sign(ty) * calcPadHoldRate(absY, PAD_HOLD_MIN_RATE_Y, PAD_HOLD_MAX_RATE_Y)
-    } else {
-      rateX = Math.sign(tx) * calcPadHoldRate(absX, PAD_HOLD_MIN_RATE_X, PAD_HOLD_MAX_RATE_X)
-      rateY = Math.sign(ty) * calcPadHoldRate(absY, PAD_HOLD_MIN_RATE_Y, PAD_HOLD_MAX_RATE_Y)
-    }
+  } else {
+    const holdElapsed = now - padGesture.lastMoveAt - PAD_HOLD_DELAY_MS
+    if (holdElapsed >= 0) {
+      // 起步前 350ms 从 55% 平滑缓入到 100%，避免一进持续推进就突然加速
+      const ramp = 0.55 + 0.45 * Math.min(1, holdElapsed / PAD_HOLD_RAMP_MS)
+      const absX = Math.abs(tx)
+      const absY = Math.abs(ty)
+      let rateX = 0
+      let rateY = 0
+      // 主轴锁定：贴边横推/竖推时不因轻微斜角误串行或误串列
+      if (absX > absY * 1.6) {
+        rateX = Math.sign(tx) * calcPadHoldRate(absX, PAD_HOLD_MIN_RATE_X, PAD_HOLD_MAX_RATE_X) * ramp
+      } else if (absY > absX * 1.6) {
+        rateY = Math.sign(ty) * calcPadHoldRate(absY, PAD_HOLD_MIN_RATE_Y, PAD_HOLD_MAX_RATE_Y) * ramp
+      } else {
+        rateX = Math.sign(tx) * calcPadHoldRate(absX, PAD_HOLD_MIN_RATE_X, PAD_HOLD_MAX_RATE_X) * ramp
+        rateY = Math.sign(ty) * calcPadHoldRate(absY, PAD_HOLD_MIN_RATE_Y, PAD_HOLD_MAX_RATE_Y) * ramp
+      }
 
-    padGesture.holdAccX += rateX * (dt / 1000)
-    padGesture.holdAccY += rateY * (dt / 1000)
+      padGesture.holdAccX += rateX * (dt / 1000)
+      padGesture.holdAccY += rateY * (dt / 1000)
 
-    const dxSteps = Math.trunc(padGesture.holdAccX)
-    const dySteps = Math.trunc(padGesture.holdAccY)
-    if (dxSteps !== 0 || dySteps !== 0) {
-      padGesture.holdAccX -= dxSteps
-      padGesture.holdAccY -= dySteps
-      emit('action', {
-        type: 'moveCursor',
-        dx: dxSteps,
-        dy: dySteps,
-        resetGoal: !padGesture.moved,
-      })
-      padGesture.moved = true
+      const dxSteps = Math.trunc(padGesture.holdAccX)
+      const dySteps = Math.trunc(padGesture.holdAccY)
+      if (dxSteps !== 0 || dySteps !== 0) {
+        padGesture.holdAccX -= dxSteps
+        padGesture.holdAccY -= dySteps
+        emit('action', {
+          type: 'moveCursor',
+          dx: dxSteps,
+          dy: dySteps,
+          resetGoal: !padGesture.moved,
+        })
+        padGesture.moved = true
+      }
     }
   }
 
