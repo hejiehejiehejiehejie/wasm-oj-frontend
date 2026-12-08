@@ -36,9 +36,7 @@ import {
   retainSyntaxDiagnostics,
   scheduleSyntaxCheck,
 } from '../services/monaco/syntaxDiagnostics.js'
-import { installPasteIndentGuard } from '../services/monaco/pasteIndentGuard.js'
-import { installFirefoxCompositionBridge } from '../services/monaco/firefoxCompositionBridge.js'
-import { installLineStartBackspaceGuard } from '../services/monaco/lineStartBackspaceGuard.js'
+import { installMonacoInputCompat } from '../services/monaco/textareaCompat/index.js'
 import { updateActiveSmartKeys } from '../services/smartKeys.js'
 import {
   activeViewIdIn,
@@ -328,16 +326,10 @@ async function openNodeById(id) {
 }
 
 /**
- * 手机输入法「粘贴」时压住自动缩进的窗户（见 services/monaco/pasteIndentGuard.js）。
- * 只影响「整段文本一次性灌进来」那几百毫秒，键盘 Ctrl+V / 菜单粘贴都不经过它。
+ * Monaco 隐藏 textarea / EditContext 统一输入兼容层（粘贴防阶梯缩进、触屏 Firefox 行首软退格、
+ * Android 组字滞后补发与 ?paste-diag=1 事件黑匣子，见 services/monaco/textareaCompat/index.js）。
  */
-let releasePasteGuard = null
-
-/**
- * 行首退格守卫：Firefox 安卓的软退格会以「组字中的 input」到达，组字标志没清时
- * Monaco 会把这一发删除整个丢掉（见 services/monaco/lineStartBackspaceGuard.js）。
- */
-let releaseLineStartBackspaceGuard = null
+let releaseInputCompat = null
 
 // ------------------------------------------------------------ 题解（.md）
 // 题解不判题、只编辑，于是多出一行工具栏（视图模式）与一块预览面板。
@@ -804,8 +796,8 @@ onMounted(() => {
   })
   editor.value = instance
 
-  // Firefox Android 的 textarea 组字会滞后一帧（候选栏 dfs、行内 df），补一次重读
-  installFirefoxCompositionBridge(instance)
+  // 统一输入兼容层：挂在持久容器 host 上，切文件 setModel 重建 textarea 时永不断联
+  releaseInputCompat = installMonacoInputCompat(instance, host.value)
 
   // 行号栏压缩档要看「这一片窗格到底有多宽」：窗格本身由网格按百分比摆，题解双栏时
   // Monaco 容器还会再让出一半，只有实测才知道。回调很密（拖分割条时每帧一次），但这里
@@ -820,12 +812,6 @@ onMounted(() => {
     })
     paneWidthObserver.observe(host.value)
   }
-
-  // 手机输入法的粘贴是逐行 IME 提交，行间的回车会把缩进越叠越深（见该文件头）
-  releasePasteGuard = installPasteIndentGuard(instance, host.value)
-
-  // 行首软退格：组字标志没清时 Monaco 会忽略这次删除（见该文件头）
-  releaseLineStartBackspaceGuard = installLineStartBackspaceGuard(instance, host.value)
 
   // 启动时安静挂上当前 model（不抢焦点；会话恢复已建好 model）
   if (paneActiveId.value) {
@@ -912,10 +898,8 @@ const stopBackFullscreen = watchBackLayer(mdFullscreen, exitFullscreen)
 
 onBeforeUnmount(() => {
   stopBackFullscreen()
-  releasePasteGuard?.()
-  releasePasteGuard = null
-  releaseLineStartBackspaceGuard?.()
-  releaseLineStartBackspaceGuard = null
+  releaseInputCompat?.()
+  releaseInputCompat = null
   // 卸载前把本窗格当前文件的光标 / 滚动 / 折叠存回全局表（按 fileId，跨窗格共享）。
   // 关窗格 / 合并窗格 / 切换工作区都会真的卸载窗格，不存的话再打开就跳回文件开头。
   const leaving = editor.value
