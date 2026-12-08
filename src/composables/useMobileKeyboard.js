@@ -420,8 +420,15 @@ export function useMobileKeyboard() {
      */
     const unzoomed = Math.abs((viewport?.scale ?? 1) - 1) < 0.01
     const idle = unzoomed && !keyboardUp.value
-    const height = idle ? window.innerHeight : Math.round(viewport?.height ?? window.innerHeight)
-    const top = idle ? 0 : Math.round(viewport?.offsetTop ?? 0)
+    const top = idle ? 0 : Math.max(0, Math.round(viewport?.offsetTop ?? 0))
+    // 软键盘弹起时向下取整并夹进布局视口余量：避免高 DPR 下小数进位或部分安卓内核
+    // visualViewport.height 略大于 window.innerHeight 导致底部快捷栏被压进键盘边缘。
+    const rawHeight = viewport
+      ? unzoomed
+        ? Math.min(viewport.height, Math.max(0, window.innerHeight - top))
+        : viewport.height
+      : window.innerHeight
+    const height = idle ? window.innerHeight : Math.floor(rawHeight)
 
     shortViewport.value = height < SHORT_VIEWPORT
     viewportHeight.value = height

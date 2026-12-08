@@ -36,7 +36,8 @@ const MOMENTUM_STALE_MS = 60
 const MOMENTUM_MIN_VELOCITY = 0.08 // px/ms
 const MOMENTUM_STOP_VELOCITY = 0.03 // px/ms
 const MOMENTUM_FRICTION = 0.92 // 每 16ms 帧阻尼系数
-const COMPAT_CLICK_GUARD_MS = 500
+const MOMENTUM_BRAKE_GRACE_MS = 120
+const COMPAT_CLICK_GUARD_MS = 800
 
 const trackEl = ref(null)
 const pressedKeyId = ref('')
@@ -152,6 +153,7 @@ function writeScroll(value) {
 let momentumFrame = 0
 let momentumVelocity = 0
 let momentumLastTs = 0
+let lastMomentumStopAt = 0
 
 function stopMomentum() {
   const wasMoving = momentumFrame !== 0
@@ -172,6 +174,8 @@ function stepMomentum(now) {
   momentumVelocity *= Math.pow(MOMENTUM_FRICTION, dt / 16)
   if (Math.abs(after - before) < 0.25 || Math.abs(momentumVelocity) < MOMENTUM_STOP_VELOCITY) {
     momentumVelocity = 0
+    // 刚撞边或减速停住时记录时刻：横屏短轨连续拨动中，紧随其后的触碰往往是刹停而非点击
+    lastMomentumStopAt = performance.now()
     return
   }
   momentumFrame = window.requestAnimationFrame(stepMomentum)
@@ -187,9 +191,19 @@ function startMomentum(velocity) {
 
 // ------------------------------------------------------------ 统一手势状态机
 let gesture = null
+let dismissGesture = null
 let repeatDelayTimer = 0
 let repeatIntervalTimer = 0
-let lastTouchGestureAt = 0
+let lastTouchActivityAt = 0
+
+function markTouchActivity() {
+  lastTouchActivityAt = performance.now()
+}
+
+function isTouchSynthesizedClick(event) {
+  if (event.pointerType && event.pointerType !== 'mouse') return true
+  return Boolean(gesture || dismissGesture) || performance.now() - lastTouchActivityAt < COMPAT_CLICK_GUARD_MS
+}
 
 function stopRepeatTimers() {
   if (repeatDelayTimer) {
@@ -230,22 +244,35 @@ function finishGesture() {
   return current
 }
 
+function pushSample(samples, now, pos) {
+  samples.push({ t: now, pos })
+  const cutoff = now - MOMENTUM_WINDOW_MS
+  while (samples.length > 2 && samples[0].t < cutoff) {
+    samples.shift()
+  }
+}
+
 function onTrackPointerDown(event) {
-  if (event.button !== 0 || !event.isPrimary) return
+  if (event.button !== 0) return
   // 鼠标保留原生 click + 滚轮体验，不劫持成拖拽滚动
   if (event.pointerType === 'mouse') return
+  markTouchActivity()
 
-  finishGesture()
-  const stoppedMomentum = stopMomentum()
+  // 横屏双手握持时，左手轻搭在编辑区/屏边会让右手大拇指的 isPrimary 为 false：
+  // 轨道上当前无进行中手势时直接接管，避免漏进原生 click 引发误触，也不阻断单指滑轨。
+  if (gesture) return
+
+  const now = performance.now()
+  const stoppedMomentum = stopMomentum() || now - lastMomentumStopAt < MOMENTUM_BRAKE_GRACE_MS
   const keyEl = event.target instanceof Element ? event.target.closest('[data-key-id]') : null
   const keyItem = resolveKey(keyEl?.dataset?.keyId)
-  const now = performance.now()
   const axisPos = props.vertical ? event.clientY : event.clientX
 
   gesture = {
     pointerId: event.pointerId,
     startX: event.clientX,
     startY: event.clientY,
+    startAxisPos: axisPos,
     maxDist: 0,
     dragging: false,
     dragAnchor: axisPos,
@@ -286,6 +313,7 @@ function onTrackPointerDown(event) {
 
 function onTrackPointerMove(event) {
   if (!gesture || event.pointerId !== gesture.pointerId) return
+  markTouchActivity()
   const dx = event.clientX - gesture.startX
   const dy = event.clientY - gesture.startY
   const dist = Math.hypot(dx, dy)
@@ -293,6 +321,8 @@ function onTrackPointerMove(event) {
 
   const mainDelta = props.vertical ? dy : dx
   const axisPos = props.vertical ? event.clientY : event.clientX
+  const now = performance.now()
+  pushSample(gesture.samples, now, axisPos)
 
   if (!gesture.dragging && (Math.abs(mainDelta) >= DRAG_START_PX || dist >= TAP_MAX_MOVE_PX)) {
     gesture.dragging = true
@@ -304,21 +334,17 @@ function onTrackPointerMove(event) {
     } catch {
       /* 忽略 */
     }
-    gesture.dragAnchor = axisPos
+    // 仅扣掉启动阈值本身，保留首次跨阈的剩余位移，避免短促单帧快划被吞成 0 滚动
+    gesture.dragAnchor =
+      Math.abs(mainDelta) >= DRAG_START_PX
+        ? gesture.startAxisPos + Math.sign(mainDelta) * DRAG_START_PX
+        : axisPos
     gesture.dragStartScroll = readScroll()
-    gesture.samples = [{ t: performance.now(), pos: axisPos }]
   }
 
   if (!gesture.dragging) return
   event.preventDefault()
   writeScroll(gesture.dragStartScroll - (axisPos - gesture.dragAnchor))
-
-  const now = performance.now()
-  gesture.samples.push({ t: now, pos: axisPos })
-  const cutoff = now - MOMENTUM_WINDOW_MS
-  while (gesture.samples.length > 2 && gesture.samples[0].t < cutoff) {
-    gesture.samples.shift()
-  }
 }
 
 function computeFlickVelocity(samples) {
@@ -334,30 +360,46 @@ function computeFlickVelocity(samples) {
 
 function onTrackPointerUp(event) {
   if (!gesture || event.pointerId !== gesture.pointerId) return
-  lastTouchGestureAt = performance.now()
+  markTouchActivity()
   const current = finishGesture()
   if (!current) return
 
-  if (current.dragging) {
+  const endDx = event.clientX - current.startX
+  const endDy = event.clientY - current.startY
+  const endDist = Math.hypot(endDx, endDy)
+  const endMainDelta = props.vertical ? endDy : endDx
+  const endAxisPos = props.vertical ? event.clientY : event.clientX
+  pushSample(current.samples, performance.now(), endAxisPos)
+
+  // 部分安卓触控屏快划会把末帧位移并进 pointerup 而跳过 pointermove：同样按滚动+惯性处理，绝不误判点击
+  if (current.dragging || Math.abs(endMainDelta) >= DRAG_START_PX || endDist >= TAP_MAX_MOVE_PX) {
+    if (!current.dragging && Math.abs(endMainDelta) >= DRAG_START_PX) {
+      const anchor = current.startAxisPos + Math.sign(endMainDelta) * DRAG_START_PX
+      writeScroll(current.dragStartScroll - (endAxisPos - anchor))
+    }
     startMomentum(computeFlickVelocity(current.samples))
     return
   }
   if (current.stoppedMomentum || current.firedRepeat) return
   if (current.maxDist >= TAP_MAX_MOVE_PX) return
   if (Math.abs(readScroll() - current.startScroll) >= 1) return
-  if (current.keyItem) emit('action', current.keyItem.payload)
+  if (!current.keyItem) return
+  const upEl = document.elementFromPoint?.(event.clientX, event.clientY)
+  const upKeyId = upEl instanceof Element ? upEl.closest('[data-key-id]')?.dataset?.keyId : undefined
+  if (upKeyId && upKeyId !== current.keyItem.keyId) return
+  emit('action', current.keyItem.payload)
 }
 
 function onTrackPointerCancel(event) {
   if (!gesture) return
   if (event && event.pointerId != null && event.pointerId !== gesture.pointerId) return
-  lastTouchGestureAt = performance.now()
+  markTouchActivity()
   finishGesture()
 }
 
-// 仅服务鼠标点击；触屏产生的兼容 click 一律由上面的状态机裁决并在此吞掉
+// 仅服务鼠标点击；触屏/笔产生的兼容 click 一律由上面的状态机裁决并在此无条件吞掉
 function onTrackClick(event) {
-  if (performance.now() - lastTouchGestureAt < COMPAT_CLICK_GUARD_MS) {
+  if (isTouchSynthesizedClick(event)) {
     event.preventDefault()
     event.stopPropagation()
     return
@@ -367,9 +409,66 @@ function onTrackClick(event) {
   if (keyItem) emit('action', keyItem.payload)
 }
 
+// 收起键盘按钮同样加位移门限：竖排底端向上起滑擦到它时不会误收键盘
+function onDismissPointerDown(event) {
+  if (event.button !== 0 || event.pointerType === 'mouse') return
+  markTouchActivity()
+  dismissGesture = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    el: event.currentTarget instanceof Element ? event.currentTarget : null,
+  }
+  try {
+    dismissGesture.el?.setPointerCapture?.(event.pointerId)
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function finishDismissGesture() {
+  if (!dismissGesture) return null
+  const current = dismissGesture
+  dismissGesture = null
+  try {
+    if (current.el?.hasPointerCapture?.(current.pointerId)) {
+      current.el.releasePointerCapture(current.pointerId)
+    }
+  } catch {
+    /* 忽略 */
+  }
+  return current
+}
+
+function onDismissPointerUp(event) {
+  if (!dismissGesture || event.pointerId !== dismissGesture.pointerId) return
+  markTouchActivity()
+  const start = finishDismissGesture()
+  if (!start) return
+  if (Math.hypot(event.clientX - start.startX, event.clientY - start.startY) < TAP_MAX_MOVE_PX) {
+    emit('dismiss')
+  }
+}
+
+function onDismissPointerCancel() {
+  if (!dismissGesture) return
+  markTouchActivity()
+  finishDismissGesture()
+}
+
+function onDismissClick(event) {
+  if (isTouchSynthesizedClick(event)) {
+    event.preventDefault()
+    event.stopPropagation()
+    return
+  }
+  emit('dismiss')
+}
+
 onBeforeUnmount(() => {
   stopMomentum()
   finishGesture()
+  finishDismissGesture()
 })
 </script>
 
@@ -383,6 +482,9 @@ onBeforeUnmount(() => {
     <div
       ref="trackEl"
       class="touch-bar__track"
+      @touchstart.passive="markTouchActivity"
+      @touchend.passive="markTouchActivity"
+      @touchcancel.passive="markTouchActivity"
       @pointerdown="onTrackPointerDown"
       @click="onTrackClick"
     >
@@ -439,8 +541,14 @@ onBeforeUnmount(() => {
       type="button"
       class="touch-bar__key touch-bar__dismiss"
       :aria-label="t('app.touchBar.dismiss')"
+      @touchstart.passive="markTouchActivity"
+      @touchend.passive="markTouchActivity"
+      @touchcancel.passive="markTouchActivity"
+      @pointerdown="onDismissPointerDown"
+      @pointerup="onDismissPointerUp"
+      @pointercancel="onDismissPointerCancel"
       @mousedown.prevent
-      @click="emit('dismiss')"
+      @click="onDismissClick"
     >
       <AppIcon name="chevron" :size="15" />
     </button>
@@ -454,8 +562,8 @@ onBeforeUnmount(() => {
   flex-direction: row;
   align-items: center;
   gap: 4px;
-  height: 38px;
-  padding: 3px var(--workspace-pad, 8px);
+  min-height: 38px;
+  padding: 3px var(--workspace-pad, 8px) calc(3px + var(--touch-bar-bottom-cushion, 0px));
   background: var(--bg-panel);
   border-top: 1px solid var(--border);
   touch-action: none;
@@ -569,7 +677,8 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   max-height: 100%;
-  padding: var(--workspace-pad, 8px) 3px;
+  padding: var(--workspace-pad, 8px) 3px
+    calc(var(--workspace-pad, 8px) + var(--touch-bar-bottom-cushion, 0px));
   border-top: none;
   border-left: 1px solid var(--border);
   touch-action: none;

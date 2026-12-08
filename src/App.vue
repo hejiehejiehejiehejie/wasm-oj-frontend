@@ -457,15 +457,28 @@ function onEditorFocusOut() {
   }, 60)
 }
 
-// 停靠键盘弹起时解除抑制并同步焦点；不监听 true → false 隐藏快捷栏：
-// 键盘切到「悬浮模式」时视口恢复全高、keyboardUp 同样会变 false，此时编辑器仍有焦点，
-// 快捷栏应继续留着。真正退出编辑会由 blur（收键盘按钮 / 点外部 / 滚动清焦）触发 editorFocused 归假。
-watch(keyboardUp, (up) => {
+// 停靠键盘弹起时解除抑制并同步焦点；停靠键盘经返回键 / 键盘自带收起键关闭时
+// （keyboardUp: true → false），安卓浏览器常保留编辑区焦点且不派发 blur，这里立刻抑制快捷栏
+// 使其随键盘同步消失。若用户实际是把停靠键盘切到悬浮模式，下次敲字（modelManager.onDidEdit）
+// 或轻点正文（-monaco-gesturetap）会自动把快捷栏重新拉起；本就处于悬浮模式时 keyboardUp
+// 恒为 false，不触发本分支。
+watch(keyboardUp, (up, prev) => {
   if (up) {
     accessorySuppressed.value = false
     editorFocused.value = isFocusedInEditor()
+  } else if (prev) {
+    accessorySuppressed.value = true
   }
 })
+
+function onEditorGestureTap(event) {
+  if (event.defaultPrevented || !accessorySuppressed.value) return
+  const inEditor =
+    event.target instanceof Element && Boolean(event.target.closest('.monaco-editor'))
+  if (!inEditor) return
+  accessorySuppressed.value = false
+  editorFocused.value = true
+}
 
 const showTouchAccessoryBar = computed(
   () =>
@@ -1753,6 +1766,10 @@ watch(
 let staleTimer = 0
 const staleNodeIds = new Set()
 const stopEditWatch = modelManager.onDidEdit((id) => {
+  if (accessorySuppressed.value && isFocusedInEditor()) {
+    accessorySuppressed.value = false
+    editorFocused.value = true
+  }
   staleNodeIds.add(id)
   window.clearTimeout(staleTimer)
   staleTimer = window.setTimeout(() => {
@@ -2357,6 +2374,7 @@ onMounted(async () => {
   void requestPersistence()
   document.addEventListener('focusin', onEditorFocusIn, true)
   document.addEventListener('focusout', onEditorFocusOut, true)
+  document.addEventListener('-monaco-gesturetap', onEditorGestureTap, true)
   window.addEventListener('resize', syncWindowMetrics)
   window.addEventListener('orientationchange', syncWindowMetrics)
 })
@@ -2371,6 +2389,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('contextmenu', onGlobalContextMenu)
   document.removeEventListener('focusin', onEditorFocusIn, true)
   document.removeEventListener('focusout', onEditorFocusOut, true)
+  document.removeEventListener('-monaco-gesturetap', onEditorGestureTap, true)
   window.removeEventListener('resize', syncWindowMetrics)
   window.removeEventListener('orientationchange', syncWindowMetrics)
   if (focusOutTimer) window.clearTimeout(focusOutTimer)
@@ -2788,6 +2807,13 @@ html[data-ambient='off'] .app {
 /* 键盘弹起时贴着底边的是键盘，Home 指示条被盖住，底部安全区不用再让出来 */
 .app:not(.is-typing) {
   padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* 非 iOS 停靠键盘（安卓手机/平板的 OEM 输入法与全屏 PWA）常在 visualViewport 底沿额外
+   压入约 6–10px（输入法顶边工具条/圆角与 WindowInsets.ime 偏差）；给贴底快捷栏补一段
+   底部缓冲，避免按键下沿被键盘切掉。按「非 iOS」判别，一并覆盖平板桌面版 UA。 */
+:where(html:not([data-platform='ios'])) .app.is-typing {
+  --touch-bar-bottom-cushion: 11px;
 }
 
 /* 触摸屏（默认开启，鼠标设备上 .app 不带这个类）：键盘弹起来之后，看得见的只剩
