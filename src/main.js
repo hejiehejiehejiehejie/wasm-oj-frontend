@@ -55,6 +55,17 @@ if (readCountdownAutoInstall() && !countdown.installed) installCountdown()
 // - 桌面端（Tauri）没有 Service Worker，注册也起不来（见 HANDOFF 第 14 节第 5 条）。
 if (import.meta.env.PROD && IS_WEB && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {})
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => {
+        // Firefox 安卓的 PWA 不会像 Chrome 那样主动刷新 SW：回到前台时补一次更新检查，
+        // 否则线上发了新版，桌面图标重开多次仍是旧资源（见 2026-12 输入法排查）。
+        const check = () => registration.update().catch(() => {})
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') check()
+        })
+        window.addEventListener('pageshow', check)
+      })
+      .catch(() => {})
   })
 }
