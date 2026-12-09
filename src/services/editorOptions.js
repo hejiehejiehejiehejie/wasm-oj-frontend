@@ -1,3 +1,5 @@
+import { isBlindImeEnabled } from './monaco/blindIme/flags.js'
+
 /**
  * editorOptions —— 编辑器偏好的单一出处。
  *
@@ -598,9 +600,15 @@ export function editorOptions(
     // 顺带把 Shift+F10 / Menu 键那条键盘路也关掉（同一个开关，那条路捕获监听够不到）。
     // 它**不影响**我们那份菜单：菜单内容与两条拦截都在 `useEditorMenu.js`，与这个选项无关。
     contextmenu: false,
-    // 输入通道：保持 Monaco 默认的 EditContext（Firefox 不支持时它会自动回退 textarea）。
+    // 输入通道：默认保持 Monaco 自己的 EditContext（Firefox 不支持时它会自动回退 textarea）。
     // 之前按触屏强制回退 textarea 会把 Chrome 也拖进 Firefox 那条组字滞后的路，已撤回。
-    editContext: true,
+    //
+    // 唯一的例外是盲写输入系统（`monaco/blindIme/flags.js`，唯一开关出处）：
+    // 它需要一个**唯一的** `textarea.inputarea` 当输入宿主，才能把哨兵钉在光标前。
+    // 触屏设备（含伪装桌面 UA 的安卓平板）与 `?blind-ime=1` 时这里取 `false`，
+    // 与 `textareaCompat/index.js` 走的是**同一个** `isBlindImeEnabled()`，两条管道不会脱节；
+    // 桌面、`?blind-ime=0` 时仍是上面那条老路（`true`），行为与改动前逐字一致。
+    editContext: !isBlindImeEnabled(),
     // 编辑
     wordWrap: settings.wordWrap,
     wordWrapColumn: settings.wordWrapColumn,
