@@ -369,9 +369,10 @@ function prevNonEmptyLineOf(beforeText) {
  * @param {'cpp'|'python'|'markdown'} language
  * @param {string} beforeText
  * @param {string} afterLine
+ * @param {boolean} [inBraceBlock] 词法扫描判定「身处未闭合的 `{` 内」（只认代码态，见 scanCpp）
  * @returns {'primary'|'secondary'|null} primary=占第 1 槽；secondary=降权到第 2 槽
  */
-function computeIndentTabHint(language, beforeText, afterLine) {
+function computeIndentTabHint(language, beforeText, afterLine, inBraceBlock = false) {
   const lastNl = beforeText.lastIndexOf('\n')
   const beforeLine = lastNl >= 0 ? beforeText.slice(lastNl + 1) : beforeText
   // 光标前必须是纯空白（还没开始写正文），否则这里压根不是「缩进区」
@@ -385,6 +386,10 @@ function computeIndentTabHint(language, beforeText, afterLine) {
   const prevTrim = prev.trim()
   const curIndent = indentWidth(beforeLine)
   const prevIndent = indentWidth(prev)
+
+  // 上一非空行整行是注释（`// {`、`/* …`、`* …`）：它不是一个结构上下文，
+  // 结尾的 `{` / `(` 只是注释文字，据此推 Tab 会误报。
+  if (/^(?:\/\/|\/\*|\*)/.test(prevTrim)) return null
 
   // 无花括号的 C/C++ 控制语句头：下一行才是缩进后的语句体
   const braceLessHeader =
@@ -403,7 +408,14 @@ function computeIndentTabHint(language, beforeText, afterLine) {
 
   // 规则 5：块内整体的空行（严格长度为 0）→ 降权到第 2 槽，第 1 槽留给 `}` 之类的收尾符号。
   // 只认「行里一个字符都没有」：手动退格留下的半缩进行（`'  '`）是要退块写 `}` 的，别插话。
-  if (beforeLine === '' && after === '' && prevIndent > 0 && !/\}$/.test(prevTrim)) {
+  // 「在块内」由词法扫描的括号栈判定，因此整篇不缩进的写法（`prevIndent === 0`）也能命中；
+  // 注释 / 字符串里的 `{` 不进栈，不会把顶格的普通行误判成块内。
+  if (
+    beforeLine === '' &&
+    after === '' &&
+    (prevIndent > 0 || inBraceBlock) &&
+    !/\}$/.test(prevTrim)
+  ) {
     return 'secondary'
   }
 
@@ -1112,8 +1124,9 @@ function predictCpp(beforeText, afterLine, live, profileLang) {
   }
 
   // 15) 空行 / 块首兜底
-  // 这里不再推 Tab：行首缩进由快捷栏的固定 Tab 键负责，占用智能槽只是噪音
-  // （Monaco 回车后本来就按上下文自动缩进，绝大多数情形下一个键都不用按）。
+  // 块首给 `{`；已在未闭合的 `{` 内时首推 `}` —— 块内此刻要的是收尾，不是再开一层。
+  // 这里不推 Tab：缩进由快捷栏固定 Tab 键负责，智能槽只按编排层的规则 4/5 补。
+  if (top && top.open === '{') return [...pinned, textKey('}'), textKey('('), textKey(';')]
   return [...pinned, textKey('{'), textKey('('), textKey(';')]
 }
 
@@ -1448,7 +1461,11 @@ export function predictSmartKeys({
     const tailWord = lastWordOf(beforeText)
     if (!isExactKnownWord(lang, tailWord, live, profileLang)) leadingActions.push(tabKey())
   } else {
-    const indentHint = computeIndentTabHint(lang, beforeText, afterLine)
+    // 「是否在块内」交给已有的词法扫描（`scanCpp` 只在代码态压栈，注释与字符串里的
+    // `{` 不进栈），不在缩进判据里自己数花括号。
+    const inBraceBlock =
+      lang === 'cpp' && scanCpp(beforeText).stack.some((item) => item.open === '{')
+    const indentHint = computeIndentTabHint(lang, beforeText, afterLine, inBraceBlock)
     if (indentHint === 'primary') leadingActions.push(tabKey())
     else if (indentHint === 'secondary') secondaryIndentTab = true
   }

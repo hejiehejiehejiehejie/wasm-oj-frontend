@@ -241,8 +241,9 @@ void solve() {
     // prev line opens a block and the new line has no indentation yet -> Tab in slot 1
     const cppOpen = predictSmartKeys({ language: 'cpp', beforeText: 'int main() {\n' })
     expect(cppOpen[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
-    // slots 2 and 3 still carry the normal language symbols
-    expect(cppOpen.slice(1).map((k) => k.label)).toContain('{')
+    // slots 2 and 3 still carry the normal language symbols (inside the fresh block: `}`)
+    expect(cppOpen.slice(1).map((k) => k.label)).toContain('(')
+    expect(cppOpen).toHaveLength(3)
 
     // braceless control header: Enter does not add indentation after `if (...)`
     const cppHeader = predictSmartKeys({ language: 'cpp', beforeText: '    if (x > 0)\n' })
@@ -257,18 +258,38 @@ void solve() {
     // the editor already auto-indented (currentIndent > prevIndent) -> never advertise Tab
     expect(labels({ language: 'cpp', beforeText: 'int main() {\n    ' })).not.toContain('Tab')
     expect(labels({ language: 'python', beforeText: 'def solve():\n    ' })).not.toContain('Tab')
+
+    // a bare function signature is not a block opener: no Tab, the useful key is `{`
+    const signature = predictSmartKeys({ language: 'cpp', beforeText: 'int main()\n' })
+    expect(signature[0].label).toBe('{')
+    expect(signature.map((k) => k.label)).not.toContain('Tab')
   })
 
-  it('demotes Tab to slot 2 for a truly empty line inside a block', () => {
+  it('demotes Tab to slot 2 behind a closing brace on a truly empty line inside a block', () => {
     const cppBlank = predictSmartKeys({ language: 'cpp', beforeText: 'int main() {\n    int a;\n' })
-    expect(cppBlank[0].label).not.toBe('Tab')
-    expect(cppBlank.map((k) => k.label)).toContain('Tab')
-    expect(cppBlank.findIndex((k) => k.label === 'Tab')).toBeGreaterThan(0)
+    expect(cppBlank.map((k) => k.label)).toEqual(['}', 'Tab', '('])
+
+    // whole file written with no indentation at all: the brace stack still says we are inside
+    const flatBlank = predictSmartKeys({ language: 'cpp', beforeText: 'int main() {\nint a;\n' })
+    expect(flatBlank.map((k) => k.label)).toEqual(['}', 'Tab', '('])
 
     const pyBlank = predictSmartKeys({ language: 'python', beforeText: 'def solve():\n    x = 1\n' })
     expect(pyBlank[0].label).not.toBe('Tab')
     expect(pyBlank.map((k) => k.label)).toContain('Tab')
     expect(pyBlank.findIndex((k) => k.label === 'Tab')).toBeGreaterThan(0)
+  })
+
+  it('ignores braces that only live in comments or string literals', () => {
+    // the comment sits right above the caret: its trailing `{` must not act as a block opener
+    expect(labels({ language: 'cpp', beforeText: 'int a;\n// {\n' })).not.toContain('Tab')
+    expect(labels({ language: 'cpp', beforeText: 'int a;\n/* {\n' })).not.toContain('Tab')
+    // inner line of a doc block: ` * {` looks like an opener but is prose
+    expect(labels({ language: 'cpp', beforeText: 'int a;\n * {\n' })).not.toContain('Tab')
+    // the brace inside the string literal never entered the lexical stack
+    expect(labels({ language: 'cpp', beforeText: 'int a;\nconst char* s = "{";\n' })).not.toContain('Tab')
+
+    // ... while a real block still advertises Tab even with a comment above it
+    expect(labels({ language: 'cpp', beforeText: '// hi\nint main() {\nint a;\n' })).toContain('Tab')
   })
 
   it('stays quiet on half-indented lines and after a closing brace', () => {
