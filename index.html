@@ -84,6 +84,28 @@
         true,
       )
     </script>
+    <!-- 平板 Firefox PWA：同步把桌面 Linux UA 抹成 Android 14; Tablet，让 Monaco 0.56 在模块初始化时走 isAndroid 子分支。
+         仅命中「Firefox + Linux + 无 Android + 有触点 + 粗指针无 hover」，真 Linux 桌面与 Chrome 不受影响。
+         逃生开关：URL 加 ?no-android-ua-patch=1，或 localStorage 里 no-android-ua-patch = '1'。
+         必须保持同步（不能 type=module/defer/async）；放在 head 里，构建后才会排在 Vite 注入的入口 module 之前。 -->
+    <script>
+      (() => {
+        try {
+          if (/[?&]no-android-ua-patch=1(?:&|$)/.test(location.search)) return
+          if (localStorage.getItem('no-android-ua-patch') === '1') return
+          const ua = navigator.userAgent || ''
+          if (!/Firefox\//i.test(ua) || !/Linux/i.test(ua) || /Android/i.test(ua)) return
+          if (!(navigator.maxTouchPoints > 0)) return
+          if (!window.matchMedia || !window.matchMedia('(pointer: coarse) and (hover: none)').matches) {
+            return
+          }
+          const patchedUA = ua.replace(/X11;\s*Linux[^;)]*/i, 'Android 14; Tablet')
+          if (patchedUA === ua) return
+          Object.defineProperty(navigator, 'userAgent', { get: () => patchedUA, configurable: true })
+          Object.defineProperty(window, '__ANDROID_UA_PATCHED__', { value: true })
+        } catch {}
+      })()
+    </script>
     <!-- 首帧底色兜底（2026-12-08）：画布色原本只在 main-*.css 里，样式没加载出来（断网缺缓存）
          时整页就是浏览器默认白底。这里先按存档主题给一个近似底色，main-*.css 到了之后
          base.css 的 html { background } 排在后面，会按具体主题覆盖它。 -->
