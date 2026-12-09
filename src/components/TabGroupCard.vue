@@ -218,8 +218,12 @@ async function action(id) {
   transform: scale(1.12);
 }
 
+/* 选中环取这枚色点自己的组色（--group-c，深 / 浅主题各有一档）：与色点同色、
+   隔一圈菜单底色的空隙，读起来是「被选中的这枚颜色」而不是白色焦点环。
+   不用 --menu-hover-text：那支是蓝底悬停胶囊上的白字，落在浅色主题的白玻璃面上
+   是一圈白色描边，选中态等于看不见（2026-12-09 用户报「选中色块后没有标识」）。 */
 .tab-group-card__color.is-active {
-  outline: 2px solid var(--menu-hover-text, var(--text));
+  outline: 2px solid var(--group-c);
   outline-offset: 2px;
 }
 
