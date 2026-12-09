@@ -1,0 +1,108 @@
+/**
+ * blindIme/virtualCursorOverlay —— 虚拟光标与内联组字预览层的样式（阶段 2）。
+ *
+ * 类名一律 `blind-ime-*` 前缀，且**只在挂载了覆盖层的编辑器里生效**（由 JS 给
+ * `.monaco-editor` 加 `blind-ime-active` / `blind-ime-focused` 两个类），
+ * 不写全局选择器，避免污染别的编辑器实例（镜片、diff 视图也共用 `.monaco-editor`）。
+ *
+ * 颜色纪律（HANDOFF §4 + scripts/lint-css.mjs 的 color-hardcoded）：这个文件里
+ * **不许出现十六进制色**。所有颜色都走两层兜底：
+ *   var(--vscode-<主题变量>, <语义兜底>)
+ * 主题变量由 Monaco 的 ColorThemeData 写在 `.monaco-editor` 的内联 style 上，跟着
+ * 主题切换自动变；兜底值只在该变量缺席时生效。
+ *
+ * 已知的变量现状（2026-12-09 核对 src/monaco-setup.js）：
+ *   - `editor.selectionBackground`   已定义（8 个主题各自给了值）→ 选区色可用；
+ *   - `editorCursor.foreground`      **没有任何主题定义** → 光标色实际总是走兜底
+ *     `currentColor`，也就是继承 `.blind-ime-overlay` 的 `color`（那边接了
+ *     `--vscode-editor-foreground`）。这条链是有意的：光标必须和正文同色才不像外挂。
+ */
+
+/* 1. 原生光标层：盲写模式下焦点在代理 textarea 上，Monaco 自己那颗光标还留着，
+      切焦/重绘的一瞬间会和虚拟光标同时出现（双光标）。整层隐掉最省事 —— 覆盖率
+      只影响光标，不影响选区、不影响 `.view-lines`。 */
+.monaco-editor.blind-ime-active .cursors-layer {
+  opacity: 0;
+}
+
+/* 2. 焦点在代理框时，Monaco 会把窗口当成「失焦」并用 inactiveSelectionBackground
+      画选区（灰的）。强制换回激活态那支，让拖选/组字期间的选区保持原色。
+      这条只能覆盖 CSS 变量、不能 defineTheme：主题是全局单例，改它会把所有编辑器
+      一起改掉（同 EditorPane.vue 里镜片那条的注释）。 */
+.monaco-editor.blind-ime-focused .selected-text {
+  background-color: var(--vscode-editor-selectionBackground, rgba(58, 122, 254, 0.35));
+}
+
+/* 3. 覆盖层壳体。inset:0 贴着编辑器内容区，z-index 5 压在代码文本之上、`.find-widget`
+      （Monaco 给的是 10）与自研选词手柄（EditorPane 里的 30+/50）之下；
+      pointer-events:none 保证任何一层都不吃手指 —— 命中测试必须继续落到
+      `.view-lines` 上，否则 Monaco 的 getTargetAtClientPoint 会返回 position: null。 */
+.blind-ime-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  overflow: hidden;
+  pointer-events: none;
+  /* 光标与预览字都靠 currentColor 取色，这里接正文色；主题缺变量时退回继承。 */
+  color: var(--vscode-editor-foreground, currentColor);
+}
+
+/* 4. 裁切窗。横向裁到行号槽右侧（left/width 由 JS 按 layout.contentLeft/contentWidth
+      写入），纵向裁到内容区高度 —— 这样滚出视口的那一行不会在行号槽或标题栏上留半颗光标。 */
+.blind-ime-clip {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 5. 虚拟光标细竖线。两组等价 keyframes 交替挂载：
+      换类名 = 动画重新从 0% 起播 = 立刻回到不透明，于是「移动/打字时立刻常亮」，
+      不需要 JS 去写 `animation: none` 再强制回流（那会打断渲染批次）。 */
+.blind-ime-caret {
+  position: absolute;
+  width: 2px;
+  background-color: var(--vscode-editorCursor-foreground, currentColor);
+  pointer-events: none;
+}
+
+.blind-ime-caret--blink-a {
+  animation: blind-ime-blink-a 1.06s step-end infinite;
+}
+
+.blind-ime-caret--blink-b {
+  animation: blind-ime-blink-b 1.06s step-end infinite;
+}
+
+/* 6. 组字预览字（ghost）。单行、pre 保留空格，底部下划线 + 右侧竖线当组字末尾光标，
+      底色取编辑器背景把底下的真实文本压住，保证预览字可读。 */
+.blind-ime-ghost {
+  position: absolute;
+  white-space: pre;
+  padding: 0 2px;
+  color: inherit;
+  background-color: var(--vscode-editor-background, transparent);
+  border-bottom: 1.5px solid currentColor;
+  border-right: 2px solid currentColor;
+  pointer-events: none;
+}
+
+@keyframes blind-ime-blink-a {
+  0% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
+}
+
+@keyframes blind-ime-blink-b {
+  0% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0;
+  }
+}

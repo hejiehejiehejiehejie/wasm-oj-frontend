@@ -1,0 +1,35 @@
+/**
+ * blindIme/blindDomAdapter —— 盲写模式的离屏输入宿主样式（阶段 3）。
+ *
+ * 两只 textarea 都不参与排版，只借「是个真实可聚焦的输入元素」这一点让输入法与
+ * 系统键盘有地方落：
+ *   - `.blind-ime-proxy`       常驻宿主，value 恒为哨兵，所有输入事件从这里出来；
+ *   - `.blind-ime-flush-proxy` 只在 flushComposition() 时短暂拿焦点，用来逼输入法提交组字。
+ *
+ * 为什么是 `position: fixed` 而不是 `absolute`：宿主挂在 `.monaco-editor` 里（为了
+ * 让 App.vue 的 editorFocused 继续为 true），但编辑器内部有 `transform` / 滚动容器，
+ * absolute 会跟着内容滚走、还可能把 1×1 的框算进滚动区域。fixed 定在视口左上角，
+ * 与编辑器内部任何坐标无关。
+ *
+ * `font-size: 16px` 是硬要求：小于 16px 时 iOS / 部分安卓 WebView 会在聚焦瞬间
+ * 自动放大页面，键盘一弹就把布局顶歪。
+ *
+ * 颜色：opacity: 0 已经看不见，不写任何色值（lint-css 的 color-hardcoded 是 error 级）。
+ */
+
+.blind-ime-proxy,
+.blind-ime-flush-proxy {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  resize: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
+  overflow: hidden;
+}
