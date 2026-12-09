@@ -93,7 +93,7 @@
  * 早就越过芯片的任何固定线，中心判据会在起拖瞬间误触发（且与拖动方向无关）——
  *   · 拖入（未分组 → 吸进组）：从左是**右缘压上组首成员左缘再深入 12px**（成为该组
  *     第 1 个成员，插到芯片右边；组被拖空时退化为右缘完全越过芯片）；从右是**左缘越过
- *     组末成员右缘往左 40% 页签宽**（并入组尾）。视图页签不参与分组；折叠组是一整段
+ *     组末成员右缘往左 24px**（并入组尾，固定深度、与页签宽度无关）。视图页签不参与分组；折叠组是一整段
  *     槽位，拖过它只换位、不吸入（Chrome 同款）。
  *   · 拖出（两阶段退出）：先脱离分组（物理顺序不动，包络线立刻收缩；左出例外 ——
  *     要排到芯片左侧），再与外部单元普通换位。右出 = 左缘越过「组剩余部分右缘」20px
@@ -104,7 +104,8 @@
  *     不允许走普通换位 —— 页签就地入组（Chrome：拖到两名组员之间 = 加入该组），视图页签
  *     连芯片带组员整段跳过。缺这条时那组的成员会在 stripOrder 上被隔成两段，渲染出
  *     **两枚芯片 + 两条包络线**（2026-10-20 用户报「拖页签到组里出现两个胶囊」）。
- *     为什么以前多数时候不炸：拖入判据按**被拖页签自己的宽度**算，窄签对宽签时
+ *     为什么以前多数时候不炸（2026-12-10 已把右入改成固定 24px，此段只是当年的成因）：
+ *     拖入判据按**被拖页签自己的宽度**算，窄签对宽签时
  *     「前导边缘过中线」比「压过 40% 自身宽」先到，于是先换位、后入组。
  *
  * 【芯片拖动 = 整组搬移（2026-10-20 十八改）】分组芯片本身就是组的拖把柄（Chrome 同款：
@@ -176,10 +177,13 @@ const SETTLE_MS = 150
 /** 拖出分组的脱离阈值（px）：组末成员的左缘越过「组剩余部分右缘」这么多才算真出组。
  *  太小会误触（在组边抖两下就退组），太大的话退组手感迟钝 —— 取需求给的 15~25px 中值。 */
 const GROUP_EXIT_PX = 20
-/** 从右拖入分组的吸入深度（占被拖页签宽度的比例）：左缘越过组末成员右缘往左这么多
- *  才吸入（需求给的 30%~50% 区间取中）。与 20px 的脱离阈值合起来，在组右缘留出一段
- *  「既不吸入也不退出」的防抖死区。 */
-const GROUP_JOIN_FRAC = 0.4
+/** 从右拖入分组的吸入深度（px，与被拖页签宽度无关）：左缘越过组末成员右缘往左这么多
+ *  才吸入。与 20px 的脱离阈值合起来，在组右缘留出 44px「既不吸入也不退出」的防抖死区。
+ *  2026-12-10 由 `0.4 × 被拖页签自身宽` 改成固定值：按宽度算的那版让吸入深度随文件名
+ *  长度线性放大（实测 120px 签要压 48px、179px 长题名要压 72px，而左侧只压 12px），
+ *  长题名页签几乎吸不进去，同一手势在宽窄签上两种结果。改成常量后两侧体验一致，
+ *  长签不必再把它盖住组末成员近一半。 */
+const GROUP_JOIN_DEPTH = 24
 /** 从左拖入分组的吸入深度（px）：右缘压上组首成员左缘再深入这么多才吸入。
  *  与芯片相关的全部判据都锚在**被拖页签自己的边缘**上（见 tryJoinGroup 的注释）——
  *  页签比芯片宽得多，邻位停放时中心早就越过芯片的任何固定线，中心判据会在起拖
@@ -971,7 +975,7 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     }
     // 右出：右邻还是同组成员时谈不上右出（那是组内换位）。判据是**左缘**越过「组剩余
     // 部分的右缘」（除它之外的最后一名成员的右缘；它是唯一成员时就是芯片右缘）20px
-    // —— 与「从右拖入」的 40% 深度判据之间留出死区，在组右缘来回拖不会反复翻转。
+    // —— 与「从右拖入」的 24px 深度判据之间留出 44px 死区，在组右缘来回拖不会反复翻转。
     if (next && next.gid === drag.gid) return false
     const members = drag.order.filter((u) => u !== drag.unit && u.kind === 'item' && u.gid === drag.gid)
     const last = members[members.length - 1]
@@ -1020,7 +1024,7 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
         return true
       }
     }
-    // 从右吸入：左缘越过「组末成员右缘往左 40% 页签宽」。prev 必须是它所在组的
+    // 从右吸入：左缘越过「组末成员右缘往左 24px」（固定值，不随页签宽度变）。prev 必须是它所在组的
     // **最后一名成员**（身后不再有同组单元 —— 被拖页签自己不算）才构成组的右边界；
     // 唯一的例外是「成员被拖空的组」（芯片拖拽期间暂留）：芯片此刻就是组的全部。
     let gid = null
@@ -1035,7 +1039,7 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       gid = prev.gid
       boundary = drag.pos.get(prev) + prev.width
     }
-    if (gid && drag.visual < boundary - drag.unit.width * GROUP_JOIN_FRAC) {
+    if (gid && drag.visual < boundary - GROUP_JOIN_DEPTH) {
       // 刚从这一组的右墙「撞出去」、且还贴在右墙上：不许立刻吸回去。此刻块就停在组末成员
       // 右边、左缘离 boundary 只有 0 距离，几何上两条判据同时成立 —— 不按住就是每帧
       // 出组→入组地翻，包络线闪、条带跟着抖。等指针离开右墙（往左拉一点，`pinnedRight`
@@ -1225,10 +1229,12 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
       //（2026-10-20 用户报「拖动一个标签页到标签页组中，出现了两个胶囊」截图里就是
       // new.cpp 被塞进两个长题名页签之间）。
       // 为什么以前大多数时候不炸：页签拖到组的边缘，tryJoinGroup 会先把它吸进组
-      //（右入要越过组末成员右缘 40% 页签宽、左入要压过组首 12px）。但那两条判据都
-      // **按被拖页签自己的宽度**算，窄页签（new.cpp）对上宽页签（长题名）时，35px 的
+      //（右入要越过组末成员右缘 40% 页签宽、左入要压过组首 12px）。那两条判据现在都
+      // 是固定深度（右 24px / 左 12px，2026-12-10 起），**不再按被拖页签宽度算** ——
+      // 当年那版右入随宽度放大，窄页签（new.cpp）对上宽页签（长题名）时，35px 的
       // 行程里「前导边缘过中线」比「压过 40% 自身宽」先到 —— 于是先换位、后入组，
-      // 那一帧之后它已经在组中间了，两块判据都不再命中。
+      // 那一帧之后它已经在组中间了，两块判据都不再命中。改成固定值后这条兜底仍然是
+      // 必需的：拖得够快时一帧就能跨过 24px 的吸入区，直接落到组中间。
       // 分两种收场：
       //   · 页签（能入组）→ **就地入组**，下一帧起在内侧换位，与 Chrome「拖进组中间
       //     就是加入该组」一致；
@@ -1402,6 +1408,30 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
   }
 
   /**
+   * 收尾要补间的元素清单：被拖块 + 条带里**其余全部**可见页签 / 芯片。
+   *
+   * 为什么要把没参与拖拽的也带上（2026-12-10 用户报「最右是单一成员的组，向右拖出去，
+   * 松手后整个标签栏跳一下」）：落盘可能让条带内容**真的变短** —— 单成员组被拖出后组销毁、
+   * 芯片消失，内容少了一个芯片宽（20px + 间隙）。此时 `scrollLeft` 停在旧上限，
+   * 托底 keeper（见 holdStripOverflow）一撤，浏览器把 `scrollLeft` 夹到新上限，
+   * **整条内容会平移那段差值**。只补被拖块的话，其余页签是瞬移的，肉眼就是「整条跳一下」。
+   * 全量入列后，那次平移由 settle 一并抹平（残差里带了 scrollLeft 的差值）。
+   *
+   * 折叠藏起来的组员（display: none）不能入列：量不出矩形，残差会是负的 originX。
+   */
+  function settleEls(d) {
+    const out = d.units.map((u) => u.el)
+    const strip = stripEl()
+    if (!strip) return out
+    const seen = new Set(out)
+    for (const el of strip.querySelectorAll('.editor-tabs__item, .editor-tabs__chip')) {
+      if (seen.has(el) || !el.getClientRects().length) continue
+      out.push(el)
+    }
+    return out
+  }
+
+  /**
    * 收尾：松手（commit=true）提交排序；取消 / Esc / pointercancel（commit=false）不提交。
    * 两种出口的视觉收尾相同 —— settle() 从各元素的**当前视觉位置**补间到（提交后的）
    * 自然车位。
@@ -1423,14 +1453,18 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
           : { kind: 'tab', id: d.id, liveGid: d.gid, pointer }
         : null
     // 元素清单先抓下来（cancelPress 会把 drag 置空）
-    const els = d ? d.units.map((u) => u.el) : []
+    const els = d ? settleEls(d) : []
     // 视觉位置必须在**提交之前**记（内容坐标）：提交重排后 offsetLeft 变成新车位，
     // 再量 rect - offsetLeft 得到的只是「旧内联位移」—— 那会让页签先跳「新车位 + 旧位移」
     // 再滑回来，肉眼就是松手那一下先蹦一下（2026-10-20 用户报「松手动画不自然」）。
     // 正确的残差 = 提交前看到的视觉位置 - 提交后的自然车位，两边都得现量。
+    // scrollLeft 也要现记：落盘可能让内容变短、`scrollLeft` 被夹，而内容坐标口径里
+    // 那次平移是隐形的（内容坐标不变、视口位置变了），得在 settle 里单独补（见下）。
     const strip = stripEl()
     const visuals = new Map()
+    let scrollBefore = 0
     if (d && strip) {
+      scrollBefore = strip.scrollLeft
       const originX = stripOriginX(strip)
       for (const el of els) visuals.set(el, el.getBoundingClientRect().left - originX)
     }
@@ -1438,9 +1472,10 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     // 两者落在同一批渲染里，芯片才不会先掉回页签底下再被抬起来（那一帧就是用户报的「钻到
     // 底下」）。组以外的拖拽不动这条（理由见 settlingGid 的注释）。
     markSettlingGroup(d?.kind === 'group' ? d.gid : null)
+    const keeper = d?.keeper ?? null
     cancelPress()
     if (payload) onDrop?.(payload, index)
-    if (d) nextTick(() => settle(els, visuals))
+    if (d) nextTick(() => settle(els, visuals, scrollBefore, keeper))
   }
 
   /**
@@ -1449,17 +1484,35 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
    * 一段 150ms ease-out 的 WAAPI 补间归零 —— 已就位的差为 0 自动跳过，还在半路的平滑
    * 接上。提交那一拍调用方把 TransitionGroup 切到 tab-instant（FLIP 不发），不会跟这段
    * 补间打架。内联 transform 在读数之前清掉。
+   *
+   * `scrollBefore` / `keeper`（2026-12-10 加，修「松手后整条跳一下」）：
+   * 落盘可能让条带内容**变短**（单成员组被拖出 ⇒ 组销毁、芯片消失），而托底 keeper
+   * 撑住的还是旧宽度 —— 原来它在 `SETTLE_MS + 50` 才撤，撤的那一帧 `scrollWidth` 缩水、
+   * `scrollLeft` 被夹，整条内容平移一个芯片宽：所有页签瞬移，被拖那张还会从刚补间到的
+   * 位置「弹回去」。两处修正：
+   *   · keeper 在这里（提交渲染之后、量新车位之前）就撤 —— 那次夹紧挪进本函数的时间窗；
+   *   · 残差补上 `originBefore - originAfter` 这一项 —— 内容坐标口径里平移是隐形的
+   *     （内容坐标不变、视口位置变了），不补就补不到它。
+   * 于是整条平移变成和其余残差同一段 150ms 补间，肉眼是「收拢」而不是「跳一下」。
+   * 取消 / Esc 出口内容没变，keeper 撤除不产生平移，同样走这里（幂等）。
    */
-  function settle(els, visuals) {
+  function settle(els, visuals, scrollBefore, keeper) {
+    // 托底必须在读新车位之前撤：晚一帧就是「补间跑完再跳一段」
+    if (keeper) keeper.remove()
     // 内联 transform 无条件先清（审计改）：哪怕条带此刻不在了（极端时序），残留的内联
     // 位移也不能留在元素上 —— 清理链的完备性优先于补间。
     const strip = stripEl()
     const originX = strip ? stripOriginX(strip) : 0
+    // ⚠️ 方向：`originX = 条带左缘 - scrollLeft`，scrollLeft 变小（被夹回）时 originX 变大，
+    // 内容坐标到视口坐标的换算要多减这一截。逐元素验过：未拖页签 residual = -32（平滑右移
+    // 一个芯片宽），被拖页签 residual = 0（它本来就在最右、视口位置没变）。
+    // 写成 +shift 会让整条先多偏 32px 再滑回来 —— 那正是要修的那个跳。
+    const shift = strip ? scrollBefore - strip.scrollLeft : 0
     for (const el of els) {
       const from = visuals.get(el)
       el.style.transform = ''
       if (!strip || from == null) continue
-      const residual = from - (el.getBoundingClientRect().left - originX)
+      const residual = from - (el.getBoundingClientRect().left - originX) - shift
       if (Math.abs(residual) < 0.5) continue
       el.animate(
         [
@@ -1647,9 +1700,12 @@ export function useTabDrag({ rootEl, onDrop, onTap, onLongPress, onDragStart, on
     // 端缘标记一并收（strip-first / strip-last 回归 DOM 顺序的静态判定）
     dragEdge.value = null
     draggingIds.value = []
-    // 溢出托底要活过松手之后的归位补间：那 150ms 里内联 / WAAPI transform 还在，
-    // 现在摘掉的话 scrollWidth 立刻缩水，浏览器把 scrollLeft 夹回去 —— 松手那一下
-    // 整条栏会横向「啪」地跳一段。补间跑完再收，节点已脱离文档时 remove 也安全。
+    // 溢出托底（2026-12-10 改）：正常收尾由 settle() 在**提交渲染之后、量新车位之前**
+    // 当场撤掉 —— 落盘让内容变短（单成员组被拖出 ⇒ 组销毁、芯片消失）时，撤除会让
+    // scrollLeft 被夹、整条内容平移，那次平移必须在同一帧被归位补间抹平（否则就是
+    // 用户报的「松手之后整条标签栏跳一下」）。这里保留一个兜底：没走 finishDrag 的出口
+    // （组件卸载、极端时序）没人调 settle，托底节点不能永久留在条带上。
+    // remove() 对已摘除的节点是空操作，与 settle 提前撤的那次不冲突。
     if (drag?.keeper) {
       const keeper = drag.keeper
       window.setTimeout(() => keeper.remove(), SETTLE_MS + 50)
