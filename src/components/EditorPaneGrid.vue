@@ -1400,8 +1400,11 @@ defineExpose({
 
 /* 评测岛拖动落点（2026-11-19）：与页签拖放的高亮是两套东西 —— 这里铺一整条带
    （左侧 / 右侧 38% / 底部 35% / 侧栏整片），带宽与评测岛打开后的占比同值，所见即所得。
-   2026-11-19 晚按用户要求去掉外圈描边：只留大面积半透明填色，落点靠「整片亮起来」表达，
-   不再画一圈线。填色用全站统一的 --bg-drop-root，与页签拖放同一套主题色。 */
+   填色用全站统一的 --bg-drop-root，内圈 1px 强调线表达落点轮廓。
+   分屏时 `.editor-grid.is-split` 带 `--pane-gap / -2` 的负外边距，网格比 `.pane` 的
+   可视面大一圈；高亮若铺到网格边缘，外圈线会被 `.pane` 的 overflow 裁掉，只剩内沿一条
+   （2026-12-09 用户报「外面的一圈蓝线不完整」）。与 `.editor-grid__drop` 同一套解法：
+   用半个子缝的透明边框把可见底色 / 描边收回到窗格可视面上（--drop-bleed）。 */
 .editor-grid__tests-drop {
   position: absolute;
   z-index: 6;
@@ -1409,9 +1412,16 @@ defineExpose({
   align-items: center;
   justify-content: center;
   pointer-events: none;
+  --drop-bleed: 0px;
+  border: var(--drop-bleed) solid transparent;
+  border-radius: calc(10px + var(--drop-bleed));
   background: var(--bg-drop-root);
-  border-radius: 10px;
+  background-clip: padding-box;
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-text) 28%, transparent);
+}
+
+.editor-grid.is-split .editor-grid__tests-drop {
+  --drop-bleed: calc(var(--pane-gap) / 2);
 }
 
 .editor-grid__tests-drop.is-right {
