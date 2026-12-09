@@ -19,6 +19,22 @@
      唯一例外是长按进度条：它用 linear，才能与 LONG_PRESS_MS 的线性进度严格对齐。 */
   --ease-motion: cubic-bezier(0.2, 0, 0, 1);
   --ease-fade: cubic-bezier(0.4, 0, 0.2, 1);
+  /* 页签栏微光的光学曲线（2026-12-10 方案二）。**只给顶栏这一处三层微错峰的显影用**，
+     上面那两条全局语义曲线一个像素都没动 —— 它们被全站几十处共享，动一下就是全局手感漂移。
+     - --ease-light-in（easeOutSine 手感）：点亮入场。起手柔、加速度小，光不是「啪」地跳上来；
+     - --ease-light-out（2026-12-10 二改，easeOutQuad 手感）：余晖退场。起手比初版缓一档，
+       前 30% 走完 76%（初版 easeOutExpo 是 88%）、前 50% 走完 93%，尾段仍然极轻。
+     ⚠️ 换掉 easeOutExpo 的原因不是手感偏好，是 **8-bit 灰阶**：这条链上的明度只有
+     34 → 26.3 共 8 级（槽色 #222224 / 编辑器底 #141415），expo 的初段斜率 6.25 会把 6 级
+     压进前 60ms（约 4 帧），第 7 级再等 40ms、第 8 级再等 112ms —— 读起来是「闪降一档
+     再慢慢缩尾」。斜率 3.4 之后前 6 级铺到 113ms，节奏均匀得多，而尾段最后一级的孤立
+     平台期只从 112ms 变成 127ms（1/14 的 alpha 差，肉眼无感）。
+     节拍实测（60Hz，含 45ms 滞回）：初版 33@50 / 32@61 / 31@73 / 30@87 / 29@104 / 28@128
+     / 27@168 / 26@280；现值 33@54 / 32@73 / 31@92 / 30@113 / 29@138 / 28@170 / 27@218
+     / 26@345。
+     ⚠️ 进场曲线别换成 --ease-motion：那条的起手太快，210ms 的亮面抬升会被读成「闪一下」。 */
+  --ease-light-in: cubic-bezier(0.22, 0.61, 0.36, 1);
+  --ease-light-out: cubic-bezier(0.25, 0.85, 0.35, 1);
 
   /* 底色层次（2026-12-01 **Z 轴物理平面统一 / 曜石中性黑**）：
      **画布 07 / 停靠平面 11 / 浮层 15**，全部保持 R≈G≈B 的中性暗阶。
@@ -130,14 +146,26 @@
        多页签靠「亮白字 vs 暗灰字」照旧分得清；条带只剩一格（is-single-tab）
        时彻底归零 —— 单开 new.cpp 刷题时没有未选中签需要对比，那截亮面没有存在理由。
        悬停顶栏 / 拖拽由组件侧拉满到 1，Chrome 曲边丝滑显影。浅色段两支显式 = 1。
-       只喂 rest 侧伪元素的 opacity；
+       只喂 rest 侧伪元素的 opacity。
+       ⚠️ --tabs-single-vis 自 2026-12-10 方案二起**组件侧不再消费**（单页签的四支
+       变量改在 EditorTabs.vue 里直接写 0 / transparent / none，口径收一处），
+       留着只为主题层完整；别以为改它会动到单页签的观感。
+     - --tabs-seam-idle-vis（2026-12-10 方案二）：拖尾暗缝的**静置倍率**，与
+       --tab-seam-idle 的 32% 同源；触屏档也复用它，让「触屏 → 拖拽」只剩 opacity
+       在动（原来要靠换一张 touch-seam 渐变图，不可插值 → 硬切）；
+     - --tabs-rest-scale-{idle,touch}（2026-12-10 方案二）：拖尾呼吸的两个尺度，
+       组件侧挂成 --tabs-rest-scale（悬停 1 / 拖拽 1）；浅色段显式归 1，
+       避免恒等变换也白跑一层合成层过渡；
      - --tab-slot-{idle,full,single} / --tab-seam-{idle,full,single}：槽色 / 缝色的
-       **三档显影**，组件按状态挑一支挂成 --tab-slot-vis / --tab-seam-vis。color-mix
+       **显影档位**，组件按状态挑一支挂成 --tab-slot-vis / --tab-seam-vis。color-mix
        对 transparent 混合即「缩放 alpha」（0.45 = 半隐）。⚠️ 不用
        `calc(var(--tabs-vis) * 100%)` 一支合成（首版做法）—— 实测 calc 进 color-mix
        百分位在本机 Chrome 整条声明失效（计算值为空 → 恒回退透明，悬停显影不出来），
        静态百分位的 color-mix 没这个问题。⚠️ 浅色段必须显式覆盖全部六支（不写就
        继承这里的定义，浅色被污染 —— 同一个坑第四次，直接预防）；
+       ⚠️ `-single` 三支自 2026-12-10 方案二起**组件侧已不再引用**（单页签改在
+       EditorTabs.vue 里直接写 0 / transparent / none，口径收在一处）。留着是为了
+       主题层完整 + 将来若有多选签名要区分档位时不必再翻 base.css 补定义。
      - --tab-slot-bg：条带槽色原档 —— 2026-12-01 晚 97% → **92% 编辑区 + 8% 白**
        （oklab 实算 #141415 → ≈#222224，+14~15 阶）：97% 时只抬 +5 阶到 #19191a，
        极暗底上只读得出一层雾、Chrome 反圆角轮廓立不住，右侧拖尾中后段还掉进显示器
@@ -157,6 +185,26 @@
   --tabs-bar-bg: var(--bg-editor-pane);
   --tab-seam: rgba(0, 0, 0, 0.42);
   --tabs-idle-vis: 0.45;
+  /* 静置暗缝倍率（2026-12-10 方案二「暗缝断层修补」）：右侧 rest 的 1px 缝不再靠
+     另制一张 --tabs-rest-touch-seam 渐变图去和条带的 32% 对齐，而是**同一张**
+     --tabs-rest-seam 乘这支倍率 —— 图恒定、只动 opacity，触屏→拖拽换态时不再有
+     「图像不可插值」导致的硬切。净效果与原来逐像素相同：42% 黑 × 0.32 ≈ 13.4%，
+     正等于条带 --tab-seam-idle 的「42% × 32%」。
+     2026-12-10 二改：这支**就是**条带暗缝的唯一数据源 —— --tab-seam-idle 的百分比位
+     写成 calc(var(--tabs-seam-idle-vis) * 100%)，不再靠注释约束两处同步（改这一支，
+     条带与拖尾同时跟）。实测两主题下改前 / 改后计算值逐字符相同（深色
+     color(srgb 0 0 0 / 0.134275)，浅色 none），悬停满档仍是 rgba(0,0,0,.42)。
+     ⚠️ calc 本身可用，坑在**变量取不到值**：color-mix 的百分比位吃到无效 var 会让整条
+     声明变成 guaranteed-invalid（计算值直落 transparent，不是回退到某个档）—— 2026-12-01
+     那次「calc 进 color-mix 失效」就是这个原因，不是 calc 不支持。所以这支必须定义在
+     能被条带继承到的位置（:root），别下放到组件里按状态改。 */
+  --tabs-seam-idle-vis: 0.32;
+  /* 静置拖尾收拢尺度（2026-12-10 方案二「拖尾呼吸」）：rest::before / ::after 常驻
+     `transform: scaleX(var(--tabs-rest-scale))`，锚在左缘 0 50%（与条带交界），
+     所以缩放不会在接缝处撕开。静置 0.78 = 拖尾缩到八成、光心更靠页签一侧；
+     悬停拉回 1 的过程读成「漫开」而不是「淡入」—— 这是与单纯调 opacity 的关键差别。
+     ⚠️ 浅色段必须显式归 1（见下方浅色块）：否则浅色每悬停一次都会白跑一层合成层过渡。 */
+  --tabs-rest-scale-idle: 0.78;
   --tabs-single-vis: 0;
   /* oklab 混白（2026-12-01）：纯中性深色下与 srgb 几乎一致，但 midnight / dusk / forest
      这类带色相的深色主题不会因为白点混入而发灰。
@@ -167,17 +215,27 @@
   --tab-slot-full: var(--tab-slot-bg);
   --tab-slot-single: transparent;
   /* idle 暗缝 24% → 32%（2026-12-01 晚）：随 idle 槽色从 35% 抬到 45%，
-     非激活签底边落差保持自然，不因槽底提亮而被洗淡。 */
-  --tab-seam-idle: inset 0 -1px 0 color-mix(in srgb, var(--tab-seam) 32%, transparent);
+     非激活签底边落差保持自然，不因槽底提亮而被洗淡。
+     2026-12-10：32% 改吃 --tabs-seam-idle-vis（上面那支），与右侧拖尾的 opacity 倍率
+     同一数据源。百分比位里的 var 是有效值（0.32 → 32%），计算值与写死一致。 */
+  --tab-seam-idle: inset 0 -1px 0 color-mix(
+    in srgb,
+    var(--tab-seam) calc(var(--tabs-seam-idle-vis) * 100%),
+    transparent
+  );
   --tab-seam-full: inset 0 -1px 0 var(--tab-seam);
   --tab-seam-single: inset 0 -1px 0 transparent;
   /* 触屏折中档（2026-12-02）：触屏没有悬停，不能直接复用桌面 full 档，
      否则平板高对比屏上非激活槽底会亮过 #111113 的激活签。槽底压到 full 的 56%，
      并直接混入编辑器实底，得到 **100% 不透明** 的折中实色 —— 左侧条带与右侧拖尾
      都吃同一支，不会因半透明叠层出现 56% / 84% 的明暗断层。
-     文字保持 0.84；拖尾改用同一支实色并从 opacity 1 起淡出；单页签只提文字可见度，
-     槽底仍走 --tab-slot-single。 */
+     文字保持 0.84；拖尾改用同一支实色并从 opacity 1 起淡出；单页签由组件侧直接
+     归零（2026-12-10 起不再走 --tab-slot-single，见下面组件注释）。 */
   --tabs-touch-vis: 0.84;
+  /* 触屏拖尾的收拢尺度（2026-12-10 方案二）：比静置略放（0.86 > 0.78）——
+     触屏常驻档本来就该「亮着一点、但没有悬停那一刻的满幅」。
+     ⚠️ 这一档是常驻值，不是过渡终点：手指离开也不会回落到 0.78（触屏没有悬停态）。 */
+  --tabs-rest-scale-touch: 0.86;
   --tab-slot-touch: color-mix(in oklab, var(--tab-slot-full) 56%, var(--bg-editor-pane));
   --tab-seam-touch: var(--tab-seam-idle, none);
   /* 右侧拖尾 2026-12-02 改 **5 段缓出（ease-out）消融**：0% 槽色原档，
@@ -212,15 +270,12 @@
     color-mix(in srgb, var(--tab-seam) 32%, transparent) 20px,
     transparent 34px
   );
-  /* 触屏暗缝也要与条带的 --tab-seam-touch（idle 32%）同色起步，
-     否则槽底对齐了、底部 1px 缝仍会在接缝处跳一下。 */
-  --tabs-rest-touch-seam: linear-gradient(
-    to right,
-    color-mix(in srgb, var(--tab-seam) 32%, transparent) 0px,
-    color-mix(in srgb, var(--tab-seam) 24%, transparent) 8px,
-    color-mix(in srgb, var(--tab-seam) 10%, transparent) 20px,
-    transparent 34px
-  );
+  /* 触屏暗缝（2026-12-10 方案二）：原来这里另有一张 --tabs-rest-touch-seam 渐变图，
+     让触屏从 32% 起步、桌面从 42% 起步 —— 但 background-image 不可插值，触屏长按
+     进入拖拽态换图时是**硬切**（缝会「咔」一下变深）。现在触屏直接复用上面这张桌面
+     --tabs-rest-seam，深度交给 --tabs-seam-idle-vis（0.32）这个 opacity 倍率表达：
+     净色仍 ≈13.4% 黑，与条带 --tab-seam-touch 完全对齐，而换态只有 opacity 0.32→1，
+     可插值、能平滑过渡。⚠️ 那张 touch-seam 图已删除，别再按老思路加回来。 */
 
   /* 页签分组的色板（2026-10-19 加，模仿 Chrome 的标签页组）：数据驱动 —— 组只存色名，
      渲染处拼成 var(--group-<色名>)。**深色主题 2026-11-30 单独压暗一档**：原先是八支
@@ -805,6 +860,16 @@
      浅色没有微光可隐：两档档位恒 1、槽色缝色恒透明，观感与线上逐像素一致。 */
   --tabs-bar-bg: var(--bg-panel-head);
   --tabs-idle-vis: 1;
+  /* 光学方案（2026-12-10）新增的三支也必须显式归位：
+     · --tabs-seam-idle-vis: 1 —— 浅色下 --tabs-rest-seam 已是 none，倍率取 1 只为不让
+       它继承深色的 0.32（那种「半个 none」在调试器里极难看出问题）。⚠️ 2026-12-10 起
+       这支也是 --tab-seam-idle 的唯一数据源，浅色「无视觉变化」全靠下面那行
+       `--tab-seam-idle: none` 遮着 —— 那行不能删（删了就是满档 42% 黑）。
+     · --tabs-rest-scale-*: 1 —— 浅色没有拖尾可呼吸，归 1 后 scaleX(1) 恒等，
+       浏览器不会为一条不变换的声明额外提合成层（否则每次悬停白跑一层过渡）。 */
+  --tabs-seam-idle-vis: 1;
+  --tabs-rest-scale-idle: 1;
+  --tabs-rest-scale-touch: 1;
   --tabs-single-vis: 1;
   --tab-seam: transparent;
   --tab-slot-bg: transparent;
@@ -819,7 +884,6 @@
   --tab-slot-touch: transparent;
   --tab-seam-touch: none;
   --tabs-rest-touch-image: none;
-  --tabs-rest-touch-seam: none;
   --tabs-rest-seam: none;
   --tabs-rest-image: none;
   /* 卡片与面板的关系不变（浅色下几乎同色、靠 1px 描边分层），跟着地面走 */

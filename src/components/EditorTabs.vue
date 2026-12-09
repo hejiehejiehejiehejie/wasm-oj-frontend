@@ -2103,93 +2103,179 @@ function onTabEnter(el, done) {
      这条缝，先回到这段注释。
      浅色段不定义这些 token，走回退值（--bg-panel-head / none），观感与线上相同。 */
   background: var(--tabs-bar-bg, var(--bg-panel-head));
-  /* 微光总开关（2026-11-30 用户口径「写代码时顶部彻底安静」）：槽底、暗缝与右侧
-     微光拖尾的可见度由 --tabs-vis 一支变量驱动，三档：
-       · 默认（编辑态，指针在代码区）：--tabs-idle-vis（深色 0.35 半隐 —— 多页签时
+  /* 微光总开关（2026-11-30 用户口径「写代码时顶部彻底安静」；2026-12-10 方案二扩成
+     「光学曲线 + 三层微错峰 + 拖尾呼吸」）。槽底、暗缝与右侧微光拖尾的可见度按状态分四档：
+       · 默认（编辑态，指针在代码区）：--tabs-idle-vis（深色 0.45 半隐 —— 多页签时
          「亮白字 vs 暗灰字」照旧分得清谁是当前文件，灰雾退成一层极淡的托底）；
-       · 条带只剩一格（.is-single-tab，判据见脚本 isSingleTab）：--tabs-single-vis
-         （深色 0 = 槽底、暗缝、拖尾彻底隐去，单开 new.cpp 刷题时顶部纯净暗色）；
-       · 悬停顶栏 / 正在拖拽（.is-dragging / .is-touch-drag）：1 = 原版 Chrome 曲边、
-         槽底与微光拖尾完整显影，切完文件鼠标移回代码区又悄悄沉回暗面。
+       · 条带只剩一格（.is-single-tab，判据见脚本 isSingleTab）：全 0（槽底、暗缝、
+         拖尾、缝倍率一起归零，单开 new.cpp 刷题时顶部纯净暗色）；
+       · 悬停顶栏：1 = 原版 Chrome 曲边、槽底与微光拖尾完整显影，指针移回代码区
+         又按 460/520/360 三层错峰悄悄沉回暗面；
+       · 正在拖拽（.is-dragging / .is-touch-drag）：1 且时序收短到 180/210/200。
      下游消费：条带的槽底 / 暗缝吃 --tab-slot-vis / --tab-seam-vis（见
-     .editor-tabs__strip），rest 的拖尾与缝走伪元素 opacity（渐变图不可插值，见
-     .editor-tabs__rest）。⚠️ 槽色 / 缝色的显影**不能用 calc(var(--tabs-vis) * 100%)
-     一支合成** —— 实测 calc 进 color-mix 百分位整条声明失效（计算值为空 → 恒透明），
-     所以这里按状态在 base.css 的三档显影 token（--tab-slot-{idle,full,single} /
-     --tab-seam-{idle,full,single}）里直接挑一支挂上去；--tabs-vis 只喂 rest 侧的
-     opacity。深浅两主题的档位值都在 base.css 显式定义（浅色恒显影、恒透明槽色）。 */
+     .editor-tabs__strip），rest 的拖尾与缝走伪元素 opacity + transform（渐变图之间
+     不可插值，见 .editor-tabs__rest）。⚠️ 槽色 / 缝色的显影**不能用 calc(var(--tabs-vis)
+     * 100%) 一支合成** —— 但 2026-12-10 复验：**calc 本身完全可用**（百分比位里
+     calc(0.32 * 100%) 与写死 32% 算出同一个 13.4% alpha，两主题逐字符一致；base.css 的
+     --tab-seam-idle 现在就靠它吃 --tabs-seam-idle-vis）。当年那次「整条声明失效」的真因
+     是 **var 取不到值**：在 :root 里引用只挂在 .editor-tabs 上的 --tabs-vis，即
+     guaranteed-invalid，整条 color-mix 计算值为空 → 恒透明。所以按状态挑 token 的做法
+     保留，但别再当成「calc 进 color-mix 不行」去回避。
+     --tabs-vis 只喂 rest 侧 opacity。深浅两主题的档位值都在 base.css 显式定义
+     （浅色恒显影、恒透明槽色、尺度恒 1）。 */
   --tabs-vis: var(--tabs-idle-vis, 1);
   --tab-slot-vis: var(--tab-slot-idle, transparent);
   --tab-seam-vis: var(--tab-seam-idle, none);
-  /* 显影时序（2026-12-01 用户口径「快进慢出」）：默认（移回代码区）340ms 缓慢呼气，
-     进入悬停 / 拖拽态时被下面那两条规则改写成 160ms 干脆跟手。CSS 过渡取**变化后**
-     的 transition-* 值，所以进来用快的、回退用慢的，不需要 JS。 */
-  --tabs-fade: 340ms;
-  --tabs-ease: var(--ease-fade);
+  /* 暗缝与拖尾呼吸（2026-12-10 方案二）：这两支**显式**挂在这里，不再靠 rest 侧的
+     fallback 去猜。为什么必须显式 --
+     · 条带的缝是 inset 阴影（alpha 已烘焙进 --tab-seam-idle 的 32% 里），拖尾的缝是
+       一张渐变图（alpha 烘焙不进图，只能乘 opacity），两者对齐只能「一支变量 + 一支倍率」；
+     · --tabs-rest-seam-vis 的 0.32 与 base.css 的 --tabs-seam-idle-vis 同源，
+       净色都 ≈13.4% 黑（42% × 32%），交界处因此一条断层都没有。
+     改 --tab-seam-idle 的 32% 时，这里必须同步，否则条带亮、拖尾暗（或反之）会立刻露馅。
+     --tabs-rest-scale 是拖尾的横向「呼吸」尺度，静置 0.78 / 悬停 1 / 触屏 0.86，
+     取值与理由见 base.css 那两条 token；浅色段显式归 1。 */
+  --tabs-rest-seam-vis: var(--tabs-seam-idle-vis, 0.32);
+  --tabs-rest-scale: var(--tabs-rest-scale-idle, 0.78);
+
+  /* 显影时序（2026-12-10 方案二「三层微错峰 + 余晖」）：默认档 = 指针在代码区，或刚移出。
+       暗缝 360 → 槽底 460 → 拖尾 520，越靠外的层越慢 —— 回落时是一层层「松」下去，
+       不是一个整体齐刷刷变暗（后者在极暗底上会被读成「屏幕调了一次亮度」）；
+       曲线用 --ease-light-out（2026-12-10 二改：起手比初版缓一档，前 30% 走 76% 而非
+       88%，起手斜率 3.4 而非 6.25），所以 520ms 并不显得拖沓，明度那 8 级灰阶也不再
+       被压进前 3~4 帧（节拍表见 base.css 该 token 处）。
+       --tabs-delay 45ms 是退出滞回：指针扫过页签缝 / 在栏边缘抖一下时，46ms 内回来
+       就完全不会启动回落，点亮不被切断。
+     进入档（下面 :hover）把三支改写成 210 / 240 / 250 且 delay 归 0，即时跟手。
+     ⚠️ CSS 过渡取**变化后**的 transition-* 值：所以「进来快、回退慢」不需要 JS 分叉，
+     只需要两套变量各自挂在两档上 —— 别把时长写成内联过渡去「手动」切。 */
+  --tabs-fade: 460ms;
+  --tabs-rest-fade: 520ms;
+  --tabs-seam-fade: 360ms;
+  --tabs-delay: 45ms;
+  --tabs-ease: var(--ease-light-out);
 }
 
-/* 单页签静默档（2026-11-30）：两条类 = (0,2,0)，与下面的默认档同权，靠**源序靠后**
-   压过它。再往下的显影档里，`:where(html.is-hoverable) .editor-tabs:hover` 同样是
-   (0,2,0)（:where 不计权，`.editor-tabs` + `:hover` 各占一条类），源序更晚 → 照样能把
-   这一档盖回全显影；所以显影档**不需要**再写一条 `.is-single-tab:hover`（(0,3,0)，
-   2026-12-01 删掉那条冗余声明）。
-   ⚠️ 别把这里的权重记成 (0,3,0)：`:where()` 的零权重很容易看漏，按 3 条类去推会以为
-   显影档压不住、于是不断往显影档上加类名。 */
-.editor-tabs.is-single-tab {
-  --tabs-vis: var(--tabs-single-vis, 1);
-  --tab-slot-vis: var(--tab-slot-single, transparent);
-  --tab-seam-vis: var(--tab-seam-single, none);
-}
+/* ⚠️ 单页签静默档已**下移**到显影档（:hover）之后（2026-12-10 方案二）：它的三条声明
+   与显影档同为 (0,2,0)（:where 不计权），必须靠源序压过显影档；而方案二又给它加了
+   「悬停也不许亮」的口径，所以还额外写了一条 (0,3,0) 的 :hover 变体做双保险。
+   别把这个块再挪回显影档前面 —— 挪回去等于单开一个文件时悬停仍亮出一段孤立拖尾。 */
 
 /* 显影档：悬停顶栏（rest 已 pointer-events: none，指针落进空白区也命中这里）
    完整亮出原版 Chrome 轮廓。悬停分支必须套 is-hoverable 门（lint：
-   hover-without-gate），触屏设备本就没有悬停，门恰好也把它关掉。 */
+   hover-without-gate），触屏设备本就没有悬停，门恰好也把它关掉。
+   2026-12-10 方案二「三层微错峰」：进入是 210（槽底先亮）→ 240（拖尾漫开）→
+   250（暗缝略晚压实）。**顺序故意不是 210/240/250 三支同值**：缝最后压实，
+   是因为它最细（1px），最先动会像一条线被「抽」出来；让它压轴，观感是槽与光先起、
+   缝随后落定。延迟差只有 10ms 量级，人眼读不出「错」，只读得出「有层次」。
+   进入档 delay 归 0、曲线换 --ease-light-in（柔起），与默认档的余晖曲线成对。 */
 :where(html.is-hoverable) .editor-tabs:hover {
   --tabs-vis: 1;
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
-  --tabs-fade: 160ms;
-  --tabs-ease: var(--ease-motion);
+  /* 默认档显式把缝倍率压到 0.32，这里必须**显式**拉回 1（不能省：省了就是继承 0.32，
+     悬停时右侧缝永远只有条带的三分之一深，交界处立刻露出台阶）。 */
+  --tabs-rest-seam-vis: 1;
+  --tabs-rest-scale: 1;
+
+  --tabs-fade: 210ms;
+  --tabs-rest-fade: 240ms;
+  --tabs-seam-fade: 250ms;
+  --tabs-delay: 0ms;
+  --tabs-ease: var(--ease-light-in);
+}
+
+/* 单页签静默档（2026-11-30 加；2026-12-10 方案二改为「零值 + 双保险」并下移到这里）：
+   · `.editor-tabs.is-single-tab` = (0,2,0)，与上面的显影档同权，靠**源序靠后**压过它；
+   · 再补一条 `:where(html.is-hoverable) .editor-tabs.is-single-tab:hover` = (0,3,0) ——
+     这条是冗余保险，但方案二把单页签从「沿用 --tabs-single-* 那组 token」改成组件内
+     直接写 0，一旦有人日后往显影档上加选择器、权重涨到 (0,3,0)，源序就不再是保险。
+   ⚠️ 值写死 0 / transparent / none，**不再引用 base.css 的 --tab-slot-single 等三支**：
+     那三支在浅色段被显式定义为 transparent / none，本身就没东西可关；组件里写死之后，
+     单页签口径只有一个地方（这里），不会再出现「token 改了、组件没跟上」的漂移。
+   ⚠️ 关掉的不只是 --tabs-vis：--tabs-rest-seam-vis 在默认档是 0.32，不显式归 0 的话
+     单页签下仍会画出一条 32% 的缝尾（槽底透明、缝还在，看着就是一条悬空的灰线）。 */
+.editor-tabs.is-single-tab,
+:where(html.is-hoverable) .editor-tabs.is-single-tab:hover {
+  --tabs-vis: 0;
+  --tab-slot-vis: transparent;
+  --tab-seam-vis: none;
+  --tabs-rest-seam-vis: 0;
 }
 
 /* 触屏补丁（2026-12-01 用户口径「触屏模式下，让标签栏的悬停高亮固定下来」；
-   2026-12-02 改为折中实色档）：触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability
-   就摘掉 is-hoverable，槽底与右侧那条微光渐变拖尾便永远停在 idle 半隐档，于是
-   标签栏在平板上总像没被点亮。这里让「此刻没有可悬停指针」的环境常驻 touch 折中档：
+   2026-12-02 改为折中实色档；2026-12-10 方案二接入光学时序）：
+   触屏没有「悬停显影」这一刻 —— 手指一按 hoverCapability 就摘掉 is-hoverable，
+   槽底与右侧那条微光渐变拖尾便永远停在 idle 半隐档，于是标签栏在平板上总像没被点亮。
+   这里让「此刻没有可悬停指针」的环境常驻 touch 折中档：
    槽底是 100% 不透明实色（full 的 56% 混入编辑器底），右侧拖尾用同一支
    --tabs-rest-touch-image 且 opacity 拉到 1，左右起点严格同色；暗缝退到 idle，
    既保留触控边界，又不让非激活槽底亮过 #111113 的激活签。
+   **2026-12-10 方案二的两处变化**：
+   ① 暗缝不再换 --tabs-rest-touch-seam 那张图（它已删），改为复用桌面 --tabs-rest-seam
+      并乘 --tabs-seam-idle-vis（0.32）—— 净色仍 ≈13.4% 黑，与条带 --tab-seam-touch
+      逐像素对齐；而触屏长按进拖拽态时只是 opacity 0.32→1，不再硬切一张图。
+      所以这里**刻意不设** --tabs-rest-seam-active：留空即走 fallback 的桌面图，
+      这正是「图恒定、只动倍率」的实现方式。
+   ② 拖尾尺度落 0.86（--tabs-rest-scale-touch），比静置 0.78 略放、比悬停 1 收 ——
+      常驻档本来就该「亮着一点、但不是满幅」。
    ⚠️ 判据是 html:not(.is-hoverable)（此刻的输入能力），不是 @media (hover: none)：
    触屏本插着鼠标、或手机开了桌面版网站时媒体查询判不了「这一次是手指」，
    而 is-hoverable 正是全站唯一那份按输入事件算出来的答案（见 hoverCapability.js）。
-   鼠标 / 触控笔一动，is-hoverable 回来，这条随即失效，交还给真正的 :hover 拉档。 */
+   鼠标 / 触控笔一动，is-hoverable 回来，这条随即失效，交还给真正的 :hover 拉档。
+   ⚠️ 本档权重只有 (0,1,0)：它靠的是「与 .editor-tabs 同权 + 源序更晚」压过默认档，
+   所以它必须排在默认档之后；而上面的单页签档 (0,2,0) 无论排哪儿都压得过它。 */
 :where(html:not(.is-hoverable)) .editor-tabs {
   --tabs-vis: var(--tabs-touch-vis, 0.84);
   --tab-slot-vis: var(--tab-slot-touch, transparent);
   --tab-seam-vis: var(--tab-seam-touch, none);
   --tabs-rest-image-active: var(--tabs-rest-touch-image, var(--tabs-rest-image, none));
   --tabs-rest-vis: 1;
-  --tabs-rest-seam-active: var(--tabs-rest-touch-seam, var(--tabs-rest-seam, none));
-  --tabs-rest-seam-vis: 1;
-  --tabs-fade: 160ms;
-  --tabs-ease: var(--ease-motion);
+  --tabs-rest-seam-vis: var(--tabs-seam-idle-vis, 0.32);
+  --tabs-rest-scale: var(--tabs-rest-scale-touch, 0.86);
+
+  --tabs-fade: 210ms;
+  --tabs-rest-fade: 240ms;
+  --tabs-seam-fade: 250ms;
+  --tabs-delay: 0ms;
+  --tabs-ease: var(--ease-light-in);
 }
 
-/* 单页签保护：触屏只提文字可见度，槽底继续走 --tab-slot-single —— 单页签时
-   --tab-slot-vis 已是 transparent，右侧拖尾与暗缝也没有可衔接的槽底，一并归零
-   （2026-12-02 用户口径「透明态自然隐身」），不留一条悬在空白里的拖尾。 */
+/* 单页签保护（触屏）：单页签时槽底已归零/透明，右侧拖尾与暗缝也没有可衔接的槽底，
+   一并归零（2026-12-02 用户口径「透明态自然隐身」），不留一条悬在空白里的拖尾。
+   2026-12-10 方案二：桌面档已把 --tabs-vis 写成 0，这里仍要**再写一遍**并显式关掉
+   --tabs-rest-image-active / --tabs-rest-seam-active —— 触屏档是 (0,1,0)，本条 (0,3,0)
+   压得过它没错，但 touch 档把拖尾图换成了 --tabs-rest-touch-image，而那个赋值写在
+   档位上、不是写在本条能继承的位置；不显式 none 的话，图还在（只是 opacity 0），
+   一旦将来有人动了 opacity 的 fallback，就会冒出一条无主的亮尾。 */
 :where(html:not(.is-hoverable)) .editor-tabs.is-single-tab {
-  --tabs-vis: var(--tabs-touch-vis, 0.84);
+  --tabs-vis: 0;
+  --tab-slot-vis: transparent;
+  --tab-seam-vis: none;
   --tabs-rest-image-active: none;
   --tabs-rest-vis: 0;
   --tabs-rest-seam-active: none;
   --tabs-rest-seam-vis: 0;
 }
 
-/* 拖拽态最后落档：鼠标拖拽与触屏长按排序都必须回到 full，
-   源码顺序放在触屏常亮规则之后，单页签拖拽也能压过上面的 touch 档。 */
-.editor-tabs.is-dragging,
-.editor-tabs.is-touch-drag {
+/* 拖拽态落档：鼠标拖拽与触屏长按排序都必须回到 full，
+   源码顺序放在触屏常亮规则之后（对同权规则靠源序取胜；对它上面那两条 (0,3,0)
+   的单页签规则则本来就压不过 —— 见下）。
+   2026-12-10 方案二：时序收短到 180 / 210 / 200（跟手优先，拖拽期间任何一层拖后腿
+   都会被读成「跳帧」），并显式把拖尾尺度拉回 1 —— 拖拽是「把这一整条拎起来」，
+   呼吸要收，此时拖尾必须是满幅的底板。
+   2026-12-10 二改「单页签不点亮」：规则加 :not(.is-single-tab)。
+   ⚠️ 原注释写的「单页签拖拽也能压过 touch 档」是错的，别再照抄 —— 实测（真机 puppeteer）
+   单页签拖起时 class 是 `is-dragging is-single-tab`、--tabs-vis 却仍是 0：
+     · 鼠标：指针捕获让 root 保持 :hover，`.editor-tabs.is-single-tab:hover`(0,3,0) 赢过这里(0,2,0)；
+     · 触屏：`:where(html:not(.is-hoverable)) .editor-tabs.is-single-tab`(0,3,0) 同样赢。
+   也就是说单页签从来就没被这条规则覆盖过。加 :not() 只是把那件事从「靠指针捕获维持 hover
+   这个浏览器行为」变成显式契约 —— 未来若有人去掉 setPointerCapture、或 Chrome 改了捕获下的
+   hover 语义，单页签拖拽不会突然整条闪亮一下再闪回去（那一下读起来像 bug）。
+   代价：分屏把最后一张页签拖到另一窗格时，本栏也不再亮「空槽」提示；拖拽身份由页签自身的
+   浮起 + 投影承担，缺口本来就看得到。要恢复提示就删掉两个 :not(.is-single-tab)。 */
+.editor-tabs.is-dragging:not(.is-single-tab),
+.editor-tabs.is-touch-drag:not(.is-single-tab) {
   --tabs-vis: 1;
   --tab-slot-vis: var(--tab-slot-full, transparent);
   --tab-seam-vis: var(--tab-seam-full, none);
@@ -2197,8 +2283,13 @@ function onTabEnter(el, done) {
   --tabs-rest-vis: 1;
   --tabs-rest-seam-active: var(--tabs-rest-seam, none);
   --tabs-rest-seam-vis: 1;
-  --tabs-fade: 160ms;
-  --tabs-ease: var(--ease-motion);
+  --tabs-rest-scale: 1;
+
+  --tabs-fade: 180ms;
+  --tabs-rest-fade: 210ms;
+  --tabs-seam-fade: 200ms;
+  --tabs-delay: 0ms;
+  --tabs-ease: var(--ease-light-in);
 }
 
 .editor-tabs__strip {
@@ -2215,21 +2306,29 @@ function onTabEnter(el, done) {
   /* 触屏：横向滑动留给条带自己滚，纵向不参与（页签拖拽由 useTabDrag 接管） */
   touch-action: pan-x;
   /* 槽底 / 暗缝的**显影**（2026-11-30 微光总开关）：根节点按状态挂的
-     --tab-slot-vis / --tab-seam-vis（编辑态半隐 35%、单页签全透明、悬停 / 拖拽原档，
-     见 .editor-tabs 那三条规则），这里的 background-color 与 box-shadow 直接吃。不用伪元素 + opacity 的原因：
-     条带是滚动容器，abspos 伪元素会随内容滚（槽色与缝必须钉在**可见盒**上，
-     背景与 inset 阴影天然如此），而 opacity 会连页签一起隐掉。background-color
-     与等长影子列表的 box-shadow 都可插值，走 --tabs-fade / --tabs-ease 平滑显隐
-     （默认 340ms 沉降、悬停 / 拖拽 160ms 跟手）—— 与 rest 侧伪元素的 opacity 过渡
-     同一组时序，三处一层不差地同步沉浮。
-     浅色段把全部三档显影 token 显式定义为透明 / none（⚠️ 不写就会继承深色段的
+     --tab-slot-vis / --tab-seam-vis（编辑态半隐 45%、单页签全透明、悬停 / 拖拽原档，
+     见 .editor-tabs 那几条规则），这里的 background-color 与 box-shadow 直接吃。
+     不用伪元素 + opacity 的原因：条带是滚动容器，abspos 伪元素会随内容滚（槽色与缝
+     必须钉在**可见盒**上，背景与 inset 阴影天然如此），而 opacity 会连页签一起隐掉。
+     background-color 与等长影子列表的 box-shadow 都可插值，走 --tabs-fade /
+     --tabs-seam-fade / --tabs-ease 平滑显隐 —— 与 rest 侧伪元素的 opacity 过渡
+     属于同一组三层微错峰（2026-12-10 方案二：条带这里就占了「槽底」与「暗缝」两层，
+     所以它们**必须用两支不同时长**，否则条带自己内部先齐步走，错峰就只剩一层皮）。
+     浅色段把全部档位 token 显式定义为透明 / none（⚠️ 不写就会继承深色段的
      定义，浅色会被污染 —— 第四次踩同一个坑，这次直接预防）。 */
   background-color: var(--tab-slot-vis, transparent);
-  /* 快进慢出（2026-12-01）：默认 340ms 缓慢沉降；悬停 / 拖拽态由根节点的 --tabs-fade
-     改写为 160ms，指针进来的那一下干脆跟手。 */
+  /* 三层微错峰（2026-12-10 方案二）：
+       · 槽底 —— 进入 210 / 回退 460，延迟 0 / 45ms；
+       · 暗缝 —— 进入 250 / 回退 360，同上延迟。
+     暗缝进得最晚（250）、退得最早（360），所以它在视觉上永远是「最后一个亮起来、
+     第一个松掉」的那一层 —— 1px 的细线不该抢戏。hero 层的槽底则两头都居中。
+     ⚠️ transition-delay 也吃「变化后的值」：回退时多等 45ms 才启动（滞回），
+     进入时 delay 归 0 立刻走，两者不需要额外的 JS 计时器。 */
   transition:
-    background-color var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade)),
-    box-shadow var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
+    background-color var(--tabs-fade, 460ms) var(--tabs-ease, var(--ease-light-out))
+      var(--tabs-delay, 0ms),
+    box-shadow var(--tabs-seam-fade, 360ms) var(--tabs-ease, var(--ease-light-out))
+      var(--tabs-delay, 0ms);
   /* 暗缝线（2026-11-30 用户口径）：只铺在**有页签的条带**底部，比编辑区更暗一档、
      读成「页签与编辑区之间的物理微缝」而非反光。页签画在它之上 —— 激活签是实色
      洞口正好把它盖住，缝只在未选中签底下与右尾垫上可见，随后在 rest 里随槽底
@@ -2291,8 +2390,17 @@ function onTabEnter(el, done) {
    2026-11-30 微光总开关：渐变图与渐隐缝都搬进伪元素、走 **opacity** 显隐
    （background-image 渐变之间不可插值，opacity 可以），由根节点 --tabs-vis 驱动 ——
    编辑态 0.45 半隐、单页签全隐、悬停 / 拖拽完整显影。
-   2026-12-01 快进慢出：与条带同一组 --tabs-fade / --tabs-ease（默认 340ms 沉降，
-   悬停 / 拖拽 160ms 跟手），两处一层不差地同步沉浮。
+   2026-12-01 快进慢出；**2026-12-10 方案二换成三层微错峰 + 拖尾呼吸**：
+     · 三支时长分开挂（--tabs-fade 460/210、--tabs-rest-fade 520/240、
+       --tabs-seam-fade 360/250），不再是一组时长跑到底；
+     · 回退侧带 45ms 滞回（--tabs-delay），指针扫过时点亮不被切断；
+     · 曲线换 --ease-light-in / --ease-light-out（见 base.css，全局两条曲线未动）；
+     · **新增 transform: scaleX(--tabs-rest-scale)**：拖尾除了淡，还会「收 / 漫」——
+       静置 0.78 收拢、悬停 1 舒展、触屏 0.86，锚点 0 50% 钉死在条带交界，
+       所以缩放永不撕开接缝。这条是方案二与旧版最本质的差别：旧版只有明度在动，
+       看起来像「一张蒙版在淡入淡出」，新版读起来是光在横向延伸。
+   ⚠️ transform 会提升合成层：rest 是每实例一份、面积只有百来像素，代价可接受；
+      但别再给伪元素加 filter / backdrop-filter，那会让这一层每次悬停都重绘整条栏。
    2026-11-30 补 ::after 暗缝线：条带底部那条实缝（--tab-seam-vis）在 rest 这边
    接力 —— 前 8px 保持实缝（对齐条带尾垫，托住末位签右脚那段的读感），随后更早
    于亮槽化完（34px），避免「条带右端缝线戛然而止」与尾端灰暗拖泥。 */
@@ -2320,7 +2428,24 @@ function onTabEnter(el, done) {
      避免再乘一次 --tabs-vis 把渐变起点压暗。 */
   background-image: var(--tabs-rest-image-active, var(--tabs-rest-image, none));
   opacity: var(--tabs-rest-vis, var(--tabs-vis, 1));
-  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
+  /* 拖尾呼吸（2026-12-10 方案二）：横向缩放而非改 width ——
+     · width 会参与布局（rest 是 flex 子项，改宽要重排，动画期间 jank）；
+     · transform 走合成层，且 transform-origin 锚在 0 50%（= 条带右缘），缩放时
+       左端纹丝不动，与条带的槽底严丝合缝，不会在接缝处撕开一条缝。
+     静置 0.78 收拢、悬停 1 舒展、触屏 0.86。渐变随 transform 一起被缩放，
+     所以「漫开」读起来是光在延伸，而不是一张图在原地变亮 —— 这是方案二的核心。
+     ⚠️ transform-origin 必须写 `0 50%` 而不是默认的 `50% 50%`：居中缩放会让左右
+     两头同时收缩，左端立刻离开条带边缘，露出一道阶梯。 */
+  transform: scaleX(var(--tabs-rest-scale, 1));
+  transform-origin: 0 50%;
+  /* 两层微错峰：opacity 走 --tabs-fade（460/210），transform 走 --tabs-rest-fade
+     （520/240）—— 缩放比显隐慢 60ms / 30ms，所以回退时是「先淡、再收」，
+     进入时是「先亮、再漫」，两层不同步才有呼吸感；同值就退化成一次性的淡入淡出。 */
+  transition:
+    opacity var(--tabs-fade, 460ms) var(--tabs-ease, var(--ease-light-out))
+      var(--tabs-delay, 0ms),
+    transform var(--tabs-rest-fade, 520ms) var(--tabs-ease, var(--ease-light-out))
+      var(--tabs-delay, 0ms);
 }
 
 .editor-tabs__rest::after {
@@ -2333,7 +2458,19 @@ function onTabEnter(el, done) {
   pointer-events: none;
   background: var(--tabs-rest-seam-active, var(--tabs-rest-seam, none));
   opacity: var(--tabs-rest-seam-vis, var(--tabs-vis, 1));
-  transition: opacity var(--tabs-fade, 340ms) var(--tabs-ease, var(--ease-fade));
+  /* 暗缝与拖尾同尺度（2026-12-10 方案二）：这里跟着 scaleX 一起缩放，只是为了让
+     「缝的可见长度」与「亮槽的可见长度」保持同一个比例 —— 否则槽缩到 0.78、缝还满幅，
+     拖尾右端会露出一截没有底座的孤立灰线。
+     时序走 --tabs-seam-fade（360/250）：比拖尾的 520/240 早收、比它晚亮，
+     正是「细线不抢戏」的那条口径；transform 与 opacity 用同一时长，不再二次错峰
+     —— 缝已经够细了，再错峰就成了抽搐。 */
+  transform: scaleX(var(--tabs-rest-scale, 1));
+  transform-origin: 0 50%;
+  transition:
+    opacity var(--tabs-seam-fade, 360ms) var(--tabs-ease, var(--ease-light-out))
+      var(--tabs-delay, 0ms),
+    transform var(--tabs-seam-fade, 360ms) var(--tabs-ease, var(--ease-light-out))
+      var(--tabs-delay, 0ms);
 }
 
 /* 内容包裹层（2026-12-01）：关闭 / 折叠时盒宽会收到 0，由这一层裁掉溢出的图标与文字。
