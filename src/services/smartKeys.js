@@ -328,6 +328,7 @@ function outdentKey(label = '⇤') {
   }
 }
 
+/** 视觉缩进宽度：空格记 1，制表符记 4（与编辑器 tabSize 默认一致）。 */
 function indentWidth(line) {
   let width = 0
   for (let i = 0; i < line.length; i++) {
@@ -340,52 +341,95 @@ function indentWidth(line) {
 }
 
 /**
- * 判断光标是否处于「需要按 Tab 缩进」的行首空白区（或 Markdown 列表项前缀）：
- * 仅在缩进明显浅于期望深度时推荐 Tab；已对齐准备敲正文时不抢占符号黄金槽位。
+ * 光标所在行的**上一条非空行**（跳过中间纯空行）；没有则返回空串。
+ * @param {string} beforeText
+ * @returns {string}
  */
-function shouldSuggestLeadingTab(language, beforeText, inBlock = false) {
+function prevNonEmptyLineOf(beforeText) {
   const lastNl = beforeText.lastIndexOf('\n')
-  const currentLine = lastNl >= 0 ? beforeText.slice(lastNl + 1) : beforeText
-
-  if (language === 'markdown') {
-    return /^[ \t]*(?:[-*+]|\d+\.)\s*$/.test(currentLine)
-  }
-  if (lastNl < 0 || !/^[ \t]*$/.test(currentLine)) return false
-
-  // 向上找最近一条非空行
-  let prevNonEmpty = ''
+  if (lastNl < 0) return ''
   let end = lastNl
   while (end > 0) {
     const start = beforeText.lastIndexOf('\n', end - 1)
     const line = beforeText.slice(start + 1, end)
-    if (line.trim().length > 0) {
-      prevNonEmpty = line
-      break
-    }
+    if (line.trim().length > 0) return line
     end = start
   }
-  if (!prevNonEmpty) return false
+  return ''
+}
 
-  const curIndent = indentWidth(currentLine)
-  const prevIndent = indentWidth(prevNonEmpty)
-  const prevTrim = prevNonEmpty.trim()
+/**
+ * 行首缩进的 Tab 提示分级（2026-12-09「精准版」）。
+ *
+ * 为什么需要一条**带守卫**的缩进规则：盲写通道的回车走 `trigger('keyboard','type',{text:'\n'})`，
+ * Monaco 会照常做上下文自动缩进，所以「回车后缩进已经到位」是常态；只有自动缩进**推不动**
+ * 的情形（`:` 结尾、无花括号的控制语句头）才真需要人再按一次 Tab。因此判据里必须有
+ * `currentIndent <= prevIndent` 这条守卫 —— 否则就退回「到处是 Tab」的老病。
+ *
+ * @param {'cpp'|'python'|'markdown'} language
+ * @param {string} beforeText
+ * @param {string} afterLine
+ * @returns {'primary'|'secondary'|null} primary=占第 1 槽；secondary=降权到第 2 槽
+ */
+function computeIndentTabHint(language, beforeText, afterLine) {
+  const lastNl = beforeText.lastIndexOf('\n')
+  const beforeLine = lastNl >= 0 ? beforeText.slice(lastNl + 1) : beforeText
+  // 光标前必须是纯空白（还没开始写正文），否则这里压根不是「缩进区」
+  if (!/^\s*$/.test(beforeLine)) return null
 
-  if (language === 'python') {
-    if (prevTrim.endsWith(':') && curIndent <= prevIndent) return true
-    return prevIndent > 0 && curIndent < prevIndent
-  }
+  const after = afterLine || ''
+  const nextCh = after[0] || ''
+  const prev = prevNonEmptyLineOf(beforeText)
+  if (!prev) return null
 
-  // C / C++
+  const prevTrim = prev.trim()
+  const curIndent = indentWidth(beforeLine)
+  const prevIndent = indentWidth(prev)
+
+  // 无花括号的 C/C++ 控制语句头：下一行才是缩进后的语句体
+  const braceLessHeader =
+    language === 'cpp' &&
+    (/^(?:if|for|while|switch)\s*\(.*\)$/.test(prevTrim) || prevTrim === 'else' || prevTrim === 'do')
+  const opensBlock = /[{(\[]$/.test(prevTrim) || /:$/.test(prevTrim)
+
+  // 规则 4：确实还差一级缩进 → 占第 1 槽。光标右侧紧跟闭合符时说明用户要去对齐收尾，不推。
   if (
-    (prevTrim.endsWith('{') ||
-      /^(?:if|for|while|switch)\s*\([^)]*\)$/.test(prevTrim) ||
-      prevTrim === 'else' ||
-      prevTrim === 'do') &&
-    curIndent <= prevIndent
+    (opensBlock || braceLessHeader) &&
+    curIndent <= prevIndent &&
+    !/^[}\])]/.test(nextCh)
   ) {
-    return true
+    return 'primary'
   }
-  return inBlock && prevIndent > 0 && curIndent < prevIndent
+
+  // 规则 5：块内整体的空行（严格长度为 0）→ 降权到第 2 槽，第 1 槽留给 `}` 之类的收尾符号。
+  // 只认「行里一个字符都没有」：手动退格留下的半缩进行（`'  '`）是要退块写 `}` 的，别插话。
+  if (beforeLine === '' && after === '' && prevIndent > 0 && !/\}$/.test(prevTrim)) {
+    return 'secondary'
+  }
+
+  return null
+}
+
+/**
+ * 「补全弹窗开着，但 Tab 值得占一个智能槽吗」。
+ *
+ * 收紧理由（2026-12-09 真机反馈）：`quickSuggestions` 开着时弹窗几乎每敲一个字母就弹一次，
+ * 而原实现「只要可见就推 Tab」，于是 Tab 长期霸占符号黄金槽 —— 用户看到的是「到处都是 Tab」。
+ * 现在只保留两种真有收益的情形：
+ *
+ * 1. 未完成前缀 ≥ 2 字符（`push_b`）：一击 Tab 等于补完一整串，价值远超一个符号键；
+ * 2. 成员访问之后（`p.` / `p->` / `a::`）：弹窗是成员列表，接受首项通常正确。
+ *
+ * 单字符前缀（`f`）弹窗里只是模糊大杂烩，接受首项九成是错的 —— 这种时候让位给符号更重要。
+ *
+ * @param {string} beforeText
+ * @returns {boolean}
+ */
+function shouldAdvertiseSuggestTab(beforeText) {
+  if (lastWordOf(beforeText).length >= 2) return true
+  // 成员访问位置（`ans.p` / `it->s` / `std::v`）：弹窗给的是成员列表，
+  // 哪怕只敲了一个字母，接受首项也基本正确 —— 这类单字符前缀不能按「模糊杂烩」处理。
+  return /(?:\.|->|::)\s*[A-Za-z_][A-Za-z0-9_]*$/.test(beforeText)
 }
 
 function isIdentChar(ch) {
@@ -1068,10 +1112,9 @@ function predictCpp(beforeText, afterLine, live, profileLang) {
   }
 
   // 15) 空行 / 块首兜底
-  const leading = shouldSuggestLeadingTab('cpp', beforeText, stack.some((f) => f.open === '{'))
-    ? [tabKey()]
-    : []
-  return [...pinned, ...leading, textKey('{'), textKey('('), textKey(';')]
+  // 这里不再推 Tab：行首缩进由快捷栏的固定 Tab 键负责，占用智能槽只是噪音
+  // （Monaco 回车后本来就按上下文自动缩进，绝大多数情形下一个键都不用按）。
+  return [...pinned, textKey('{'), textKey('('), textKey(';')]
 }
 
 // ------------------------------------------------------------ Python 词法扫描与推理
@@ -1274,8 +1317,8 @@ function predictPython(beforeText, afterLine, live, profileLang) {
       wordKey: word,
     })
   }
-  const leading = shouldSuggestLeadingTab('python', beforeText, false) ? [tabKey()] : []
-  return [...pinned, ...leading, textKey(':'), textKey('('), textKey('[')]
+  // 行首缩进不推 Tab（固定 Tab 键已覆盖，Monaco 回车自带缩进）；理由同 predictCpp 的兜底段
+  return [...pinned, textKey(':'), textKey('('), textKey('[')]
 }
 
 // ------------------------------------------------------------ Markdown 推理
@@ -1312,10 +1355,10 @@ function predictMarkdown(beforeText, afterLine) {
   else if (nextCh === ']') out.push(jumpKey(1, '→]'))
   else if (nextCh === '`') out.push(jumpKey(1, '→`'))
 
-  if (shouldSuggestLeadingTab('markdown', beforeText, false)) {
-    out.push(tabKey(), textKey('`'), textKey('$'))
-    return out
-  }
+  // 规则 6：光标紧跟行首列表标记（`- ` / `* ` / `1. `）且右侧无正文 → 只贡献 1 个 Tab 槽位。
+  // 原实现会硬塞 `\` 与 `$` 并直接 return，等于列表一开头就把三个槽全给缩进/符号，噪音最大。
+  if (/^\s*(?:[-*+]|\d+\.)\s+$/.test(line) && after.trim() === '') out.push(tabKey())
+
   if (/^\s*$/.test(line)) {
     out.push(textKey('#'), textKey('-'), textKey('$'))
     return out
@@ -1388,24 +1431,26 @@ export function predictSmartKeys({
     candidates = predictCpp(beforeText, afterLine, live, profileLang)
   }
 
-  // 编辑器实时动作信号：
-  // - Snippet 跳转 / 多行选区：Tab 强占第 1 槽（多行选区第 2 槽顺带推反缩进 ⇤）；
-  // - 补全弹窗打开：若光标前只是未敲完的前缀（如 `push_b|`），Tab 占第 1 槽一键补全；
-  //   若已经敲完完整关键字/函数名（如 `if|`、`sort|`），保留主符号在第 1 槽，Tab 放在第 2 槽，
-  //   避免 Monaco 补全弹窗把 `(` / `<` 顶出第 1 槽。
+  // 编辑器实时动作信号 —— Tab 只在**它真能省事**的时候占槽（2026-12-09 精准版）：
+  // - Snippet 占位符跳转：Tab 是唯一出口，必须占第 1 槽；
+  // - 多行选区：Tab 批量缩进，第 2 槽顺带推反缩进 ⇤；
+  // - 补全弹窗：仅当「有意义的未完成前缀」或「成员访问之后」；点击这颗 Tab 在弹窗可见时
+  //   会执行 `acceptSelectedSuggestion`（见 EditorPane 的 `payload.type === 'tab'` 分支），
+  //   所以它对「接受首项基本正确」的弹窗是真有收益的；
+  // - 行首缩进：只在自动缩进推不动时补一颗（规则 4 占第 1 槽 / 规则 5 降权到第 2 槽）。
   const leadingActions = []
-  let secondaryTab = false
+  let secondaryIndentTab = false
   if (inSnippetMode) {
     leadingActions.push(tabKey())
   } else if (hasMultiLineSelection) {
     leadingActions.push(tabKey(), outdentKey())
-  } else if (suggestVisible) {
+  } else if (suggestVisible && shouldAdvertiseSuggestTab(beforeText)) {
     const tailWord = lastWordOf(beforeText)
-    if (isExactKnownWord(lang, tailWord, live, profileLang)) {
-      secondaryTab = true
-    } else {
-      leadingActions.push(tabKey())
-    }
+    if (!isExactKnownWord(lang, tailWord, live, profileLang)) leadingActions.push(tabKey())
+  } else {
+    const indentHint = computeIndentTabHint(lang, beforeText, afterLine)
+    if (indentHint === 'primary') leadingActions.push(tabKey())
+    else if (indentHint === 'secondary') secondaryIndentTab = true
   }
 
   const result = []
@@ -1417,7 +1462,8 @@ export function predictSmartKeys({
   }
 
   for (const item of leadingActions) pushUnique(item)
-  if (secondaryTab && candidates.length > 0) {
+  if (secondaryIndentTab) {
+    // 规则 5 的 Tab 只拿第 2 槽：第 1 槽必须留给当前语言的最高优先级符号（块尾的 `}` 等）。
     pushUnique(candidates[0])
     pushUnique(tabKey())
     for (let i = 1; i < candidates.length; i++) pushUnique(candidates[i])

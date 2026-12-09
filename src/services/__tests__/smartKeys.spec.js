@@ -202,38 +202,91 @@ void solve() {
     expect(getSmartKeysProfile().cpp.files).toBe(0)
   })
 
-  it('recommends Tab for suggest popup, snippet mode, multi-line selection, and under-indented lines', () => {
-    // 1) Autocomplete popup on partial prefix -> Tab in slot 1
+  it('keeps Tab for snippet jumps, multi-line selections, and worthwhile completions', () => {
+    // 1) Autocomplete popup on a real unfinished prefix (>= 2 chars) -> Tab in slot 1
     const suggestPartial = predictSmartKeys({ beforeText: 'v.push_b', suggestVisible: true })
     expect(suggestPartial[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
     expect(suggestPartial).toHaveLength(3)
 
-    // 1b) Autocomplete popup on already-complete keyword/func -> keep `(` in slot 1, put Tab in slot 2
+    // 1b) Member access (`.` / `->` / `::`) -> the popup is a member list, Tab is worth the slot
+    const suggestMember = predictSmartKeys({ beforeText: 'ans.p', suggestVisible: true })
+    expect(suggestMember[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+
+    // 1c) Bare one-character prefix -> fuzzy junk in the popup, symbols keep the golden slot
+    const suggestOneChar = predictSmartKeys({ beforeText: 'int b = f', suggestVisible: true })
+    expect(suggestOneChar.map((k) => k.label)).not.toContain('Tab')
+
+    // 1d) Already-complete keyword -> no Tab anywhere (the old slot-2 Tab was pure noise)
     const suggestExact = predictSmartKeys({ beforeText: 'if', suggestVisible: true })
     expect(suggestExact[0].label).toBe('(')
-    expect(suggestExact[1]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+    expect(suggestExact.map((k) => k.label)).not.toContain('Tab')
 
     // 2) Snippet placeholder mode -> Tab in slot 1
     const snippetKeys = predictSmartKeys({ beforeText: 'for (int i = 0', inSnippetMode: true })
     expect(snippetKeys[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
 
-    // 3) Multi-line selection -> Tab + outdent (⇤)
+    // 3) Multi-line selection -> Tab + outdent
     const multiKeys = predictSmartKeys({
       beforeText: 'int a = 1;\nint b = 2;',
       hasMultiLineSelection: true,
     })
     expect(multiKeys[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
     expect(multiKeys[1]).toMatchObject({
-      label: '⇤',
+      label: '\u21e4',
       payload: { type: 'command', id: 'outdent' },
     })
+  })
 
-    // 4) Leading-whitespace indentation zones
-    expect(labels({ beforeText: 'int main() {\n' })[0]).toBe('Tab')
-    expect(labels({ beforeText: 'int main() {\n    int a;\n' })[0]).toBe('Tab')
-    // Already aligned line inside block should not push Tab ahead of code symbols
-    expect(labels({ beforeText: 'int main() {\n    int a;\n    ' })[0]).not.toBe('Tab')
-    expect(labels({ language: 'python', beforeText: 'def solve():\n' })[0]).toBe('Tab')
-    expect(labels({ language: 'markdown', beforeText: '- ' })[0]).toBe('Tab')
+  it('advertises Tab in slot 1 only when auto-indent cannot reach the block body', () => {
+    // prev line opens a block and the new line has no indentation yet -> Tab in slot 1
+    const cppOpen = predictSmartKeys({ language: 'cpp', beforeText: 'int main() {\n' })
+    expect(cppOpen[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+    // slots 2 and 3 still carry the normal language symbols
+    expect(cppOpen.slice(1).map((k) => k.label)).toContain('{')
+
+    // braceless control header: Enter does not add indentation after `if (...)`
+    const cppHeader = predictSmartKeys({ language: 'cpp', beforeText: '    if (x > 0)\n' })
+    expect(cppHeader[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+
+    // python: Enter does not add indentation after `:`
+    const pyColon = predictSmartKeys({ language: 'python', beforeText: 'def solve():\n' })
+    expect(pyColon[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+    expect(pyColon).toHaveLength(3)
+    expect(pyColon.slice(1).map((k) => k.label)).toContain(':')
+
+    // the editor already auto-indented (currentIndent > prevIndent) -> never advertise Tab
+    expect(labels({ language: 'cpp', beforeText: 'int main() {\n    ' })).not.toContain('Tab')
+    expect(labels({ language: 'python', beforeText: 'def solve():\n    ' })).not.toContain('Tab')
+  })
+
+  it('demotes Tab to slot 2 for a truly empty line inside a block', () => {
+    const cppBlank = predictSmartKeys({ language: 'cpp', beforeText: 'int main() {\n    int a;\n' })
+    expect(cppBlank[0].label).not.toBe('Tab')
+    expect(cppBlank.map((k) => k.label)).toContain('Tab')
+    expect(cppBlank.findIndex((k) => k.label === 'Tab')).toBeGreaterThan(0)
+
+    const pyBlank = predictSmartKeys({ language: 'python', beforeText: 'def solve():\n    x = 1\n' })
+    expect(pyBlank[0].label).not.toBe('Tab')
+    expect(pyBlank.map((k) => k.label)).toContain('Tab')
+    expect(pyBlank.findIndex((k) => k.label === 'Tab')).toBeGreaterThan(0)
+  })
+
+  it('stays quiet on half-indented lines and after a closing brace', () => {
+    // two leftover spaces mean the user is backing out to write `}` -> no Tab
+    expect(labels({ language: 'cpp', beforeText: 'int main() {\n    int a;\n  ' })).not.toContain('Tab')
+    // prev line already closes the inner block -> nothing left to indent
+    expect(
+      labels({ language: 'cpp', beforeText: 'int main() {\n    if (x) {\n        y();\n    }\n' }),
+    ).not.toContain('Tab')
+  })
+
+  it('adds exactly one Tab slot for a markdown list item without claiming the other two', () => {
+    const list = predictSmartKeys({ language: 'markdown', beforeText: '- ' })
+    expect(list[0]).toMatchObject({ label: 'Tab', payload: { type: 'tab' } })
+    expect(list).toHaveLength(3)
+    // the old rule hard-coded a backslash plus `$` and returned early
+    expect(list.map((k) => k.label)).not.toContain('\\')
+    expect(list.map((k) => k.label).filter((label) => label === 'Tab')).toHaveLength(1)
+    expect(labels({ language: 'markdown', beforeText: '- item' })).not.toContain('Tab')
   })
 })
