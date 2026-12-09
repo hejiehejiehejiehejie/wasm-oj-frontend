@@ -16,10 +16,17 @@ export { COMPAT_CONSTANTS, createInputCompatMachine, replayBlackboxTrace } from 
  * @param {import('monaco-editor').editor.IStandaloneCodeEditor} editor
  * @param {HTMLElement} host 持久化编辑器容器（绝不因 setModel 销毁）
  * @param {import('./capabilities.js').InputCompatCapabilities} [capabilitiesOverride]
- * @returns {() => void} 注销函数
+ * @returns {import('./domAdapter.js').InputCompatHandle} 兼容层控制与注销句柄（可直接作为函数调用注销）
  */
 export function installMonacoInputCompat(editor, host, capabilitiesOverride) {
   const capabilities = capabilitiesOverride || detectInputCompatCapabilities()
-  if (capabilities.disabled) return () => {}
+  if (capabilities.disabled) {
+    const dispose = () => {}
+    return Object.assign(dispose, {
+      dispose,
+      isComposing: () => false,
+      flushComposition: () => Promise.resolve(false),
+    })
+  }
   return attachMonacoInputCompat(editor, host, capabilities, { monacoApi: monaco })
 }

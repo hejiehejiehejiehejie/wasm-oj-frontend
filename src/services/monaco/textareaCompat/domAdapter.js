@@ -21,6 +21,18 @@ import {
 /** @type {import('monaco-editor').editor.IStandaloneCodeEditor | null} */
 let lastFocusedEditor = null
 
+const DEFAULT_FLUSH_TIMEOUT_MS = 80
+const DEFAULT_FLUSH_BLUR_GRACE_MS = 24
+
+function createNoopCompatHandle() {
+  const dispose = () => {}
+  return Object.assign(dispose, {
+    dispose,
+    isComposing: () => false,
+    flushComposition: () => Promise.resolve(false),
+  })
+}
+
 /**
  * 校验事件目标是否为「当前编辑器实例自身的隐藏输入面 textarea.inputarea」。
  * @param {EventTarget | null} target
@@ -124,15 +136,28 @@ function executeMergeLineStart(editor, monacoApi) {
 }
 
 /**
+ * @typedef {(() => void) & {
+ *   dispose: () => void,
+ *   isComposing: () => boolean,
+ *   flushComposition: () => Promise<boolean>,
+ * }} InputCompatHandle
+ */
+
+/**
  * @param {import('monaco-editor').editor.IStandaloneCodeEditor} editor
  * @param {HTMLElement} host
  * @param {import('./capabilities.js').InputCompatCapabilities} capabilities
- * @param {{ monacoApi?: any, now?: () => number }} [deps]
- * @returns {() => void}
+ * @param {{
+ *   monacoApi?: any,
+ *   now?: () => number,
+ *   flushTimeoutMs?: number,
+ *   flushBlurGraceMs?: number,
+ * }} [deps]
+ * @returns {InputCompatHandle}
  */
 export function attachMonacoInputCompat(editor, host, capabilities, deps = {}) {
   if (!editor || !host || capabilities.disabled) {
-    return () => {}
+    return createNoopCompatHandle()
   }
 
   const monacoApi = deps.monacoApi
@@ -140,6 +165,8 @@ export function attachMonacoInputCompat(editor, host, capabilities, deps = {}) {
     throw new Error('attachMonacoInputCompat requires deps.monacoApi')
   }
   const now = deps.now || (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()))
+  const flushTimeoutMs = deps.flushTimeoutMs ?? DEFAULT_FLUSH_TIMEOUT_MS
+  const flushBlurGraceMs = deps.flushBlurGraceMs ?? DEFAULT_FLUSH_BLUR_GRACE_MS
   const machine = createInputCompatMachine(capabilities)
   const blackbox = createDiagBlackbox({ enabled: capabilities.diagEnabled, capabilities, now })
 
@@ -147,6 +174,52 @@ export function attachMonacoInputCompat(editor, host, capabilities, deps = {}) {
   let bridgeRaf = 0
   let readyTimer = 0
   let disposed = false
+  /** @type {HTMLTextAreaElement | null} */
+  let flushProxy = null
+  /** @type {Promise<boolean> | null} */
+  let activeFlushPromise = null
+  /** @type {(() => void) | null} */
+  let abortActiveFlush = null
+
+  function findOwnTextArea() {
+    const editorDom = typeof editor.getDomNode === 'function' ? editor.getDomNode() : null
+    const root = editorDom || host
+    const ta = root.querySelector('textarea.inputarea')
+    return isOwnMonacoTextArea(ta, editor, host) ? ta : null
+  }
+
+  function ensureFlushProxy() {
+    const container = (typeof editor.getDomNode === 'function' ? editor.getDomNode() : null) || host
+    if (!flushProxy) {
+      const el = document.createElement('textarea')
+      el.className = 'ime-flush-proxy'
+      el.tabIndex = -1
+      el.setAttribute('aria-hidden', 'true')
+      el.setAttribute('autocomplete', 'off')
+      el.setAttribute('autocorrect', 'off')
+      el.setAttribute('autocapitalize', 'off')
+      el.setAttribute('spellcheck', 'false')
+      el.dataset.imeFlushProxy = '1'
+      // 挂在 .monaco-editor 内部以保持 App.vue 的 editorFocused 为 true（不卸载快捷栏/不中断摇杆手势）；
+      // 不带 inputarea 类名，天然被 isOwnMonacoTextArea 隔离；fixed + 16px 字号避免触发布局抖动或缩放。
+      el.style.cssText =
+        'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;' +
+        'pointer-events:none;padding:0;border:0;margin:0;font-size:16px;'
+      flushProxy = el
+    }
+    if (flushProxy.parentNode !== container) {
+      container.appendChild(flushProxy)
+    }
+    flushProxy.value = ''
+    return flushProxy
+  }
+
+  function isComposing() {
+    if (disposed || capabilities.disabled || capabilities.supportsEditContext) return false
+    if (machine.getState().composing) return true
+    const ta = findOwnTextArea()
+    return Boolean(ta && ta.classList.contains('ime-input'))
+  }
 
   function readOnlyFlag() {
     const optId = monacoApi?.editor?.EditorOption?.readOnly
@@ -475,9 +548,207 @@ export function attachMonacoInputCompat(editor, host, capabilities, deps = {}) {
     }, 600)
   }
 
-  return () => {
+  /**
+   * 仅在 textarea 通道且当前处于组字态时，利用编辑器内隐形代理 textarea 切焦回切，
+   * 强制浏览器原生 IME 与 Monaco 两端同时提交并结束组字，且不导致 Android 软键盘闪收。
+   * 具备单飞重入锁：并发调用复用同一个进行中的 Promise。
+   *
+   * @returns {Promise<boolean>} true 表示本次确实执行了 flush；false 表示无需 flush 或已中止
+   */
+  function flushComposition() {
+    if (disposed || capabilities.disabled || capabilities.supportsEditContext) {
+      return Promise.resolve(false)
+    }
+    if (activeFlushPromise) {
+      return activeFlushPromise
+    }
+    if (!isComposing()) {
+      return Promise.resolve(false)
+    }
+    const ta = findOwnTextArea()
+    if (!ta) {
+      return Promise.resolve(false)
+    }
+
+    cancelBridgeRaf()
+    const startSnap = captureSnapshot(ta)
+    if (blackbox.enabled) {
+      blackbox.record({
+        now: now(),
+        channel: 'textarea',
+        type: 'flushStart',
+        pos: [startSnap.lineNumber, startSnap.column],
+        selEmpty: startSnap.selectionEmpty,
+        selCount: startSnap.selectionCount,
+        readOnly: startSnap.readOnly,
+        taLen: startSnap.taValue.length,
+        taSel: [startSnap.taSelStart, startSnap.taSelEnd],
+        decision: 'flush',
+        reason: ta.classList.contains('ime-input') ? 'ime-input' : 'machine-composing',
+      })
+    }
+
+    const taHadFocus = typeof document !== 'undefined' && document.activeElement === ta
+    if (!taHadFocus) {
+      // textarea 当前并未持有焦点，切焦无法触发 blur；直接静默清理 Monaco 可能残存的组字态
+      if (ta.classList.contains('ime-input') || machine.getState().composing) {
+        clearStuckCompositionOnTextArea(ta, capabilities.isAndroidUA ? 'android-tap' : 'desktop-reset')
+        machine.handle({ type: 'blur', now: now() }, captureSnapshot(ta))
+      }
+      if (blackbox.enabled) {
+        const endSnap = captureSnapshot(ta)
+        blackbox.record({
+          now: now(),
+          channel: 'textarea',
+          type: 'flushDone',
+          pos: [endSnap.lineNumber, endSnap.column],
+          selEmpty: endSnap.selectionEmpty,
+          selCount: endSnap.selectionCount,
+          readOnly: endSnap.readOnly,
+          taLen: endSnap.taValue.length,
+          taSel: [endSnap.taSelStart, endSnap.taSelEnd],
+          decision: 'flush',
+          reason: 'not-focused',
+        })
+      }
+      return Promise.resolve(true)
+    }
+
+    const proxy = ensureFlushProxy()
+
+    activeFlushPromise = new Promise((resolve) => {
+      let sawCompEnd = false
+      let sawBlur = false
+      let finished = false
+      let microtaskScheduled = false
+      let blurGraceTimer = 0
+      let timeoutTimer = 0
+
+      function cleanupListeners() {
+        host.removeEventListener('compositionend', onFlushCompEnd, true)
+        host.removeEventListener('blur', onFlushBlur, true)
+        if (blurGraceTimer) {
+          clearTimeout(blurGraceTimer)
+          blurGraceTimer = 0
+        }
+        if (timeoutTimer) {
+          clearTimeout(timeoutTimer)
+          timeoutTimer = 0
+        }
+      }
+
+      /** @param {string} reason */
+      function finish(reason) {
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        activeFlushPromise = null
+        abortActiveFlush = null
+
+        if (disposed) {
+          resolve(false)
+          return
+        }
+
+        const liveTa = ta.isConnected ? ta : findOwnTextArea()
+        // 兜底：若超时仍残留 Monaco 组字态，做一次安全清理，防止继续滞留 .ime-input
+        if (liveTa && (liveTa.classList.contains('ime-input') || machine.getState().composing)) {
+          clearStuckCompositionOnTextArea(
+            liveTa,
+            capabilities.isAndroidUA ? 'android-tap' : 'desktop-reset',
+          )
+          machine.handle({ type: 'blur', now: now() }, captureSnapshot(liveTa))
+        }
+
+        // 仅当焦点仍在代理节点（或已落空）时归还给编辑器，不抢用户主动点去其他输入框的焦点
+        const active = typeof document !== 'undefined' ? document.activeElement : null
+        const shouldRestore = active === proxy || active === document.body || active === null
+        proxy.value = ''
+        if (shouldRestore && liveTa && liveTa.isConnected) {
+          liveTa.focus({ preventScroll: true })
+        }
+
+        if (blackbox.enabled) {
+          const endSnap = captureSnapshot(liveTa)
+          blackbox.record({
+            now: now(),
+            channel: 'textarea',
+            type: 'flushDone',
+            pos: [endSnap.lineNumber, endSnap.column],
+            selEmpty: endSnap.selectionEmpty,
+            selCount: endSnap.selectionCount,
+            readOnly: endSnap.readOnly,
+            taLen: endSnap.taValue.length,
+            taSel: [endSnap.taSelStart, endSnap.taSelEnd],
+            decision: 'flush',
+            reason,
+          })
+        }
+        resolve(true)
+      }
+
+      /** @param {string} reason */
+      function scheduleFinish(reason) {
+        if (finished || microtaskScheduled) return
+        microtaskScheduled = true
+        // 排到 microtask，确保当前捕获阶段之后的 Monaco 目标阶段 onCompositionEnd / onBlur 先完整跑完
+        queueMicrotask(() => finish(reason))
+      }
+
+      function onFlushCompEnd(ev) {
+        if (syntheticDepth > 0 || ev.target !== ta) return
+        sawCompEnd = true
+        if (sawBlur) {
+          scheduleFinish('comp-and-blur')
+        }
+      }
+
+      function onFlushBlur(ev) {
+        if (syntheticDepth > 0 || ev.target !== ta) return
+        sawBlur = true
+        // 实机（Firefox 158 + 搜狗）时序为 compositionend -> (+5~15ms) 尾随 input(isComposing=false) -> blur；
+        // 等到 blur 再回切，既确保 compositionend 落库，也把尾随 input 吸收干净。
+        if (sawCompEnd) {
+          scheduleFinish('comp-and-blur')
+        } else if (!blurGraceTimer) {
+          // 若 blur 先于 compositionend 到达（或原生侧已非组字），留极短宽限窗接住晚到的 compositionend
+          blurGraceTimer = setTimeout(() => {
+            blurGraceTimer = 0
+            finish('blur-grace')
+          }, flushBlurGraceMs)
+        }
+      }
+
+      abortActiveFlush = () => {
+        if (finished) return
+        finished = true
+        cleanupListeners()
+        activeFlushPromise = null
+        abortActiveFlush = null
+        resolve(false)
+      }
+
+      host.addEventListener('compositionend', onFlushCompEnd, true)
+      host.addEventListener('blur', onFlushBlur, true)
+      timeoutTimer = setTimeout(() => {
+        timeoutTimer = 0
+        finish('timeout')
+      }, flushTimeoutMs)
+
+      proxy.focus({ preventScroll: true })
+    })
+
+    return activeFlushPromise
+  }
+
+  const dispose = () => {
     if (disposed) return
     disposed = true
+    abortActiveFlush?.()
+    if (flushProxy) {
+      flushProxy.remove()
+      flushProxy = null
+    }
     cancelBridgeRaf()
     if (readyTimer) {
       clearTimeout(readyTimer)
@@ -507,4 +778,10 @@ export function attachMonacoInputCompat(editor, host, capabilities, deps = {}) {
     }
     blackbox.dispose()
   }
+
+  return Object.assign(dispose, {
+    dispose,
+    isComposing,
+    flushComposition,
+  })
 }

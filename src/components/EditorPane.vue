@@ -327,9 +327,10 @@ async function openNodeById(id) {
 
 /**
  * Monaco 隐藏 textarea / EditContext 统一输入兼容层（粘贴防阶梯缩进、触屏 Firefox 行首软退格、
- * Android 组字滞后补发与 ?paste-diag=1 事件黑匣子，见 services/monaco/textareaCompat/index.js）。
+ * Android 组字滞后补发、快捷栏动作前安全结束 IME 组字与 ?paste-diag=1 事件黑匣子，
+ * 见 services/monaco/textareaCompat/index.js）。
  */
-let releaseInputCompat = null
+let inputCompat = null
 
 // ------------------------------------------------------------ 题解（.md）
 // 题解不判题、只编辑，于是多出一行工具栏（视图模式）与一块预览面板。
@@ -797,7 +798,7 @@ onMounted(() => {
   editor.value = instance
 
   // 统一输入兼容层：挂在持久容器 host 上，切文件 setModel 重建 textarea 时永不断联
-  releaseInputCompat = installMonacoInputCompat(instance, host.value)
+  inputCompat = installMonacoInputCompat(instance, host.value)
 
   // 行号栏压缩档要看「这一片窗格到底有多宽」：窗格本身由网格按百分比摆，题解双栏时
   // Monaco 容器还会再让出一半，只有实测才知道。回调很密（拖分割条时每帧一次），但这里
@@ -899,8 +900,10 @@ const stopBackFullscreen = watchBackLayer(mdFullscreen, exitFullscreen)
 
 onBeforeUnmount(() => {
   stopBackFullscreen()
-  releaseInputCompat?.()
-  releaseInputCompat = null
+  pendingTouchActions = []
+  touchFlushInFlight = false
+  inputCompat?.dispose?.()
+  inputCompat = null
   // 卸载前把本窗格当前文件的光标 / 滚动 / 折叠存回全局表（按 fileId，跨窗格共享）。
   // 关窗格 / 合并窗格 / 切换工作区都会真的卸载窗格，不存的话再打开就跳回文件开头。
   const leaving = editor.value
@@ -933,6 +936,8 @@ onBeforeUnmount(() => {
 watch(
   () => paneActiveId.value,
   (nextId, previousId) => {
+    // 切换文件时放弃尚未回放的快捷栏队列，避免误落到新文件
+    pendingTouchActions = []
     const instance = editor.value
     if (!instance) return
     if (previousId) saveViewState(previousId, instance.saveViewState())
@@ -1098,8 +1103,10 @@ function scheduleSmartKeys(instance) {
  */
 let padGoalColumn = null
 let internalPadMove = false
+let pendingTouchActions = []
+let touchFlushInFlight = false
 
-function execTouchKey(payload) {
+function applyTouchKey(payload) {
   const instance = editor.value
   if (!instance || !instance.getModel() || !payload) return
   if (payload.type !== 'moveCursor') padGoalColumn = null
@@ -1176,6 +1183,57 @@ function execTouchKey(payload) {
   const pos = instance.getPosition()
   if (pos) instance.revealPositionInCenterIfOutsideViewport(pos)
   syncSmartKeys(instance)
+}
+
+function enqueueTouchPayload(payload) {
+  if (payload.type === 'moveCursor') {
+    const dx = Math.trunc(Number(payload.dx) || 0)
+    const dy = Math.trunc(Number(payload.dy) || 0)
+    const last = pendingTouchActions[pendingTouchActions.length - 1]
+    if (last && last.type === 'moveCursor') {
+      last.dx += dx
+      last.dy += dy
+      return
+    }
+    pendingTouchActions.push({ type: 'moveCursor', dx, dy })
+    return
+  }
+  pendingTouchActions.push(payload)
+}
+
+function drainTouchActions() {
+  while (pendingTouchActions.length > 0) {
+    const next = pendingTouchActions.shift()
+    applyTouchKey(next)
+  }
+}
+
+function execTouchKey(payload) {
+  const instance = editor.value
+  if (!instance || !instance.getModel() || !payload) return
+  if (touchFlushInFlight) {
+    enqueueTouchPayload(payload)
+    return
+  }
+  // 非 EditContext（textarea 通道）且正处于 IME 组字态时，先用编辑器内代理 textarea 切焦回切，
+  // 等 compositionend 与 blur 落稳后再执行快捷栏动作，避免搜狗继续把后续按键拼进旧词或把 .ime-input 浮层拖偏。
+  if (inputCompat?.isComposing?.()) {
+    enqueueTouchPayload(payload)
+    touchFlushInFlight = true
+    inputCompat
+      .flushComposition()
+      .catch(() => {})
+      .finally(() => {
+        touchFlushInFlight = false
+        if (!editor.value || !editor.value.getModel()) {
+          pendingTouchActions = []
+          return
+        }
+        drainTouchActions()
+      })
+    return
+  }
+  applyTouchKey(payload)
 }
 
 // focus 给「从外部把焦点送回编辑区」用（扩展导入题目后 activeId 可能没变，
