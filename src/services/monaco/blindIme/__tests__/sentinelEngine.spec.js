@@ -423,3 +423,35 @@ describe('blindIme/sentinelEngine — state and reset', () => {
     })
   })
 })
+
+describe('stripSentinel with arbitrary ascii sentinels', () => {
+  it('never swallows a typed zero when the sentinel is 00', () => {
+    expect(stripSentinel('000', '00')).toBe('0')
+    expect(stripSentinel('0000', '00')).toBe('00')
+    expect(stripSentinel('00', '00')).toBe('')
+    expect(stripSentinel('0', '00')).toBe('')
+    expect(stripSentinel('00int x', '00')).toBe('int x')
+  })
+
+  it('never swallows typed slashes when the sentinel is //', () => {
+    expect(stripSentinel('///', '//')).toBe('/')
+    expect(stripSentinel('////', '//')).toBe('//')
+    expect(stripSentinel('//', '//')).toBe('')
+    expect(stripSentinel('/', '//')).toBe('')
+    expect(stripSentinel('//a//', '//')).toBe('a//')
+  })
+
+  it('maps a broken ascii sentinel to a single deleteLeft at line start', () => {
+    const zero = createBlindSentinelEngine({ sentinel: '00' })
+    expect(zero.handle({ type: 'input', value: '0', now: 10 })).toMatchObject({
+      action: 'deleteLeft',
+      count: 1,
+    })
+
+    const slash = createBlindSentinelEngine({ sentinel: '//' })
+    expect(slash.handle({ type: 'input', value: '/', now: 10 })).toMatchObject({
+      action: 'deleteLeft',
+      count: 1,
+    })
+  })
+})

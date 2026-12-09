@@ -7,6 +7,16 @@ const S = DEFAULT_SENTINEL
 /** 退格吃掉哨兵最后一个字符后的残哨兵（'__' → '_'） */
 const S1 = S.slice(0, 1)
 
+/**
+ * 组字预览用的中文串。
+ *
+ * 「纯 ASCII 组字漏网即杀」上线后，全 ASCII 的 `preview` 会被**立刻**提交并切框，
+ * 于是「组字保持在预览态、等 compositionend」这个前提只能由非 ASCII 串来表达。
+ * 所有测预览 / 结账 / 锚点的用例都改用这两个常量；ASCII 的漏网路径另有专门用例。
+ */
+const CJK = '\u4f60\u597d'
+const CJK2 = '\u597d\u554a'
+
 class MockSelection {
   constructor(startLineNumber, startColumn, endLineNumber = startLineNumber, endColumn = startColumn) {
     this.startLineNumber = startLineNumber
@@ -358,14 +368,14 @@ describe('attachBlindImeAdapter / blur', () => {
     harness.proxy.focus()
     harness.clock.t = 100
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
     expect(harness.adapter.isComposing()).toBe(true)
 
     harness.proxy.blur()
 
     expect(harness.commandIds()).toContain('type')
-    expect(harness.commands.at(-1).payload).toEqual({ text: 'ni' })
+    expect(harness.commands.at(-1).payload).toEqual({ text: CJK })
     expect(harness.adapter.isComposing()).toBe(false)
     expect(harness.editorDom.classList.contains('blind-ime-focused')).toBe(false)
 
@@ -410,27 +420,27 @@ describe('attachBlindImeAdapter / composition lifecycle', () => {
     harness.clock.t = 1000
 
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
-    fireInput(harness, { value: `ni${S}`, isComposing: true })
+    fireInput(harness, { value: `${CJK}${S}`, isComposing: true })
 
     expect(harness.adapter.isComposing()).toBe(true)
     expect(harness.commandIds()).toEqual([])
     const ghost = harness.editorDom.querySelector('.blind-ime-ghost')
-    expect(ghost.textContent).toBe('ni')
+    expect(ghost.textContent).toBe(CJK)
     expect(ghost.style.display).toBe('block')
 
-    endComposition(harness, 'ni')
+    endComposition(harness, CJK)
 
     expect(harness.commandIds()).toEqual(['type'])
-    expect(harness.commands[0].payload).toEqual({ text: 'ni' })
+    expect(harness.commands[0].payload).toEqual({ text: CJK })
     expect(harness.proxy.value).toBe(S)
     expect(harness.adapter.isComposing()).toBe(false)
 
     // Firefox 风格：上屏后 5-16ms 追一发 isComposing:false 的 input，内容与刚提交的整词相同
     harness.clock.t = 1010
-    fireInput(harness, { value: `ni${S}`, isComposing: false })
+    fireInput(harness, { value: `${CJK}${S}`, isComposing: false })
 
     expect(harness.commandIds()).toEqual(['type'])
   })
@@ -439,8 +449,8 @@ describe('attachBlindImeAdapter / composition lifecycle', () => {
     const harness = mount()
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('ni')
+    updateComposition(harness, CJK)
+    expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe(CJK)
 
     endComposition(harness, '')
 
@@ -637,8 +647,8 @@ describe('attachBlindImeAdapter / diagnostics', () => {
     harness.proxy.focus()
 
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    endComposition(harness, 'ni')
+    updateComposition(harness, CJK)
+    endComposition(harness, CJK)
 
     expect(typesOf(blackbox)).toEqual([
       'ready',
@@ -680,8 +690,8 @@ describe('attachBlindImeAdapter / diagnostics', () => {
     const harness = mount({ extraDeps: { blackbox } })
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     await harness.adapter.flushComposition()
 
@@ -748,8 +758,8 @@ describe('attachBlindImeAdapter / flushComposition (ping-pong)', () => {
     harness.proxy.focus()
     focusLog.length = 0
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     const pending = harness.adapter.flushComposition()
 
@@ -760,7 +770,7 @@ describe('attachBlindImeAdapter / flushComposition (ping-pong)', () => {
     expect(harness.editorDom.classList.contains('blind-ime-focused')).toBe(true)
     // 词已经在同一个 tick 里落到 Model，不再等 compositionend
     expect(harness.commandIds()).toEqual(['type'])
-    expect(harness.commands.at(-1).payload).toEqual({ text: 'ni' })
+    expect(harness.commands.at(-1).payload).toEqual({ text: CJK })
     expect(harness.adapter.isComposing()).toBe(false)
 
     await expect(pending).resolves.toBe(true)
@@ -768,8 +778,8 @@ describe('attachBlindImeAdapter / flushComposition (ping-pong)', () => {
     expect(proxyA.value).toBe(S)
     await pending
     // 退役的 A 迟到的 compositionend / input：必须被门卫丢掉，绝不二次写进 Model
-    proxyA.value = `ni${S}`
-    proxyA.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: 'ni' }))
+    proxyA.value = `${CJK}${S}`
+    proxyA.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: CJK }))
     proxyA.dispatchEvent(new Event('input', { bubbles: true }))
     expect(harness.commandIds()).toEqual(['type'])
   })
@@ -779,28 +789,28 @@ describe('attachBlindImeAdapter / flushComposition (ping-pong)', () => {
 
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ab')
-    harness.proxy.value = `ab${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
     await harness.adapter.flushComposition()
     const firstTarget = harness.proxy
 
     beginComposition(harness, '')
-    updateComposition(harness, 'cd')
-    harness.proxy.value = `cd${S}`
+    updateComposition(harness, CJK2)
+    harness.proxy.value = `${CJK2}${S}`
     await harness.adapter.flushComposition()
 
     expect(harness.proxy).not.toBe(firstTarget)
     expect(firstTarget.value).toBe(S)
     expect(harness.proxy.value).toBe(S)
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ab' }, { text: 'cd' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }, { text: CJK2 }])
   })
 
   it('resolves false on the second call because nothing is composing anymore', async () => {
     const harness = mount()
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     const first = await harness.adapter.flushComposition()
     const second = await harness.adapter.flushComposition()
@@ -817,15 +827,15 @@ describe('attachBlindImeAdapter / cursor movement settles the composition', () =
     const harness = mount()
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     const ghostBefore = harness.editorDom.querySelector('.blind-ime-ghost')
-    expect(ghostBefore.textContent).toBe('ni')
+    expect(ghostBefore.textContent).toBe(CJK)
 
     harness.editorDom.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }))
 
-    expect(harness.commands.at(-1).payload).toEqual({ text: 'ni' })
+    expect(harness.commands.at(-1).payload).toEqual({ text: CJK })
     expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
     expect(harness.adapter.isComposing()).toBe(false)
     expect(harness.activeIndex()).toBe(1)
@@ -835,7 +845,7 @@ describe('attachBlindImeAdapter / cursor movement settles the composition', () =
     const harness = mount()
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
+    updateComposition(harness, CJK)
 
     harness.findInput.dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }))
 
@@ -847,8 +857,8 @@ describe('attachBlindImeAdapter / cursor movement settles the composition', () =
     const harness = mount()
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     harness.emitCursorChange({ lineNumber: 7, column: 3 })
 
@@ -857,7 +867,7 @@ describe('attachBlindImeAdapter / cursor movement settles the composition', () =
     expect(harness.commandIds()).not.toContain('type')
     const [source, edits] = harness.editor.executeEdits.mock.calls.at(-1)
     expect(source).toBe('blind-ime-anchor-flush')
-    expect(edits[0].text).toBe('ni')
+    expect(edits[0].text).toBe(CJK)
     expect(edits[0].range).toMatchObject({ startLineNumber: 1, startColumn: 1 })
     expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
     expect(harness.adapter.isComposing()).toBe(false)
@@ -867,8 +877,8 @@ describe('attachBlindImeAdapter / cursor movement settles the composition', () =
     const harness = mount()
     harness.proxy.focus()
     beginComposition(harness, '')
-    updateComposition(harness, 'ni')
-    harness.proxy.value = `ni${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     // 结账动作会自己触发 cursor 变化（applyDecision 里 runEdit 包住），不能因此再结一次
     harness.adapter.flushComposition()
@@ -959,8 +969,8 @@ describe('attachBlindImeAdapter / composition anchor holds the old caret', () =>
     harness.clock.t = 100
     harness.setSelection(1, 5)
     beginComposition(harness, '')
-    updateComposition(harness, 'ios')
-    harness.proxy.value = `ios${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     // 兜底回调被调用时光标**已经**在 (3,1) 了 —— 这正是漏洞 1 的现场
     harness.setSelection(3, 1)
@@ -970,7 +980,7 @@ describe('attachBlindImeAdapter / composition anchor holds the old caret', () =>
     const [source, edits, cursorState] = harness.editor.executeEdits.mock.calls.at(-1)
     expect(source).toBe('blind-ime-anchor-flush')
     expect(edits).toHaveLength(1)
-    expect(edits[0].text).toBe('ios')
+    expect(edits[0].text).toBe(CJK)
     expect(edits[0].range).toMatchObject({
       startLineNumber: 1,
       startColumn: 5,
@@ -993,18 +1003,18 @@ describe('attachBlindImeAdapter / composition anchor holds the old caret', () =>
     harness.clock.t = 100
     harness.setSelection(1, 2)
     beginComposition(harness, '')
-    updateComposition(harness, 'ios')
-    harness.proxy.value = `ios${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     harness.setSelection(1, 6)
     harness.emitCursorChange({ lineNumber: 1, column: 6 })
 
     const [source, edits, cursorState] = harness.editor.executeEdits.mock.calls.at(-1)
     expect(source).toBe('blind-ime-anchor-flush')
-    expect(edits[0].text).toBe('ios')
+    expect(edits[0].text).toBe(CJK)
     expect(edits[0].range).toMatchObject({ startLineNumber: 1, startColumn: 2 })
-    // 同行后移：右侧被推后 3 列，光标也得跟着右移
-    expect(cursorState[0]).toMatchObject({ startLineNumber: 1, startColumn: 9 })
+    // 同行后移：右侧被推后 2 列（`CJK` 两个汉字），光标也得跟着右移
+    expect(cursorState[0]).toMatchObject({ startLineNumber: 1, startColumn: 8 })
   })
 
   it('falls back to a plain commit when the model was swapped under the anchor', () => {
@@ -1013,8 +1023,8 @@ describe('attachBlindImeAdapter / composition anchor holds the old caret', () =>
     harness.clock.t = 100
     harness.setSelection(1, 2)
     beginComposition(harness, '')
-    updateComposition(harness, 'ios')
-    harness.proxy.value = `ios${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     // 切文件：锚点属于旧 model，行号列号不再有意义
     harness.editor.getModel = () => ({ getValueInRange: () => '' })
@@ -1022,7 +1032,7 @@ describe('attachBlindImeAdapter / composition anchor holds the old caret', () =>
 
     expect(harness.editor.executeEdits).not.toHaveBeenCalled()
     expect(harness.commandIds()).toEqual(['type'])
-    expect(harness.commands.at(-1).payload).toEqual({ text: 'ios' })
+    expect(harness.commands.at(-1).payload).toEqual({ text: CJK })
   })
 
   it('drops the anchor once the composition is committed normally', () => {
@@ -1053,8 +1063,8 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
     harness.proxy.focus()
     expect(document.activeElement).toBe(proxyA)
     beginComposition(harness, '')
-    updateComposition(harness, 'os')
-    harness.proxy.value = `os${S}`
+    updateComposition(harness, CJK)
+    harness.proxy.value = `${CJK}${S}`
 
     await harness.adapter.flushComposition()
 
@@ -1063,11 +1073,11 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
     expect(document.activeElement).toBe(proxyB)
     // 交接期间的 blur 被吞：覆盖层全程不熄
     expect(harness.editorDom.classList.contains('blind-ime-focused')).toBe(true)
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'os' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }])
   })
 
-  /** 组字 "ios" → flushComposition → 焦点落在 proxyB，回声指纹 = 'ios' */
-  async function flushIos(text = 'ios', t = 1000) {
+  /** 组字 "ios" → flushComposition → 焦点落在 proxyB，回声指纹 = CJK */
+  async function flushIos(text = CJK, t = 1000) {
     const blackbox = createFakeBlackbox()
     const harness = mount({ extraDeps: { blackbox } })
     harness.proxy.focus()
@@ -1081,21 +1091,21 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
 
   it('silently drops an exact echo of the flushed word arriving in the new proxy', async () => {
     const { harness, blackbox } = await flushIos()
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }])
     const survivor = harness.proxy
 
     harness.clock.t = 1050
     // 旧 InputConnection 把整词回吐进新活跃框：门卫拦不住（target 就是新框）
-    updateComposition(harness, 'ios')
+    updateComposition(harness, CJK)
 
     expect(harness.adapter.isComposing()).toBe(false)
     expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }])
     expect(survivor.value).toBe(S)
 
     // input 形态的整词回声同样被吞
-    fireInput(harness, { value: `ios${S}`, inputType: 'insertText' })
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }])
+    fireInput(harness, { value: `${CJK}${S}`, inputType: 'insertText' })
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }])
 
     const drops = blackbox.events.filter((e) => e.type === 'swap-echo-dropped')
     expect(drops.length).toBeGreaterThanOrEqual(2)
@@ -1106,10 +1116,10 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
     const { harness, blackbox } = await flushIos()
 
     harness.clock.t = 1050
-    // 'ios' + 刚敲的 ';'：整份相等接不住，前缀必须剥掉
-    fireInput(harness, { value: `ios;${S}`, inputType: 'insertText' })
+    // CJK + 刚敲的 ';'：整份相等接不住，前缀必须剥掉
+    fireInput(harness, { value: `${CJK};${S}`, inputType: 'insertText' })
 
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }, { text: ';' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }, { text: ';' }])
     expect(harness.proxy.value).toBe(S)
     expect(
       blackbox.events.some((e) => e.type === 'swap-echo-dropped' && e.reason === 'prefix'),
@@ -1120,9 +1130,9 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
     const { harness } = await flushIos()
 
     harness.clock.t = 1181 // 1000 + 180 之后
-    fireInput(harness, { value: `ios${S}`, inputType: 'insertText' })
+    fireInput(harness, { value: `${CJK}${S}`, inputType: 'insertText' })
 
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }, { text: 'ios' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }, { text: CJK }])
   })
 
   it('never leaves the engine stuck in composing when the echo burst opens with an empty start', async () => {
@@ -1135,21 +1145,21 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
     expect(harness.adapter.isComposing()).toBe(true)
 
     // 紧跟的整词回声被盾丢弃；若不同步清引擎，composing 就永远卡在 true 上
-    updateComposition(harness, 'ios')
-    endComposition(harness, 'ios')
+    updateComposition(harness, CJK)
+    endComposition(harness, CJK)
 
     expect(harness.adapter.isComposing()).toBe(false)
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }])
     expect(survivor.value).toBe(S)
     expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
 
     // 紧接着真敲一个新词：必须正常上屏，而不是停在预览态
     harness.clock.t = 1200
     beginComposition(harness, '')
-    updateComposition(harness, 'ab')
-    endComposition(harness, 'ab')
+    updateComposition(harness, CJK2)
+    endComposition(harness, CJK2)
 
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }, { text: 'ab' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }, { text: CJK2 }])
     expect(harness.adapter.isComposing()).toBe(false)
   })
 
@@ -1161,9 +1171,9 @@ describe('attachBlindImeAdapter / swap order & echo shield', () => {
     expect(harness.adapter.isComposing()).toBe(true)
 
     // 黏连回声：剥完前缀只剩 ';'，残留的 composing 会把它拦成 preview（只挂 ghost 不上屏）
-    fireInput(harness, { value: `ios;${S}`, inputType: 'insertText', isComposing: false })
+    fireInput(harness, { value: `${CJK};${S}`, inputType: 'insertText', isComposing: false })
 
-    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'ios' }, { text: ';' }])
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: CJK }, { text: ';' }])
     expect(harness.adapter.isComposing()).toBe(false)
     expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
   })
@@ -1228,5 +1238,81 @@ describe('attachBlindImeAdapter / default sentinel on the ready line', () => {
 
     expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'l' }, { text: 'l' }])
     expect(harness.activeIndex()).toBe(index)
+  })
+})
+
+describe('attachBlindImeAdapter / ascii composition leak', () => {
+  it('kills an ascii-only composition preview immediately: commits, clears the ghost and swaps', () => {
+    const harness = mount()
+    harness.proxy.focus()
+    harness.clock.t = 500
+    const indexBefore = harness.activeIndex()
+
+    beginComposition(harness, '')
+    updateComposition(harness, 'io')
+
+    // 漏网词必须已经在 Model 里，而不是停在 ghost
+    expect(harness.commands.map((c) => c.payload)).toEqual([{ text: 'io' }])
+    expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
+    expect(harness.adapter.isComposing()).toBe(false)
+    expect(harness.activeIndex()).not.toBe(indexBefore)
+    // 切框后两只框都在纯哨兵态
+    expect(harness.allProxies().map((el) => el.value)).toEqual([S, S])
+  })
+
+  it('drops the ascii echo the old InputConnection spits back within the swap window', () => {
+    const harness = mount()
+    harness.proxy.focus()
+    harness.clock.t = 500
+
+    beginComposition(harness, '')
+    updateComposition(harness, 'io')
+    const flushed = harness.commands.length
+    expect(flushed).toBe(1)
+
+    // 50ms 后旧连接把同一个词回吐进新活跃框：回声盾必须靠 lastSwapFlush 拦掉
+    harness.clock.t = 550
+    updateComposition(harness, 'io')
+
+    expect(harness.commands).toHaveLength(flushed)
+    expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe('')
+    expect(harness.adapter.isComposing()).toBe(false)
+  })
+
+  it('leaves a non-ascii composition in preview and never swaps', () => {
+    const harness = mount()
+    harness.proxy.focus()
+    const indexBefore = harness.activeIndex()
+
+    beginComposition(harness, '')
+    updateComposition(harness, CJK)
+
+    expect(harness.commands).toHaveLength(0)
+    expect(harness.adapter.isComposing()).toBe(true)
+    expect(harness.activeIndex()).toBe(indexBefore)
+    expect(harness.editorDom.querySelector('.blind-ime-ghost').textContent).toBe(CJK)
+  })
+
+  it('never swaps on an empty composition start', () => {
+    const harness = mount()
+    harness.proxy.focus()
+    const indexBefore = harness.activeIndex()
+
+    beginComposition(harness, '')
+
+    expect(harness.commands).toHaveLength(0)
+    expect(harness.activeIndex()).toBe(indexBefore)
+  })
+
+  it('records the leak kill on the flush-done line so the blackbox names the path', () => {
+    const blackbox = createFakeBlackbox()
+    const harness = mount({ extraDeps: { blackbox } })
+    harness.proxy.focus()
+
+    beginComposition(harness, '')
+    updateComposition(harness, 'io')
+
+    const done = blackbox.events.at(-1)
+    expect(done).toMatchObject({ type: 'flush-done', reason: 'ascii-composition-leak' })
   })
 })

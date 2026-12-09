@@ -57,6 +57,19 @@ import { createVirtualCursorOverlay } from './virtualCursorOverlay.js'
 const SWAP_ECHO_WINDOW_MS = 180
 
 /**
+ * 「纯 ASCII 组字」判据（空格到 `~`）。
+ *
+ * 搜狗的英文预测词走的是**组字通道**：它给 `compositionupdate`，但不给 `compositionend`，
+ * 于是状态机会一直停在 `preview`，屏幕上只有覆盖层的 ghost 字，Model 里一个字都没有。
+ * 中文组字同样停在这里 —— 那是正确行为（等用户选词）。可一旦预览串全是 ASCII，就说明
+ * 这一拍不是中文输入，而是被拦截失败的英文 / 符号，必须立刻落盘并切框（漏网即杀）。
+ *
+ * 反过来说，**含任何非 ASCII 字符就不许动**：`\u4f60`（你）这类中文候选绝不能在半途
+ * 被我们抢先提交，否则选词逻辑会被打散。
+ */
+const ASCII_PREVIEW_RE = /^[ -~]+$/
+
+/**
  * 不给抢焦的输入区：查找框、重命名框、任何 monaco 自带输入盒。这些控件自己需要
  * 真焦点，一旦被 proxy 抢走，用户打字会落到 Model 里 —— 比不修还糟。
  */
@@ -163,8 +176,7 @@ export function attachBlindImeAdapter(editor, host, deps = {}) {
   // 则由调用方统一释放。默认 false，避免把别人的对象 dispose 掉。
   const ownsBlackbox = deps.ownsBlackbox === true
 
-  // 哨兵只有一处出处（sentinelEngine.js），适配层不自带参数：代理框内容、剥离、退格判据
-  // 全读同一个常量，改哨兵只需要改那个文件。
+  // 哨兵只有一处出处（sentinelEngine.js）：代理框内容、剥离、退格判据全读同一个常量。
   const sentinel = DEFAULT_SENTINEL
 
   const editorDomNode =
@@ -410,6 +422,14 @@ export function attachBlindImeAdapter(editor, host, deps = {}) {
    * @type {{ text: string, at: number }}
    */
   let lastSwapFlush = { text: '', at: -Infinity }
+  /**
+   * 「纯 ASCII 组字漏网即杀」的重入锁。
+   *
+   * 兜底本身会调 `commitAndSwapProxy`，而切框会同步挤出一串焦点 / input 事件，那些事件
+   * 有可能再次落到组字预览上 —— 没有这把锁就会出现「切框 → 事件 → 再切框」的递归，
+   * 焦点在两只框之间连跳，输入法直接失去连接。锁只覆盖这一条兜底路径，不碰正常提交。
+   */
+  let leakFlushing = false
   /** @type {Array<() => void>} */
   const teardown = []
 
@@ -638,6 +658,32 @@ export function attachBlindImeAdapter(editor, host, deps = {}) {
 
     // 不变量 3：任何要求重置的决策执行完，代理必须回到纯哨兵态。
     if (decision.resetProxy === true) resetProxySentinel(getActiveProxy())
+
+    // 纯 ASCII 组字「漏网即杀」（2026-12-09 真机：极快连击时拦截偶发失效，英文/符号
+    // 被搜狗送进组字通道却不给 commit，字卡在 ghost 里）。
+    //
+    // 判据三条，缺一不可：
+    // - `preview`：只在组字预览这一拍动手，commit / delete / newline 一概不碰；
+    // - `text.length > 0`：空 `compositionstart` 必须原样放过 —— 否则每次起组字都白切一次框；
+    // - 全 ASCII：含中文就退回正常预览态，等用户选词。
+    //
+    // 走标准 `commitAndSwapProxy`（不是裸切框），是为了保留 180ms 回声盾指纹：切框后搜狗
+    // 异步回吐刚才那个漏网词时，`shieldSwapEcho` 能靠 `lastSwapFlush` 把它精确丢掉，
+    // 否则同一串英文会落盘两次。
+    if (
+      !leakFlushing &&
+      decision.action === 'preview' &&
+      typeof decision.text === 'string' &&
+      decision.text.length > 0 &&
+      ASCII_PREVIEW_RE.test(decision.text)
+    ) {
+      leakFlushing = true
+      try {
+        commitAndSwapProxy('ascii-composition-leak')
+      } finally {
+        leakFlushing = false
+      }
+    }
 
     // 组字已经结束（commit / clearPreview / paste / 各种删除 / 去重 noop）：锚点作废。
     // 留着它只会让下一次「还没组字就收到 cursor-change」的兜底写错地方。
