@@ -539,11 +539,24 @@ export function attachMonacoInputCompat(editor, host, capabilities, deps = {}) {
           ? 'textarea'
           : 'none'
       blackbox.setSurface(surface)
+      const mediaMatches = (query) => {
+        try {
+          return window.matchMedia && window.matchMedia(query).matches ? 1 : 0
+        } catch {
+          return -1
+        }
+      }
+      const uaPatchStatus =
+        typeof window !== 'undefined' ? window.__ANDROID_UA_PATCH_STATUS__ || 'unset' : 'n/a'
+      const maxTouchPoints = typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? -1 : -1
       blackbox.record({
         now: now(),
         channel: surface === 'native-edit-context' ? 'editContext' : 'textarea',
         type: 'ready',
-        reason: `surface=${surface} hook=${isEditContextHooked() ? 1 : 0} guards=${getEditContextHandlerCount()}`,
+        reason:
+          `surface=${surface} hook=${isEditContextHooked() ? 1 : 0} guards=${getEditContextHandlerCount()}` +
+          ` ua=${uaPatchStatus} mtp=${maxTouchPoints}` +
+          ` coarse=${mediaMatches('(pointer: coarse)')} hoverNone=${mediaMatches('(hover: none)')}`,
       })
     }, 600)
   }

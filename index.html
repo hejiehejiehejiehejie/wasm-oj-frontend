@@ -90,20 +90,51 @@
          必须保持同步（不能 type=module/defer/async）；放在 head 里，构建后才会排在 Vite 注入的入口 module 之前。 -->
     <script>
       (() => {
+        const setStatus = (value) => {
+          try {
+            window.__ANDROID_UA_PATCH_STATUS__ = value
+          } catch {}
+        }
         try {
-          if (/[?&]no-android-ua-patch=1(?:&|$)/.test(location.search)) return
-          if (localStorage.getItem('no-android-ua-patch') === '1') return
+          if (/[?&]no-android-ua-patch=1(?:&|$)/.test(location.search)) {
+            setStatus('skip:url')
+            return
+          }
+          try {
+            if (localStorage.getItem('no-android-ua-patch') === '1') {
+              setStatus('skip:storage')
+              return
+            }
+          } catch {}
           const ua = navigator.userAgent || ''
-          if (!/Firefox\//i.test(ua) || !/Linux/i.test(ua) || /Android/i.test(ua)) return
-          if (!(navigator.maxTouchPoints > 0)) return
-          if (!window.matchMedia || !window.matchMedia('(pointer: coarse) and (hover: none)').matches) {
+          if (!/Firefox\//i.test(ua) || !/Linux/i.test(ua) || /Android/i.test(ua)) {
+            setStatus('skip:ua')
+            return
+          }
+          if (!(navigator.maxTouchPoints > 0)) {
+            setStatus('skip:touch')
+            return
+          }
+          let coarseAndNoHover = false
+          try {
+            coarseAndNoHover =
+              !!window.matchMedia && window.matchMedia('(pointer: coarse) and (hover: none)').matches
+          } catch {}
+          if (!coarseAndNoHover) {
+            setStatus('skip:media')
             return
           }
           const patchedUA = ua.replace(/X11;\s*Linux[^;)]*/i, 'Android 14; Tablet')
-          if (patchedUA === ua) return
+          if (patchedUA === ua) {
+            setStatus('skip:regex')
+            return
+          }
           Object.defineProperty(navigator, 'userAgent', { get: () => patchedUA, configurable: true })
           Object.defineProperty(window, '__ANDROID_UA_PATCHED__', { value: true })
-        } catch {}
+          setStatus('patched')
+        } catch {
+          setStatus('skip:error')
+        }
       })()
     </script>
     <!-- 首帧底色兜底（2026-12-08）：画布色原本只在 main-*.css 里，样式没加载出来（断网缺缓存）
