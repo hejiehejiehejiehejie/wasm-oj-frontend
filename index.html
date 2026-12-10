@@ -79,7 +79,10 @@
             const key = `cp.boot-retry:${String(url).split('/').pop()}`
             if (navigator.onLine && !sessionStorage.getItem(key)) {
               sessionStorage.setItem(key, '1')
-              location.reload()
+              // 换个带时间戳的 URL 重新导航：CDN 边缘缓存按 URL 分键，直接 reload
+              // 可能又命中同一份旧 HTML（旧 HTML 永远指向已被回收的旧哈希），
+              // 换查询串才会回源拿新版。
+              location.replace(`${location.pathname}?_recover=${Date.now()}${location.hash}`)
               return
             }
           } catch {
