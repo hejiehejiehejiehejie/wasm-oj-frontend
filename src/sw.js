@@ -421,22 +421,43 @@ async function recoverStaleDocument() {
   }
 }
 
+// 2026-12-11：**类型门禁**。EdgeOne 对不存在的 `/assets/*` 不回 404，而是回退到
+// index.html（200 + HTML body）。旧外壳请求已回收的旧哈希时，这份 HTML 会被当成
+// 「成功的样式/脚本」写进外壳桶；之后再读到它，Firefox 按 MIME 拒绝应用样式，
+// 页面就永远无样式、且找不到任何 404 可救。这里按请求的 dest 校验 MIME：
+// 不匹配的缓存条目直接删掉并回源，不匹配的网络响应不落桶，并当作发版错配去自愈。
+const ASSET_MIME = { style: /^text\/css\b/i, script: /^(?:text|application)\/javascript\b/i }
+function mimeMatches(request, response) {
+  const want = ASSET_MIME[request.destination]
+  if (!want) return true
+  return want.test(response.headers.get('content-type') || '')
+}
+
 // 构建产物、工具链与题解渲染器都带 immutable 语义（文件名带哈希 / 目录名固定且带版本），
 // 可以放心缓存优先。匹配带 `ignoreVary: true`，避免 CDN 返回 `Vary: Accept / Origin`
 // 导致 SW `fetch()` 预缓存与页面 `<script crossorigin>` / `<link>` 请求无法命中同一条缓存。
 async function cacheFirst(event, request) {
   const cached = await caches.match(request, { ignoreVary: true })
-  if (cached) return serveCachedToolchain(cached)
+  if (cached && mimeMatches(request, cached)) return serveCachedToolchain(cached)
+  if (cached) {
+    // 桶里那条是错的（HTML 冒充 CSS / JS），删掉后按未命中处理
+    const drop = caches
+      .open(bucketFor(request.url))
+      .then((cache) => cache.delete(request, { ignoreVary: true }))
+      .catch(() => {})
+    if (typeof event.waitUntil === 'function') event.waitUntil(drop)
+  }
 
   const response = await fetch(request)
+  const isShellAsset = SHELL_ASSET_PATH.test(new URL(request.url).pathname)
   if (
-    response.status === 404 &&
-    SHELL_ASSET_PATH.test(new URL(request.url).pathname) &&
-    typeof event.waitUntil === 'function'
+    typeof event.waitUntil === 'function' &&
+    isShellAsset &&
+    (response.status === 404 || !mimeMatches(request, response))
   ) {
     event.waitUntil(recoverStaleDocument())
   }
-  if (response.ok && response.type === 'basic') {
+  if (response.ok && response.type === 'basic' && mimeMatches(request, response)) {
     // 工具链按 gzip 落盘（见 STORAGE_ENCODING_HEADER）：浏览器已经把 br 解开了，
     // 只有我们自己重压一遍，配额才会从 89MB 掉到 25MB。
     if (bucketFor(request.url) === TOOLCHAIN_CACHE && response.body) {

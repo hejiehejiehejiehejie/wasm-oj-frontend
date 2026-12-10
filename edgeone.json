@@ -17,18 +17,6 @@
       ]
     },
     {
-      "source": "/assets/*.css",
-      "headers": [
-        { "key": "Content-Type", "value": "text/css; charset=utf-8" }
-      ]
-    },
-    {
-      "source": "/assets/*.js",
-      "headers": [
-        { "key": "Content-Type", "value": "text/javascript; charset=utf-8" }
-      ]
-    },
-    {
       "source": "/",
       "headers": [
         { "key": "Cache-Control", "value": "no-store" }
