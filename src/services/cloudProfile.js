@@ -54,7 +54,8 @@ export const SYNC_KEYS = [
   'cp.uiScale', // 界面缩放
   'cp.uiLocale', // 界面语言
   'cp.panelPosition', // 侧边栏在左还是在右
-  'cp.narrowCollapseSide', // 窄屏（手机 / 平板竖屏）折叠后图标栏贴上边还是下边
+  // 2026-12-11：窄屏折叠方向固定贴底，设置里的两档选项已删，这一键随之退出同步白名单。
+  // 键名没改 —— 云端老档案里那条 'top' 留着不搬即可，新版本不再读它，写回去也无从上位。
   'cp.editorShare', // 编辑器与评测面板的宽度比例
   'cp.sidebarTab', // 侧边栏停在「资源管理器」还是「评测样例」
   'cp.mdView', // 题解视图模式（仅编辑 / 双栏 / 仅预览）

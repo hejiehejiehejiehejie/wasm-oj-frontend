@@ -516,6 +516,26 @@ function resolveLineNumbers(mode, markdown) {
 }
 
 /**
+ * 实际下发给 Monaco 的换行档 —— **窄屏题解强制换行**（2026-12-10）。
+ *
+ * 由来：窄屏里 `wordWrap: 'off'` 会让散文从右侧被硬截断（横滚条在触屏上几乎没人用），
+ * 用户实拍截图里整整半屏文字是看不见的。所以窄屏下的 `.md` 无视存档档位、一律 `'on'`。
+ *
+ * 三条边界，别越界：
+ * - **只改下发的值，不改 `settings.wordWrap`**：那条偏好要落盘、要进云同步，
+ *   替用户写回 'on' 会让他在桌面上也莫名失去原选择（见 EditorPane 的 watch 说明）；
+ * - **只认题解**：代码文件的换行关乎缩进连续性与 `}` 的落点，该由用户在 `···` 里自己开；
+ * - 宽屏一个字都不改：上面两条判据里 `narrow` 为假时直接返回存档值。
+ * @param {typeof EDITOR_SETTINGS_DEFAULTS} settings
+ * @param {{ markdown?: boolean, narrow?: boolean }} [context]
+ */
+export function effectiveWordWrap(settings, { markdown = false, narrow = false } = {}) {
+  if (!narrow || !markdown) return settings.wordWrap
+  // 连 `wordWrapColumn` 也压成 'on'：80 列在 390px 屏上约等于不换行，那个档位在手机上没有意义
+  return 'on'
+}
+
+/**
  * 偏好 → Monaco 选项。
  * create() 与 updateOptions() 共用这一份，免得加一项设置要改两处、还容易漏。
  * 刻意不含 theme：它是构造参数，运行中的切换必须走 monaco.editor.setTheme()。
@@ -610,7 +630,8 @@ export function editorOptions(
     // 桌面、`?blind-ime=0` 时仍是上面那条老路（`true`），行为与改动前逐字一致。
     editContext: !isBlindImeEnabled(),
     // 编辑
-    wordWrap: settings.wordWrap,
+    // 换行不直接读 settings.wordWrap：窄屏题解要强制 'on'（见 effectiveWordWrap 的三条边界）
+    wordWrap: effectiveWordWrap(settings, { markdown, narrow }),
     wordWrapColumn: settings.wordWrapColumn,
     // 光标
     cursorStyle: settings.cursorStyle,

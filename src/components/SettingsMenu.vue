@@ -49,8 +49,10 @@ import { resolveSubmenuRect, usePopoverLayer } from '../composables/usePopoverLa
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { t } from '../i18n/index.js'
 import { SETTINGS_MENU_ROWS } from '../services/settingsMenu.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
+import { isNarrowLayout, narrowCollapseSide } from '../services/shellSettings.js'
 import { THEMES } from '../services/editorOptions.js'
+import { openSettingsTab } from '../services/editorViews.js'
+import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
 import { readActiveProfile } from '../services/cloudEntry.js'
 import {
   adoptCloud,
@@ -189,7 +191,45 @@ const itemRefs = ref([])
 let subObserver = null
 
 /**
- * 此刻要画的那几行 = 表里通过 `when` 的那些。
+ * 窄屏（2026-12-10 Step 2 建 / 2026-12-11 Step 2.6 重构成「双列紧凑控制卡」）：
+ * 这颗菜单在手机上不再是「桌面下拉的等比挤压」，而是**贴着图标栏浮起的快捷设置 Sheet**。
+ *
+ * 三件事在这一层解决，模板只分两支（`v-if="narrow"` 那一支与桌面那张表互斥）：
+ * 1. **只留三块高频项**（主题 / 界面缩放 / 字号），顺序写死；进设置面板的入口从「Sheet 底部
+ *    一整行」挪到抬头右侧那颗「全部设置 ›」—— 同一件事不该在一张浮层里说两遍，也不再
+ *    需要一条分隔线把底栏托起来。桌面那张表一行不动（低频项在设置页里都有）。
+ * 2. **主题不再侧弹二级**：桌面那张 z126 的二级子菜单在 390px 宽里没有落脚处（它挂在行右缘，
+ *    展开即溢出）。窄屏把它画成一条**单行横滑胶囊**（每颗左侧一颗主题色点），点一下直接落值
+ *    —— 二级压根不出现（`openSubmenuAt` 在窄屏直接返回，兜住任何残留的 trigger 路径）。
+ * 3. **两张步进器改成并列的卡片**：竖排两行各占一条整行时，右半屏是一大片空；
+ *    换成 2 列等宽卡（骨架与组件菜单的扁块同一副），一屏就能扫完。
+ */
+const narrow = computed(() => isNarrowLayout())
+
+/**
+ * 窄屏 Sheet 让开图标栏所在的边（2026-12-11 Step 2.5）。
+ *
+ * 与 ComponentsMenu 同一份口径：值从 `services/shellSettings.js` 读，**不**去嗅
+ * `.workspace` 的 `is-fold-*` 类名 —— Sheet 被 Teleport 到 body，跟工作区没有祖先关系。
+ * 当前 `narrowCollapseSide` 恒为 'bottom'（同日要求「折叠方向固定为下方」），
+ * 所以这道判据恒 false，`top` 半段只是形态上的对称分支。
+ */
+const foldTop = computed(() => narrowCollapseSide.value === 'top')
+
+/**
+ * 窄屏那三块的 id 与顺序（改了这里就等于改了手机上的快捷设置）。
+ * 2026-12-11 先去掉 `narrowCollapseSide`（折叠栏固定贴底，那一项已从整表删除），
+ * Step 2.6 再去掉 `openSettings`（入口挪进抬头）。这三项在整表里都恒在，`find` 只是
+ * 按这张顺序表取，缺失时自然跳过（不会渲染 undefined）。
+ */
+const NARROW_ROW_IDS = ['theme', 'uiScale', 'fontSize']
+
+/** 整表（按 `when` 过滤后）—— 桌面与窄屏都从这一份派生 */
+const allRows = computed(() => SETTINGS_MENU_ROWS.filter((row) => row.when?.() ?? true))
+
+/**
+ * 桌面上要画的那几行 = 整表。窄屏不再从这张表逐行画（它只有三块固定模块，见上），
+ * 所以这里不需要再按 `narrow` 分叉 —— 那一份分支挪到 `themeRow` / `stepRows`。
  *
  * 过滤放在这里、判据留在表里（见 `settingsMenu.js` 文件头）：组件只认「这一行在不在」，
  * 不必知道「装没装扩展」这类业务事实。表里大多数行没有 `when`，缺省就是在。
@@ -198,7 +238,24 @@ let subObserver = null
  * `openSubmenu` 存的那份下标不会被它们出现 / 消失推着走（下面那两颗导航行只是行号会挪，
  * 它们本来就不存下标）。
  */
-const rows = computed(() => SETTINGS_MENU_ROWS.filter((row) => row.when?.() ?? true))
+const rows = allRows
+
+/** 窄屏那三块，按 `NARROW_ROW_IDS` 的顺序取出来（主题一块 + 两张步进卡） */
+const narrowRows = computed(() =>
+  NARROW_ROW_IDS.map((id) => allRows.value.find((row) => row.id === id)).filter(Boolean),
+)
+const themeRow = computed(() => narrowRows.value.find((row) => row.id === 'theme') ?? null)
+const stepRows = computed(() => narrowRows.value.filter((row) => row.kind === 'stepper'))
+
+/**
+ * 顶行里随选中态实时变化的那份「当前主题名」（Step 2.10）。
+ * 读数走 `themeRow.current()`（editorSettings 的 theme ref），所以点色片当场换字，
+ * 不需要额外的事件同步 —— 与色片的 `is-on` 用的是同一个真值来源。
+ */
+const currentThemeLabel = computed(() =>
+  themeRow.value ? optionLabel(currentOption(themeRow.value)) : '',
+)
+
 const FIRST_SELECTABLE = computed(() => rows.value.findIndex((row) => row.kind !== 'divider'))
 
 // ------------------------------------------------------------------ 云端同步表单
@@ -373,6 +430,10 @@ function closeSubmenu() {
 }
 
 function openSubmenuAt(index) {
+  // 窄屏（2026-12-10）：Sheet 里不弹二级 —— 主题改成行内芯片，其余可展开行压根不在四行里。
+  // 这条闸门是为「万一还有哪条路调到这里」兜底：窄屏唯一的容器是全宽贴底面板，
+  // 从行右缘长出去的二级在 390px 宽里必然溢出。
+  if (narrow.value) return
   const row = rows.value[index]
   // 云端同步那一行展开的是表单，没有档位可算高亮
   if (row?.kind === 'cloud') {
@@ -862,15 +923,74 @@ function optionLabel(option) {
 function currentOption(row) {
   return row.options().find((option) => option.id === row.current()) ?? row.options()[0]
 }
+
+/**
+ * 窄屏圆形色片的填充色（Step 2.10：整颗色片 = 那套主题的**真实底色**）。
+ *
+ * 取 `swatch` 的**第一格**而不是第三格：swatch[0] 抄的就是 base.css 里该主题的
+ * `--bg-editor`（编辑区底色，十套主题的最大面积色），换一套底色换一颗「实样」；
+ * 2.6 那版取强调色（swatch[2]）是因为 8px 色点太小，只有中间调才立得住 ——
+ * 20px 的圆片不存在这个问题，反而应该让「纯黑 / 纯白 / 米色」这些底色本色出场。
+ * （`dark` 与 `oled` 的底色一个是 #111113 一个是 #000000，色片上分得开。）
+ *
+ * 唯一的特例是 `contrast`（高对比）：它的底色与正文色就是 #000 / #fff 这对极值，
+ * 一颗纯黑圆片表达不出「黑白两截」的性格 —— 按用户口径画成 135° 对半斜切，
+ * 两个色都取该主题 swatch 里自己的真实值（底色 / 正文色），不新造颜色。
+ */
+function themeDisc(option) {
+  const bg = option.swatch?.[0]
+  if (!bg) return 'transparent'
+  if (option.id === 'contrast') {
+    const ink = option.swatch?.[3] ?? bg
+    return `linear-gradient(135deg, ${bg} 50%, ${ink} 50%)`
+  }
+  return bg
+}
+
+/** 步进卡片的 ± 还能不能往这个方向挪一格（行里没写 `canStep` 就是恒能，见 settingsMenu.js） */
+function canStep(row, delta) {
+  return row.canStep ? row.canStep(delta) : true
+}
+
+/** 抬头那颗「全部设置 ›」：与表里那颗 action 行同一条出口（先切页签，再收掉 Sheet） */
+function openAllSettings() {
+  openSettingsTab()
+  emit('close')
+}
+
+/**
+ * 窄屏合一浮层**第一排工具条**（2026-12-12 结构 1：三段紧凑块）。
+ *
+ * 窄屏图标栏改胶囊后，独立的「组件」按钮整颗隐藏 —— 组件入口并进这颗「···」的
+ * 快捷设置 Sheet，浮层第一排就是 3 等分工具条（2 枚组件 + 1 枚「设置」）。数据
+ * **复用 ComponentsMenu 的同一张目录表**（`services/activityBarPins.js` 的
+ * COMPONENT_GROUPS，唯一出处）：图标名 / 文案键 / available() 三样一旦分叉，
+ * 同一个组件会在两处长得不一样，所以不另抄一份。
+ * 过滤规则与 ComponentsMenu 相同：只在「装着」时出现（available()）。
+ * 点一下执行对应动作（openCodeforcesTab / openCountdown）并收掉浮层 —— 与
+ * ComponentsMenu 的 choose() 同一件事。
+ */
+const narrowCompItems = computed(() =>
+  COMPONENT_GROUPS.flatMap((group) => group.items)
+    .filter((item) => item.available())
+    .map((item) => ({ ...item, label: t(item.labelKey) })),
+)
+
+function runNarrowComp(item) {
+  item.run()
+  emit('close')
+}
 </script>
 
 <template>
   <Teleport to="body">
-    <!-- 遮罩：与右键菜单同一张（MenuScrim.vue），铺满视口、透明，只负责「别让底下任何东西
+    <!-- 遮罩：与右键菜单同一张（MenuScrim.vue），铺满视口、只负责「别让底下任何东西
          被点到 / 被滚到」。它没有自己的关闭逻辑 —— 点它就等于点菜单外面，由 usePopoverLayer
          的 pointerdown 捕获收掉（触屏先登记吞点）。层级 124：菜单本体 125、二级 126 在它
-         上面，内部点击照常；压过通知中心 / 页签组卡片等应用层浮层，理由见文件头【遮罩】。 -->
-    <MenuScrim :z="124" />
+         上面，内部点击照常；压过通知中心 / 页签组卡片等应用层浮层，理由见文件头【遮罩】。
+         窄屏（Step 2.7）：Sheet 盖了半屏，遮罩跟着压暗一档（`dimmed`，浓度复用文件抽屉的
+         --drawer-scrim），图标栏那一整条照旧露在外面、保持可点。 -->
+    <MenuScrim :z="124" :dimmed="narrow" :fold-side="foldTop ? 'top' : 'bottom'" />
     <div
       ref="root"
       class="settings-menu"
@@ -878,8 +998,10 @@ function currentOption(row) {
         'settings-menu--ready': ready,
         'settings-menu--flip': flipped,
         'settings-menu--scroll': menuScrollable,
+        'is-narrow-sheet': narrow,
+        'is-fold-top': narrow && foldTop,
       }"
-      :style="position"
+      :style="narrow ? undefined : position"
       role="menu"
       :aria-label="t('app.settings')"
       tabindex="-1"
@@ -888,12 +1010,132 @@ function currentOption(row) {
       @pointerleave="onRootPointerLeave"
       @scroll.passive="onMenuScroll"
     >
-      <template v-for="(row, index) in rows" :key="row.id ?? index">
+      <!-- ================= 窄屏：合一浮层（组件 + 快捷设置，结构 1：三段紧凑块） =================
+           这一支与下面桌面那张表**互斥**。三段自上而下、全程零分割线：
+           ① 3 等分扁平工具条：Codeforces / 倒计时 / 设置 →
+           ② 「主题 · 当前主题名」合排 + 10 列全宽色板 →
+           ③ 2 列单行紧凑步进条：缩放 / 字号。
+           外壳 14px 内衬，三段的左右边界都压在同一个基准上。桌面那张表一个字都不动。 -->
+      <template v-if="narrow">
+        <!-- ① 3 等分工具条：前两枚来自 ComponentsMenu 同一张目录表（narrowCompItems），
+             第 3 枚是「设置」——齿轮 14px + 文案，点它直接开设置页签并收掉浮层。 -->
+        <div
+          v-if="narrowCompItems.length"
+          class="settings-sheet__comps"
+          role="group"
+          :aria-label="t('components.menu.title')"
+        >
+          <button
+            v-for="item in narrowCompItems"
+            :key="item.id"
+            type="button"
+            class="settings-sheet__comp"
+            :aria-label="item.label"
+            @click="runNarrowComp(item)"
+          >
+            <span class="settings-sheet__comp-icon" aria-hidden="true">
+              <AppIcon :name="item.icon" :size="14" />
+            </span>
+            <span class="settings-sheet__comp-label">{{ item.label }}</span>
+          </button>
+          <button
+            type="button"
+            class="settings-sheet__comp"
+            :aria-label="t('app.settings')"
+            @click="openAllSettings"
+          >
+            <span class="settings-sheet__comp-icon" aria-hidden="true">
+              <AppIcon name="gear" :size="14" />
+            </span>
+            <span class="settings-sheet__comp-label">{{ t('app.settings') }}</span>
+          </button>
+        </div>
+
+        <!-- ② 主题：左对齐合排「主题 · 当前主题名」（22px 高 + 6px 下距），接 10 列色板 -->
+        <div v-if="themeRow" class="settings-sheet__head" data-row="theme">
+          <span class="settings-sheet__label">{{ t(themeRow.labelKey) }}</span>
+          <span class="settings-sheet__dot" aria-hidden="true">·</span>
+          <span class="settings-sheet__current">{{ currentThemeLabel }}</span>
+        </div>
+
+        <!-- 主题：10 列等宽铺满，每列 28px 高透明触控钮 + 20px 扁平色片（填各主题真实
+             编辑区底色，见 themeDisc）。首枚左沿 / 末枚右沿正好压住 14px 内衬线，
+             不横滑、无右侧留白；< 320px 由 minmax(0,1fr) 自然压缩。 -->
+        <div
+          v-if="themeRow"
+          class="settings-sheet__swatches"
+          role="group"
+          :aria-label="t(themeRow.labelKey)"
+        >
+          <button
+            v-for="option in themeRow.options()"
+            :key="option.id"
+            type="button"
+            class="settings-sheet__chip"
+            :class="{ 'is-on': themeRow.current && option.id === themeRow.current() }"
+            role="menuitemradio"
+            :aria-checked="themeRow.current ? option.id === themeRow.current() : undefined"
+            :aria-label="optionLabel(option)"
+            :data-theme-id="option.id"
+            @click="themeRow.select(option.id)"
+          >
+            <span
+              class="settings-sheet__disc"
+              :style="{ background: themeDisc(option) }"
+              aria-hidden="true"
+            ></span>
+          </button>
+        </div>
+
+        <!-- ③ 2 列单行紧凑步进条：缩放 / 字号各一枚扁平浅灰块，块内直接摆内联步进组
+             （不再嵌套第二层灰胶囊）。左标签短文案，aria-label 保留完整名称。 -->
+        <div class="settings-sheet__rows">
+          <div
+            v-for="row in stepRows"
+            :key="row.id"
+            class="settings-sheet__row"
+            :data-row="row.id"
+          >
+            <span class="settings-sheet__row-label" :aria-label="t(row.labelKey)">
+              {{ row.id === 'uiScale' ? t('settings.menu.sheetScale') : t(row.labelKey) }}
+            </span>
+            <div class="settings-sheet__stepper">
+              <button
+                type="button"
+                class="settings-sheet__step"
+                :aria-label="t('settings.menu.decrease')"
+                :disabled="!canStep(row, -1)"
+                @click="row.step(-1)"
+              >
+                <AppIcon name="hr" :size="11" :stroke-width="1.6" />
+              </button>
+              <span class="settings-sheet__value">{{ row.value() }}</span>
+              <button
+                type="button"
+                class="settings-sheet__step"
+                :aria-label="t('settings.menu.increase')"
+                :disabled="!canStep(row, 1)"
+                @click="row.step(1)"
+              >
+                <AppIcon name="plus" :size="11" :stroke-width="1.6" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- ================= 桌面：一级行 + 二级子菜单（100% 保持原样） ================= -->
+      <template v-else v-for="(row, index) in rows" :key="row.id ?? index">
         <div v-if="row.kind === 'divider'" class="settings-menu__divider" role="separator"></div>
 
         <!-- 一级行：可点的是里面那颗 <button>；二级在下面 Teleport 到 body 单独定位，
              这里只留一个 pointerenter 用来换展开项 -->
-        <div v-else class="settings-menu__row" @pointerenter="onRowPointerEnter($event, index)">
+        <div
+          v-else
+          class="settings-menu__row"
+          :data-row="row.id"
+          @pointerenter="onRowPointerEnter($event, index)"
+        >
           <!-- 高亮只认 activeIndex（悬停 / 方向键），不把 openSubmenu 算进来：换行悬停时
                二级还要按宽限（GRACE_ROW 那组）多留几百毫秒，那一行若凭 openSubmenu 继续亮着，
                观感就是「旧行暂留、两行同时高亮」（2026-12-06 报）。指针进了二级由
@@ -916,7 +1158,14 @@ function currentOption(row) {
             <span class="settings-menu__label">{{ t(row.labelKey) }}</span>
 
             <span class="settings-menu__tail">
-              <span v-if="row.actionId" class="settings-menu__shortcut">{{ comboOf(row.actionId) }}</span>
+              <!-- 快捷键提示：窄屏不画（`⌘,` 在手机上既按不出、也不该占宽度）。
+                   用 v-show 而不是改 v-if 的条件：下面那条 v-else-if 链靠 `row.actionId` 选图标，
+                   把条件挪走会让动作行错误地长出一枚子菜单箭头。 -->
+              <span
+                v-if="row.actionId"
+                v-show="!isNarrowLayout()"
+                class="settings-menu__shortcut"
+              >{{ comboOf(row.actionId) }}</span>
 
               <!-- 箭头转 90°：子菜单往右展开，三角就得指向右（它是「往哪边长出来」的指示器） -->
               <AppIcon
@@ -926,7 +1175,7 @@ function currentOption(row) {
                 class="settings-menu__chevron"
               />
 
-              <!-- 两档一键切换（侧边栏位置 / 窄屏折叠方向）：行尾一颗钮，显示当前档
+              <!-- 两档一键切换（侧边栏位置）：行尾一颗钮，显示当前档
                    （形如「左侧」），点一下翻到另一档。与步进器同款：内嵌在行按钮里，
                    事件自己 .stop —— 点这颗钮翻面；点行空白处走外层的 trigger，同样是翻面。 -->
               <button
@@ -1470,7 +1719,7 @@ function currentOption(row) {
   font-variant-numeric: tabular-nums;
 }
 
-/* 两档一键切换（侧边栏位置 / 窄屏折叠方向）：行尾一颗小钮，显示当前档（如「左侧」），
+/* 两档一键切换（侧边栏位置）：行尾一颗小钮，显示当前档（如「左侧」），
    点一下翻到另一档。**亮度**跟同列的步进器读数（.settings-menu__value）对齐 —— 它读的也是
    「当前值」，压成 muted 会在菜单里显得暗一档；**字号**比它小一档（12 对 13）：段钮是行尾
    的状态胶囊，跟正文同号会抢行首标签。2026-11-01 用户要求「再小一点」定的这一档。
@@ -1913,4 +2162,312 @@ function currentOption(row) {
 .settings-menu__feedback.is-error {
   color: var(--danger-text);
 }
+
+/* ---------------------------------------------------------------------------
+ * 窄屏：悬浮岛 Sheet + 双列紧凑控制卡
+ * （2026-12-10 Step 2 建 / 2026-12-11 Step 2.5 精修外壳 / Step 2.6 重构内容 /
+ *   Step 2.9 去掉顶栏，整张面板只剩一列内容；
+ *   Step 2.10 再去卡片化：面板内容 = 顶行 + 一排圆形色片 + 两条透明步进行；
+ *   Step 2.11 精修：色片从圆球改 24×16 扁平方片并修齐左基准线，顶行完全归属
+ *   「主题」，「全部设置 ›」沉到最底部。
+ *
+ * 外壳与 ComponentsMenu.vue 的**孪生段**成对存在：两个菜单是同一个容器形态，改一处必须
+ * 同步另一处。位置与材质全部向文件抽屉（App.vue 的
+ * `:where(html.is-narrow) .pane--tests`）看齐 —— `--bg-sidebar-solid` 实底、
+ * `--island-radius` 圆角、**不画描边**，左右让 `--workspace-pad`，上下让开图标栏
+ * （48px + `--island-gap`）。没有新造的数值：这几个量就是 base.css 那套岛屿语言的全部出处。
+ *
+ * Step 2.10：容器改 flex 纵列 + `14px 16px` 的内衬（比 2.9 的 12 再松半格，给色片
+ * 和 32px 行留呼吸）；里面的四块靠 margin 分段，**没有任何分割线**。
+ *
+ * 内容与组件菜单**分道**：那边是一屏两列横向扁块，这边是「顶行（主题标签 +
+ * 当前名）+ 扁平方片横滑条 + 两条透明步进行 + 沉底的『全部设置』行」——
+ * 四行的左沿同一条 16px 基准线，右侧件（当前名 / 胶囊 / 箭头）同一条右基准线。
+ * ------------------------------------------------------------------------- */
+:where(html.is-narrow) .settings-menu.is-narrow-sheet {
+  position: fixed;
+  top: auto;
+  /* 左右各留 --workspace-pad：不再是「贴死屏幕边、只有上缘圆角」的面板 */
+  right: var(--workspace-pad);
+  /* 底部落到 --workspace-pad + 底部安全区（2026-12-12 收口）：浮层打开时胶囊整条
+     隐藏（ActivityBar 的 is-capsule-hidden），不必再为它让出 66px 的悬空缝。 */
+  bottom: calc(var(--workspace-pad) + env(safe-area-inset-bottom));
+  left: var(--workspace-pad);
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕（上沿让 --workspace-pad、下沿让安全区） */
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom));
+  /* 四周统一 14px（结构 1）：三段都贴同一条 14px 内衬基准线，左右不再单独 16。 */
+  padding: 14px;
+  /* 纵列布局：组件区 / 顶行 / 色片条 / 两行步进 / 全部设置 依次往下排 */
+  display: flex;
+  flex-direction: column;
+  /* 与组件菜单同一份材质（2026-12-11 Step 2.8，孪生段在 ComponentsMenu.vue，四处对齐的
+     完整理由写在那边）：--bg-sidebar-solid 实底 / 不画描边 / --island-radius 圆角 /
+     `0 12px 28px rgba(0,0,0,.28)` 纯黑扩散影 —— 与文件抽屉逐字相同。
+     --menu-shadow 也不再用（首层 0 0 1px 是给贴锚点的小下拉定轮廓的，半屏面板上是一圈多余描边）。 */
+  border: none;
+  outline: none;
+  border-radius: var(--island-radius);
+  background: var(--bg-sidebar-solid);
+  /* 实底面 + 半屏尺寸：毛玻璃在这里只剩每帧的后背采样开销（见组件菜单那段） */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  /* 从图标栏上方长出来（贴底），而不是从齿轮那一角飞入 */
+  transform-origin: bottom center;
+  /* 窄屏是「换了一种容器」，不是同一枚浮层从齿轮那一角位移过来 —— 参与 View Transition
+     会在动画首帧闪一下（且那条动画的 origin 钉在 right top，与悬浮岛完全相反） */
+  view-transition-name: none;
+  visibility: visible;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* 图标栏若真被翻到顶上（`narrowCollapseSide === 'top'`，当前恒为 'bottom'）：
+   整块岛改从上沿落位（顶部留白 + 顶部安全区）、下沿回 auto。与上面那条成对、互斥。 */
+:where(html.is-narrow) .settings-menu.is-narrow-sheet.is-fold-top {
+  top: calc(var(--workspace-pad) + env(safe-area-inset-top));
+  bottom: auto;
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top));
+}
+
+/* 入场：从下往上抬一小段（覆盖 `.settings-menu--ready` 那条 scale(0.92) 的桌面动画） */
+:where(html.is-narrow) .settings-menu.is-narrow-sheet.settings-menu--ready {
+  animation: settings-sheet-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes settings-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* ---- 第一排：3 等分扁平工具条（Codeforces / 倒计时 / 设置）----
+   36px 高、8px 圆角、rgba(128,128,128,.12) 统一浅底；图标 + 文字居中，
+   三列等宽 gap 6，底部 14px 接主题区。 */
+.settings-sheet__comps {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.settings-sheet__comp {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: none;
+  outline: none;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.12);
+  color: var(--menu-text);
+  font-family: var(--font-sans, system-ui);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.12s ease;
+}
+
+/* 按下反馈：同一套灰再压深一档（0.12 → 0.18），不用蓝色 hover */
+.settings-sheet__comp:active {
+  background: rgba(128, 128, 128, 0.18);
+}
+
+.settings-sheet__comp-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--text);
+}
+
+.settings-sheet__comp-label {
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 第二排顶行：左对齐合排「主题 · 当前主题名」----
+   22px 高、下面空 6px 接 10 列色板；三项基线对齐，不再两端分散。 */
+.settings-sheet__head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  height: 22px;
+  margin-bottom: 6px;
+}
+
+/* 标签：12.5px 主文字色 85% —— 与右侧主题名同一档字号，层级靠颜色区分。 */
+.settings-sheet__label {
+  overflow: hidden;
+  color: var(--menu-text);
+  font-family: var(--font-sans, system-ui);
+  font-size: 12.5px;
+  line-height: 1.2;
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+/* 中点：12px 次级色，只做「主题」与当前名之间的分隔 */
+.settings-sheet__dot {
+  color: var(--menu-muted);
+  font-family: var(--font-sans, system-ui);
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* 当前主题名：随选中实时变（数据源与色片的 is-on 同一个 ref，见 currentThemeLabel）。
+   12.5px 次级色，紧跟在「主题 ·」后面同一行左对齐排布。
+   超长截断 —— 十套主题名都短，但换语言不保证，溢出时宁可省略号也不能顶破这一行。 */
+.settings-sheet__current {
+  overflow: hidden;
+  color: var(--menu-muted);
+  font-family: var(--font-sans, system-ui);
+  font-size: 12.5px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- 主题：10 列等宽铺满，每列一枚 28px 透明触控钮 + 20px 扁平色片 ----
+   等宽网格从左内衬线一直铺到右内衬线，不再横滑、不再在右侧留出 1/3 空白；
+   `minmax(0, 1fr)` 让极窄屏（< 320px）自然压缩、绝不溢出。触控钮 28px 高
+   （片 20 + 上下各 4），横向零内衬，热区仍 ≥ 24。 */
+.settings-sheet__swatches {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+}
+
+.settings-sheet__chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 28px;
+  padding: 4px 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 色片：占满所在列，20px 高、5px 微圆角，填主题**真实底色**（见 themeDisc）。
+   常态一圈 1px 中性灰内描边：纯黑片在深色岛面上、纯白片在浅色岛面上都靠它托出
+   轮廓；128,128,128 是只描述「半透明灰」的字面量，不是任何主题的语义色。 */
+.settings-sheet__disc {
+  width: 100%;
+  height: 20px;
+  border-radius: 5px;
+  box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.28);
+  transition: transform 0.12s ease;
+}
+
+.settings-sheet__chip:active .settings-sheet__disc {
+  transform: scale(0.88);
+}
+
+/* 选中：不换底、不换字色 —— 只给色片边缘一圈克制的强调环：先 1.5px 底色缝把
+   片从岛面上切下来，再 1.5px 强调色紧贴片沿，最多只外扩 1.5px；不再是 3px 的
+   大环，也不向左侧吃出对齐线。 */
+.settings-sheet__chip.is-on .settings-sheet__disc {
+  box-shadow:
+    inset 0 0 0 1.5px var(--bg-sidebar-solid),
+    0 0 0 1.5px var(--accent);
+}
+
+/* ---- 第三排：2 列单行紧凑步进条（缩放 / 字号）----
+   两块各是一枚 36px 扁平浅灰块（与第一排按钮同高、同圆角、同底色），块内直接摆
+   内联步进组 —— 不嵌套第二层灰胶囊；两列 gap 8，从左内衬线铺到右内衬线。 */
+.settings-sheet__rows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.settings-sheet__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 4px 0 12px;
+  border-radius: 8px;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+/* 行标签：12.5px 次级色，短文案（缩放 / 字号）单行不折。 */
+.settings-sheet__row-label {
+  overflow: hidden;
+  color: var(--text-muted, var(--menu-muted));
+  font-family: var(--font-sans, system-ui);
+  font-size: 12.5px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 内联步进组：不带底色，直接贴在灰块右端（灰块本身就是唯一的表面） */
+.settings-sheet__stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+/* ± 两颗：26×28 热区、默认透明、6px 圆角。图标（11px / stroke 1.6）由 AppIcon 出，
+   等粗等大 —— 用 `—` 与 `+` 两个字符在中文等宽字体里字重不齐，减号还偏上。 */
+.settings-sheet__step {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--menu-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+}
+
+.settings-sheet__step:active:not(:disabled) {
+  background: rgba(128, 128, 128, 0.18);
+  color: var(--menu-text);
+}
+
+/* 到头了（缩放已在 100% / 150%，字号已到区间两端）：淡下去且按下无反应。
+   判据来自表里的 `canStep`，与 `step()` 用的是同一份档位表 —— 不会「看着能点、点了不动」。 */
+.settings-sheet__step:disabled {
+  opacity: 0.32;
+  cursor: default;
+}
+
+/* 读数：36px 定宽 + 等宽数字，摇杆在中缝不跳字。 */
+.settings-sheet__value {
+  min-width: 36px;
+  color: var(--text-primary, var(--menu-text));
+  font-family: var(--font-sans, system-ui);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  line-height: 1;
+  text-align: center;
+}
+
 </style>

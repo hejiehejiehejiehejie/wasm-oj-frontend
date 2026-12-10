@@ -16,6 +16,9 @@ export default {
       lock: '锁定（隐藏外框）',
       unlock: '解锁（恢复外框与操作）',
       unlockShort: '解锁',
+      /* 窄屏胶囊态的两颗动作（2026-12-10 Step 3）：抬头那颗「收起」与胶囊本身的可点标题 */
+      collapse: '收起为胶囊',
+      expand: '展开倒计时',
       close: '关闭窗口',
       hours: '时',
       minutes: '分',
@@ -59,6 +62,8 @@ export default {
       lock: 'Lock (hide frame)',
       unlock: 'Unlock (restore frame and controls)',
       unlockShort: 'Unlock',
+      collapse: 'Collapse to pill',
+      expand: 'Expand countdown',
       close: 'Close window',
       hours: 'h',
       minutes: 'm',

@@ -16,7 +16,7 @@
  *
  * 【写就一定经过原有单一出口】这里没有一个字面量 localStorage 键：
  * - 编辑器偏好 → `services/editorSettings.js` 的 setEditorSetting
- * - 侧边栏位置 / 窄屏折叠方向 / 缩放 → `services/shellSettings.js`
+ * - 侧边栏位置 / 缩放 → `services/shellSettings.js`
  * - 模板开关 → `services/fileTemplates.js`
  * 所以菜单改完，**设置面板里同一行立刻跟着变**（读的是同一份 ref），不需要同步代码。
  *
@@ -29,7 +29,7 @@
  * - `switch`：二值，一级行末尾就是那只开关，点整行翻面。适合的正是「启用模板」这类
  *   本身就是「开或不开」语义的项。
  * - `toggle`：两档一键切换，行尾一颗钮显示当前档（如「‹ 左侧」），点一下翻到另一档
- *   —— 侧边栏位置与窄屏折叠方向用这个（2026-10-30 起，原先是 radio 二级：两档的切换
+ *   —— 侧边栏位置用这个（2026-10-30 起，原先是 radio 二级：两档的切换
  *   是「当场就想改」的动作，多开一层子菜单反而绕）。
  * - `radio`：点开二级子菜单再选。主题（十档色卡）与「设置分类」仍用它 —— 档位多、
  *   一排放不下才需要一层二级；两档的项一律走上面的 `toggle`，别退回去。
@@ -37,6 +37,8 @@
  *   调缩放 / 换主题这类动作常常要连着试几次，关掉反而碍事。要连菜单一起收的行
  *   （「设置分类」—— 它把人送到设置面板去）在表里标 `closes: true`。
  * - `stepper`：数值 ±1，缩放那样有档位的用 radio，只有字号这个连续量用它。
+ *   这种行可以再带一个 `canStep(delta)`（2026-12-11 窄屏快捷设置要画禁用态时才用得上）：
+ *   「此刻还能不能往这个方向挪一格」，缺省视为能 —— 判据留在表里，组件不自己算区间。
  * - `cloud`：二级不是档位列表而是**一个小表单**（填用户名 → 导入 / 登录 → 取码后原地变
  *   验证码那一步）。只有「同步设置」这一行用它（这一行在菜单里叫「同步设置」，进了设置
  *   面板那一栏仍叫「云端同步」，2026-10-11 用户定的，见 i18n 的 `menu.cloudSync`）：它是
@@ -51,13 +53,9 @@ import { UI_SCALE_OPTIONS } from '../composables/useUiScale.js'
 import {
   CASE_VIEWS,
   caseView,
-  isNarrowLayout,
-  NARROW_COLLAPSE_SIDES,
   PANEL_POSITIONS,
-  narrowCollapseSide,
   panelPosition,
   setCaseView,
-  setNarrowCollapseSide,
   setPanelPosition,
   uiScalePref,
 } from './shellSettings.js'
@@ -127,8 +125,13 @@ export const SETTINGS_MENU_ROWS = [
     id: 'theme',
     kind: 'radio',
     labelKey: 'settings.appearance.theme.label',
-    // 档位表复用的就是设置面板那个下拉的两档（editorOptions.js 的 THEMES）
-    options: () => THEMES.map(({ id, labelKey }) => ({ id, labelKey })),
+    /**
+     * 档位表复用的就是设置面板那个下拉的两档（editorOptions.js 的 THEMES）。
+     * `swatch` 一并带出来（2026-12-11 Step 2.6）：窄屏快捷设置要在这十档胶囊左侧各画
+     * 一颗 8px 色点，那是「换个配色」在手机上唯一能一眼分辨的线索；桌面二级的色卡
+     * 用不到它，多带一个数组只是多一份引用，不另开一张查表。
+     */
+    options: () => THEMES.map(({ id, labelKey, swatch }) => ({ id, labelKey, swatch })),
     current: () => editorSettings.value.theme,
     select: (id) => setEditorSetting('theme', id),
   },
@@ -140,6 +143,12 @@ export const SETTINGS_MENU_ROWS = [
     labelKey: 'settings.appearance.uiScale.label',
     value: () => scaleLabel(uiScalePref.value),
     step: stepUiScale,
+    // 到两端了没有：窄屏那两张卡片的 ± 要画禁用态（灰掉、按下无反应）。判据与 step
+    // 用的是同一份档位表 / 区间，所以「点了没反应」与「看着像能点」不会分叉。
+    canStep: (delta) => {
+      const index = UI_SCALE_OPTIONS.indexOf(uiScalePref.value)
+      return index >= 0 && UI_SCALE_OPTIONS[index + delta] !== undefined
+    },
   },
   {
     id: 'fontSize',
@@ -147,6 +156,11 @@ export const SETTINGS_MENU_ROWS = [
     labelKey: 'settings.appearance.fontSize.label',
     value: () => editorSettings.value.fontSize,
     step: stepFontSize,
+    canStep: (delta) => {
+      const [min, max] = EDITOR_SETTING_RANGES.fontSize ?? [8, 40]
+      const next = editorSettings.value.fontSize + delta
+      return next >= min && next <= max
+    },
   },
   {
     // 两档一键切换：行尾一颗钮显示当前档，点一下翻到另一档（SettingsMenu 的 trigger
@@ -159,22 +173,9 @@ export const SETTINGS_MENU_ROWS = [
     select: (id) => setPanelPosition(id),
   },
   {
-    // 只在窄屏（手机 / 平板竖屏）出现：折叠后的图标栏贴工作区下沿还是上沿。
-    // 宽屏上这一项是**空转**的（折叠后是竖条，没有上下之分），所以整行跟着窄屏判据显隐
-    // （2026-10-13 用户要求；判据见 shellSettings.js 的 isNarrowLayout，设置面板那一栏同一口径）。
-    // 注意别把它当成「hide 掉一个动作」：值本身照旧持久化 / 走云端同步，只是宽屏不给入口。
-    // 两档一键切换，与「侧边栏位置」同一种控件（2026-10-30 起，原先是 radio 二级）。
-    id: 'narrowCollapseSide',
-    kind: 'toggle',
-    when: () => isNarrowLayout(),
-    labelKey: 'settings.appearance.narrowCollapseSide.label',
-    options: () => NARROW_COLLAPSE_SIDES,
-    current: () => narrowCollapseSide.value,
-    select: (id) => setNarrowCollapseSide(id),
-  },
-  {
     // 评测样例视图（2026-11-19 用户要求加进设置菜单）：卡片流 / 分项标签两档一键切换。
     // 档位表与设置面板「外观」那颗段钮共用 CASE_VIEWS，改完 TestPanel 当场换壳。
+    // （原先排在它前面的「窄屏折叠方向」一行已于 2026-12-11 删除：折叠栏固定贴底。）
     id: 'caseView',
     kind: 'toggle',
     labelKey: 'settings.appearance.caseView.label',

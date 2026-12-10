@@ -116,11 +116,8 @@ import {
   CASE_VIEWS,
   caseView,
   isNarrowLayout,
-  NARROW_COLLAPSE_SIDES,
   PANEL_POSITIONS,
-  narrowCollapseSide,
   setCaseView,
-  setNarrowCollapseSide,
 } from '../services/shellSettings.js'
 import {
   CURSOR_BLINKINGS,
@@ -271,6 +268,10 @@ const EDITOR_GROUPS = [
         key: 'wordWrap',
         labelKey: 'settings.editor.wordWrap.label',
         hintKey: 'settings.editor.wordWrap.hint',
+        // 窄屏下题解强制换行（见 services/editorOptions.js 的 effectiveWordWrap）：
+        // 存档值与实际值会不一致，得当面说清，否则用户会以为这条开关坏了。
+        // 只在窄屏多出这一行，宽屏的 DOM 与文案一字不变。
+        narrowHintKey: 'settings.editor.wordWrap.hintNarrow',
         control: 'select',
         options: WRAP_MODES,
       },
@@ -475,7 +476,8 @@ const CODE_IMAGE_ROWS = [
  * 2026-10-12 收进 APPEARANCE_ROWS、与主题和「代码图片」共用一个循环：「代码图片」那组要摆在
  * 这一栏**末尾**（外观栏原本就有的那几行在前），拆成两段循环就得把行模板抄两遍。
  * 差异（取值 / 落值 / 选项显示名）由 rowValue / rowSelect / rowOptionLabel 分流。
- * 现有七条：界面缩放 / 界面语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图 / 全屏状态栏。
+ * 现有六条：界面缩放 / 界面语言 / 侧边栏位置 / 评测样例视图 / 全屏状态栏。
+ * （2026-12-11 删掉「窄屏折叠方向」——窄屏折叠栏已固定贴底，那一项从两处设置入口一并摘除。）
  */
 const SHELL_ROWS = [
   {
@@ -517,30 +519,12 @@ const SHELL_ROWS = [
     },
   },
   {
-    // 窄屏（手机 / 平板竖屏）下折叠后图标栏贴上边还是下边。与「侧边栏位置」正交：
-    // 那个管左右、这个管上下；宽屏改它看不出效果（折叠后是竖条，没有上下之分），
-    // 所以整行只在窄屏出现（2026-10-13 用户要求，`when` 见下面的 appearanceRows；
-    // 设置菜单那一行同一判据）。值本身照旧持久化 / 走云端同步，只是宽屏不给入口。
-    // 这里不接 props / emits：状态是那个模块的单例，读写都走它自己。
-    // 两段式一键切换（2026-10-30 起，原先是下拉），与「侧边栏位置」同一种控件。
-    key: 'narrowCollapseSide',
-    when: () => isNarrowLayout(),
-    labelKey: 'settings.appearance.narrowCollapseSide.label',
-    hintKey: 'settings.appearance.narrowCollapseSide.hint',
-    control: 'toggle',
-    options: NARROW_COLLAPSE_SIDES,
-    readValue: () => narrowCollapseSide.value,
-    onSelect: (raw) => setNarrowCollapseSide(raw),
-  },
-  {
     // 「评测样例」面板的列表面孔：卡片流 / 分项标签（2026-11-19）。
     // 原先它是样例面板页头右上角的一颗图标钮，同日用户要求挪到「设置 › 外观」、排在
     // 「侧边栏位置」下方 —— 这是「这块面板长什么样」的偏好，不是每次都要顺手点的动作。
     // 值住在 services/shellSettings.js 的 cp.caseView（TestPanel 读的是同一个 ref，
     // 改完当场换，不必重开面板）；档位表也从那里 import，与侧边栏位置同一体例。
-    // 排在 SHELL_ROWS 末尾而不是紧跟 panelPosition：「窄屏折叠方向」是那一条的窄屏分支，
-    // 两者挨着更好读；它在宽屏整行不摆（见上面那行 when），于是宽屏上这一行照样紧贴
-    // 「侧边栏位置」。
+    // （原先紧跟其后的「窄屏折叠方向」一行已于 2026-12-11 删除：窄屏折叠栏固定贴底。）
     key: 'caseView',
     labelKey: 'settings.appearance.caseView.label',
     hintKey: 'settings.appearance.caseView.hint',
@@ -560,7 +544,7 @@ const SHELL_ROWS = [
   },
 ]
 
-// 「外观」是独立的一级分类：顺序为 主题 → 界面缩放 · 界面语言 · 侧边栏位置 · 窄屏折叠方向
+// 「外观」是独立的一级分类：顺序为 主题 → 界面缩放 · 界面语言 · 侧边栏位置
 // · 评测样例视图 · 全屏状态栏 → 「代码图片」三条。
 // 字体大小本来就只对代码区有意义，已挪去「编辑器 › 字体」（见 EDITOR_GROUPS）。
 // 除了那几条外壳偏好，其余行仍是 editorSettings 的键，所以照搬编辑器那套行渲染
@@ -593,7 +577,8 @@ const currentAmbient = computed(() => getThemeAmbient(props.settings.theme))
 /**
  * 此刻要画的那几行 = 表里通过 `when` 的那些（与设置菜单 `SETTINGS_MENU_ROWS` 同一套口径，
  * 只是那边由 SettingsMenu.vue 过滤、这里由本组件过滤）。
- * 目前只有「窄屏折叠方向」一行有条件：宽屏上它是空转的、整行不摆（见 SHELL_ROWS）。
+ * 目前只有「背景微光」一行有条件：主题不支持微光时整行不摆（见 SHELL_ROWS）。
+ * （原先「窄屏折叠方向」也走这条，2026-12-11 随那一行一起删除了。）
  * ⚠️ 判据必须是**响应式**的读法：`isNarrowLayout()` 底层是一个 ref（旋屏当场变），
  * 写成模块级常量或每次现查 `matchMedia` 会让这一栏把首帧的答案缓存住。
  */
@@ -2919,7 +2904,7 @@ function resetSmartKeysCorpus() {
         <p class="setting-group__note">{{ t('settings.workspace.note') }}</p>
       </section>
 
-      <!-- 外观：主题、六条界面偏好（缩放 / 语言 / 侧边栏位置 / 窄屏折叠方向 / 评测样例视图 /
+      <!-- 外观：主题、五条界面偏好（缩放 / 语言 / 侧边栏位置 / 评测样例视图 /
            全屏状态栏），末尾是「代码图片」那三条。
            除五条界面偏好各有出口外，其余行都是 editorSettings 的键，与编辑器组同源。
            字体大小已挪去编辑器组。 -->
@@ -3004,6 +2989,13 @@ function resetSmartKeysCorpus() {
                   </button>
                 </span>
                 <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
+                <!-- 只给「窄屏与存档值不一致」的那一行用（目前只有自动换行），宽屏不渲染 -->
+                <span
+                  v-if="row.narrowHintKey && isNarrowLayout()"
+                  class="setting-row__hint"
+                >
+                  {{ t(row.narrowHintKey) }}
+                </span>
               </span>
 
               <span class="setting-row__control">
@@ -3110,7 +3102,7 @@ function resetSmartKeysCorpus() {
                   <AppIcon name="chevron" :size="12" class="select__chevron" />
                 </span>
 
-                <!-- 两档一键切换（侧边栏位置 / 窄屏折叠方向）：一颗钮显示当前档（如「左侧」），
+                <!-- 两档一键切换（侧边栏位置）：一颗钮显示当前档（如「左侧」），
                      点一下翻到另一档，没有下拉这一层。 -->
                 <button
                   v-else-if="row.control === 'toggle'"
@@ -3174,6 +3166,13 @@ function resetSmartKeysCorpus() {
                   <span class="setting-row__label">{{ t(row.labelKey) }}</span>
                 </span>
                 <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
+                <!-- 只给「窄屏与存档值不一致」的那一行用（目前只有自动换行），宽屏不渲染 -->
+                <span
+                  v-if="row.narrowHintKey && isNarrowLayout()"
+                  class="setting-row__hint"
+                >
+                  {{ t(row.narrowHintKey) }}
+                </span>
               </span>
 
               <span class="setting-row__control">
@@ -5427,7 +5426,7 @@ function resetSmartKeysCorpus() {
   color: var(--text-dim);
 }
 
-/* 两档一键切换（侧边栏位置 / 窄屏折叠方向）：纯扁平 28px / 4px 控件 */
+/* 两档一键切换（侧边栏位置）：纯扁平 28px / 4px 控件 */
 .toggle-seg {
   display: inline-flex;
   align-items: center;

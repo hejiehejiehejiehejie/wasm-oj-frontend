@@ -44,11 +44,20 @@ import SettingsMenu from './SettingsMenu.vue'
 import { t } from '../i18n/index.js'
 import { onViewportChange } from '../composables/useMobileKeyboard.js'
 import { useGearSpin } from '../composables/useGearSpin.js'
-import { panelPosition } from '../services/shellSettings.js'
+import { isNarrowLayout, panelPosition } from '../services/shellSettings.js'
 import { beginTestsPaneDrag, consumeTestsPaneDragClick } from '../services/testsPaneDrag.js'
 
-const { panels, pillTitle, testsDocked, togglePanel, settings, components, collapse, compact } =
-  inject('sidebarTabs')
+const {
+  panels,
+  pillTitle,
+  testsDocked,
+  togglePanel,
+  settings,
+  toggleSettings,
+  components,
+  collapse,
+  compact,
+} = inject('sidebarTabs')
 
 // 齿轮点一下转 120°（2026-11-12 用户要求，时长与曲线见 useGearSpin 头注释）。
 // 绑在图标上而不是按钮上：按钮还有「填亮＝设置页签开着」的蓝底，别跟着转。
@@ -108,6 +117,17 @@ function toggleMenu() {
   }
   // 转一格：开、关都转。拦掉的那一发不算（什么都没变，见 useGearSpin 头注释）
   spinGear()
+  // 窄屏（2026-12-10）：齿轮直达编辑区里的设置页签，不再弹 Quick Settings 浮层。
+  // 抽屉盖着编辑区，所以「开设置」这一步同时要把抽屉收起来 —— 否则用户点完还是只看见抽屉。
+  // 再点一次＝收掉设置页签、回到刚才那个文件（与旧行为一致），此时不动抽屉。
+  if (isNarrowLayout()) {
+    // ⚠️ 脚本里这几个是 computed（provide 下发的原样是 ref），必须 .value 取；
+    // 而「开关」是 Sidebar 单独下发的一个函数（toggleSettings），不在 settings 对象里
+    const opening = !settings.value.active
+    toggleSettings()
+    if (opening) collapse.value.toggle()
+    return
+  }
   if (menuAnchor.value) {
     closeMenu()
     return
@@ -309,6 +329,16 @@ function measureRow() {
  */
 const iconOnly = computed(() => (narrowRow.value ? !rowRoomy.value : compact.value))
 
+/**
+ * 整枚胶囊能不能按（窄屏 + 非代码文件时不能，见 Sidebar 的 testsBlocked）。
+ *
+ * 胶囊是**一颗 toggle**，它唯一的动作就是「翻到另一段」；另一段被禁用时这一发必然落空
+ * （Sidebar.togglePanel 里 `next` 找不到就 return）。与其让用户点了一下什么都没发生，
+ * 不如把它标成禁用 —— 文案此时也换成了原因（见 Sidebar 的 pillTitle）。
+ * 宽屏 / 代码文件下 blocked 恒为空，这一档不会出现。
+ */
+const pillBlocked = computed(() => panels.value.some((panel) => panel.blocked))
+
 // ------------------------------------------------------------ 页头图标尺寸
 // 两颗独立钮（组件 / 设置）**同一个 size** 就好。
 //
@@ -357,6 +387,7 @@ const HEAD_ICON_SIZE = 19
       :data-active="activePanelId"
       :title="pillTitle"
       :aria-label="pillTitle"
+      :disabled="pillBlocked || undefined"
       @pointerdown="onPillPointerDown"
       @click="onPillClick"
     >
@@ -367,10 +398,11 @@ const HEAD_ICON_SIZE = 19
         v-for="panel in panels"
         :key="panel.id"
         class="sidebar-switcher__seg"
-        :class="{ 'is-active': panel.active, 'is-detached': panel.detached }"
+        :class="{ 'is-active': panel.active, 'is-detached': panel.detached, 'is-blocked': panel.blocked }"
         :data-panel="panel.id"
         :data-current="panel.active ? 'true' : null"
         :data-detached="panel.detached ? 'true' : null"
+        :data-blocked="panel.blocked ? 'true' : null"
       >
         <!-- 图标跟着「这一段是不是当前面板」走：资源管理器开着时是掀盖的文件夹
              （`folder-open`），收起时是合着的 `folder`（2026-11-12 用户要求）。
@@ -621,6 +653,26 @@ const HEAD_ICON_SIZE = 19
 
 .sidebar-switcher.is-compact .sidebar-switcher__seg[data-panel='tests']::after {
   opacity: 0;
+}
+
+/* 禁用段（窄屏 + 非代码文件，见 Sidebar 的 testsBlocked）：视觉与 is-detached 同一档，
+   但不画拖出口的六点把手、光标也不是 grab —— 这一段此刻既不能点也不能拖。
+   选择器写到 (0,3,0) 是为了压住上面那条 `[data-panel='tests']:not(.is-detached)` 的 grab 光标
+   （同为 (0,3,0)，靠源码顺序在后取胜）。 */
+.sidebar-switcher__seg[data-panel='tests'].is-blocked {
+  color: var(--text-faint);
+  opacity: 0.56;
+  cursor: default;
+  touch-action: auto;
+}
+
+.sidebar-switcher__seg[data-panel='tests'].is-blocked::after {
+  content: none;
+}
+
+/* 胶囊整枚禁用时也不该给出「可按」的光标 */
+.sidebar-switcher__pill:disabled {
+  cursor: default;
 }
 
 /* 「文件」段的文件夹：Lucide 的 folder 墨迹在 24 viewBox 里是 y 3→20，重心只比网格中心

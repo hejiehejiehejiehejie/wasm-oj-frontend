@@ -15,6 +15,9 @@ export default {
       menu: {
         title: '组件',
         empty: '尚无组件，可在「设置 › 应用 › 组件」中安装。',
+        /* 窄屏 Bottom Sheet 右上那颗 ×（2026-12-10）。与设置菜单同一颗钮，各域各存一份词，
+           免得两个菜单为了一个字互相 import。 */
+        close: '关闭',
       },
       /**
        * 折叠图标栏（ActivityBar）的右键菜单。只在「非窄屏 + 鼠标」下弹（触屏没有右键）。
@@ -35,6 +38,7 @@ export default {
       menu: {
         title: 'Components',
         empty: 'No components installed — add them in Settings › App › Components.',
+        close: 'Close',
       },
       bar: {
         menuLabel: 'Activity bar menu',

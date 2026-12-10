@@ -1,6 +1,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue'
 
 import { pushBackLayer } from '../services/backStack.js'
+import { isNarrowLayout } from '../services/shellSettings.js'
 import { appViewportBox, onViewportChange, swallowGestureTail } from './useMobileKeyboard.js'
 
 /**
@@ -231,8 +232,15 @@ export function usePopoverLayer({
      * `swallowGestureTail()`（鼠标 + 触屏同一口径）：把这一发手势的收尾整段吞掉
      * （含 Monaco 的 Tap 那条路），详见 useMobileKeyboard 里的说明。
      * 下一发新手势照常，不会变成「点了没反应」。
+     *
+     * ⚠️ **窄屏落在图标栏上的那一发必须放行**（2026-12-11）：窄屏的遮罩已经下沿让出了
+     * 常驻图标栏（见 MenuScrim.vue 文件头），那四颗入口就在遮罩外面 —— 点它们的**意图**
+     * 正是「切面板 / 换菜单」，不属于上面那条「底下的业务逻辑」。吞掉的话收菜单与切面板
+     * 被拆成两下（实测：点「文件」第一下只关菜单，第二下才开抽屉）。
+     * 只认窄屏：宽屏那条 44px 竖条照旧被遮罩盖住，点它仍是「点外部只收菜单」。
      */
-    swallowGestureTail()
+    const onActivityBar = Boolean(event.target?.closest?.('.activity-bar'))
+    if (!(onActivityBar && isNarrowLayout())) swallowGestureTail()
     dismiss()
   }
 

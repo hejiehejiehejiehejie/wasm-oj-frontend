@@ -57,7 +57,7 @@ const props = defineProps({
    */
   panelPosition: { type: String, default: 'left' },
 })
-const emit = defineEmits(['select'])
+const emit = defineEmits(['select', 'close-panel'])
 
 /**
  * 「评测」格是拖出口（2026-11-19 用户口径：去掉「在编辑区打开」按钮，拖它进编辑区
@@ -68,12 +68,28 @@ const emit = defineEmits(['select'])
  * 再拖只会走一遍「发现岛已开着 → 把侧栏翻回文件」的空动作。
  */
 function onPanelPointerDown(event, panel) {
+  // ⚠️ 2026-12-11 修：这里原先有一句 `if (isNarrowLayout()) return`，本意是「窄屏点按语义
+  // 变成开关，不必再展开侧栏」，却把**拖动出口**一起禁掉了 —— 用户报「从折叠后的侧边栏
+  // 拖评测岛到编辑区失效」就是它（按下即返回，`beginTestsPaneDrag` 根本没执行，连跟手的
+  // 幽灵都不会出现）。点按与拖动本来不冲突：没越过 5px 阈值时 `onUp` 不结算落点、也不吞
+  // click，click 照常走 `onPanelClick` → `emit('select')` → App 的窄屏开关分支。
+  if (panel.blocked) return
   if (panel.id === 'tests' && !panel.detached) beginTestsPaneDrag(event, 'sidebar')
 }
 
-function onPanelClick(id) {
+function onPanelClick(id, panel) {
+  if (panel?.blocked) return
   if (consumeTestsPaneDragClick()) return
   emit('select', id)
+}
+
+/** 窄屏胶囊里的短标签（2026-12-12 全屏画布重构）：胶囊是悬浮件，长名「资源管理器 /
+ *  评测样例」会把它撑爆 —— 段位短标签那一档（explorerShort / testsShort，即「文件 / 评测」）
+ *  正是为此准备的。桌面不渲染标签（display: none），只有窄屏走到这里。 */
+function narrowLabel(panel) {
+  if (panel.id === 'explorer') return t('app.sidebar.explorerShort')
+  if (panel.id === 'tests') return t('app.sidebar.testsShort')
+  return panel.label
 }
 
 // ------------------------------------------------------------ 图标尺寸
@@ -134,7 +150,13 @@ function toggleMenu() {
   }
   // 与侧栏页头那颗同一个动作、同一套时长曲线（见 useGearSpin）
   spinGear()
-  menuAnchor.value = menuAnchor.value ? null : menuButton.value?.getBoundingClientRect() ?? null
+  const opening = !menuAnchor.value
+  // 窄屏（2026-12-10 Step 2）：齿轮弹的是**底部快捷设置面板**（SettingsMenu 在窄屏渲染成
+  // 全宽 Sheet）。抽屉占 86% 宽还压着遮罩，与面板不可同时在场 —— 1-tap 互斥：先收抽屉。
+  // （Step 1 曾让窄屏齿轮直达设置页签；Step 2 把快捷设置做成 Sheet 之后那条捷径取消了 ——
+  //  面板底部的「打开设置面板…」才是去设置页的那一步。）
+  if (opening && isNarrowLayout()) emit('close-panel')
+  menuAnchor.value = opening ? menuButton.value?.getBoundingClientRect() ?? null : null
 }
 
 function closeMenu() {
@@ -146,7 +168,10 @@ function toggleCompMenu() {
     suppressCompOpen = false
     return
   }
-  compMenuAnchor.value = compMenuAnchor.value ? null : compMenuButton.value?.getBoundingClientRect() ?? null
+  const opening = !compMenuAnchor.value
+  // 窄屏：抽屉与这枚菜单 1-tap 互斥（理由见 toggleMenu 里那条）
+  if (opening && isNarrowLayout()) emit('close-panel')
+  compMenuAnchor.value = opening ? compMenuButton.value?.getBoundingClientRect() ?? null : null
 }
 
 function closeCompMenu() {
@@ -248,12 +273,21 @@ function onBarMenuSelect(id) {
  * 那条通栏一共 40px 高、四枚并排刚好，再挂几枚会把两个面板入口挤到边上。
  */
 const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.value))
+
+/**
+ * 窄屏形态（响应式）。只服务一件事：文件抽屉 / 合一浮层打开时给 `<nav>` 挂
+ * `is-capsule-hidden` 整条隐藏 —— 抽屉看 App.vue 的 v-show，浮层在这里收口。
+ * ⚠️ 只藏 `<nav>` 本身：SettingsMenu / ComponentsMenu / MenuScrim 都已 Teleport 到
+ * body，display: none 不会连带卸载它们（浮层与暗遮罩照常活着）。
+ */
+const isNarrow = computed(() => isNarrowLayout())
 </script>
 
 <template>
   <nav
     class="activity-bar"
     :data-side="panelPosition === 'right' ? 'right' : 'left'"
+    :class="{ 'is-capsule-hidden': isNarrow && Boolean(menuAnchor || compMenuAnchor) }"
     :aria-label="t('app.sidebar.switcherLabel')"
     @contextmenu="onBarContextMenu"
   >
@@ -273,16 +307,33 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
         :key="panel.id"
         type="button"
         class="activity-bar__item"
-        :class="{ 'is-active': panel.active, 'is-detached': panel.detached }"
+        :class="{ 'is-active': panel.active, 'is-detached': panel.detached, 'is-blocked': panel.blocked }"
         :data-panel="panel.id"
         :data-detached="panel.detached ? 'true' : null"
-        :title="panel.detached ? t('app.sidebar.dockTests') : panel.label"
-        :aria-label="panel.detached ? t('app.sidebar.dockTests') : panel.label"
+        :data-blocked="panel.blocked ? 'true' : null"
+        :disabled="panel.blocked || undefined"
+        :title="
+          panel.blocked
+            ? t('tests.panel.runBlocked')
+            : panel.detached
+              ? t('app.sidebar.dockTests')
+              : panel.label
+        "
+        :aria-label="
+          panel.blocked
+            ? t('tests.panel.runBlocked')
+            : panel.detached
+              ? t('app.sidebar.dockTests')
+              : panel.label
+        "
         :aria-pressed="panel.active"
         @pointerdown="onPanelPointerDown($event, panel)"
-        @click="onPanelClick(panel.id)"
+        @click="onPanelClick(panel.id, panel)"
       >
         <AppIcon :name="panel.icon" v-bind="iconOptics(panel.icon)" />
+        <!-- 窄屏胶囊里的短标签（「文件 / 评测」）：桌面 display:none，见样式表窄屏段。
+             aria-label 仍是全称（无障碍读法不变），这颗 span aria-hidden。 -->
+        <span class="activity-bar__label" aria-hidden="true">{{ narrowLabel(panel) }}</span>
       </button>
 
       <!-- 固定格（右键菜单里勾上的组件）：点一下＝打开那个组件，与组件菜单里点它是同一件事。
@@ -304,12 +355,15 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
       </button>
 
       <!-- 上簇最后一格：「组件」菜单入口（2026-10-22 从上簇第三格挪到这里）。
-           它永远压在簇尾 —— 固定格再多也是排在它前面。 -->
+           它永远压在簇尾 —— 固定格再多也是排在它前面。
+           ⚠️ 窄屏（2026-12-12 全屏画布重构）这颗**整颗隐藏**（--comp 类）：组件入口
+           并进胶囊第 3 颗「···」的合一浮层（SettingsMenu 顶部组件区），不再单独占一格。
+           桌面照旧。 -->
       <button
         ref="compMenuButton"
         type="button"
-        class="activity-bar__item activity-bar__item--menu"
-        :class="{ 'is-active': codeforcesTab.active || countdown.open }"
+        class="activity-bar__item activity-bar__item--menu activity-bar__item--comp"
+        :class="{ 'is-active': Boolean(compMenuAnchor) || codeforcesTab.active || countdown.open }"
         :title="t('components.menu.title')"
         :aria-label="t('components.menu.title')"
         aria-haspopup="menu"
@@ -322,20 +376,43 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
       <ComponentsMenu v-if="compMenuAnchor" :anchor="compMenuAnchor" placement="beside" @close="closeCompMenu" />
     </div>
 
-    <!-- 贴底：只剩设置那颗常驻入口（组件那颗已挪到上簇第三格） -->
+    <!-- 贴底：合并入口那颗「···」（窄屏）/ 设置齿轮（桌面）。
+         分割线只在窄屏出现（组件入口并进「···」后的浮层里，与两个面板格隔开）。
+         图标双份：齿轮（桌面）/ 横向三点（窄屏），由样式表按 is-narrow 切换 ——
+         事件与锚点（menuAnchor → SettingsMenu）同一份，桌面行为一个字节没动。 -->
     <div class="activity-bar__group activity-bar__group--tools">
+      <span class="activity-bar__divider" aria-hidden="true"></span>
       <button
         ref="menuButton"
         type="button"
         class="activity-bar__item activity-bar__item--menu"
-        :class="{ 'is-active': settingsTab.active }"
+        :class="{ 'is-active': Boolean(menuAnchor) || settingsTab.active }"
         :title="t('app.settings')"
         :aria-label="t('app.settings')"
         aria-haspopup="menu"
         :aria-expanded="Boolean(menuAnchor)"
         @click="toggleMenu"
       >
-        <AppIcon name="gear" v-bind="iconOptics('gear')" :style="gearSpinStyle" />
+        <AppIcon
+          class="activity-bar__gear"
+          name="gear"
+          v-bind="iconOptics('gear')"
+          :style="gearSpinStyle"
+        />
+        <!-- 窄屏的「···」：横向三点（自己画的实心圆点，Lucide 的 more-horizontal
+             也是这个读法）。17×17 与胶囊里其它图标同档。桌面 display:none。 -->
+        <svg
+          class="activity-bar__dots"
+          viewBox="0 0 24 24"
+          width="17"
+          height="17"
+          fill="currentColor"
+          aria-hidden="true"
+        >
+          <circle cx="5" cy="12" r="2.2" />
+          <circle cx="12" cy="12" r="2.2" />
+          <circle cx="19" cy="12" r="2.2" />
+        </svg>
       </button>
 
       <SettingsMenu v-if="menuAnchor" :anchor="menuAnchor" placement="beside" @close="closeMenu" />
@@ -491,6 +568,16 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
   color: var(--text-dim);
 }
 
+/* 禁用格（窄屏 + 非代码文件，见 Sidebar 的 testsBlocked）：与 is-detached 同一个降档，
+   但**不接任何动作** —— 按钮本体带 disabled，pointerdown / click 也有闸门。
+   判据只在窄屏成立，宽屏这一档永远不出现（blocked 恒为 false）。
+   降透明度而不是删除：底栏那排的格数与位置必须稳定（胶囊的 85% 实测按格宽算）。 */
+.activity-bar__item.is-blocked {
+  color: var(--text-dim);
+  opacity: 0.4;
+  cursor: default;
+}
+
 /* 外置格仍是可点的动作：hover 要回到与普通格同一档的 --text。
    上面那条 (0,3,0) 与基础 hover 的 `:where(…) .activity-bar__item:hover` 同分，
    而基础 hover 在源码里更靠前 —— 不补这一条就会被 is-detached 压住。 */
@@ -549,6 +636,15 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
   color: var(--text-faint);
 }
 
+/* 窄屏：常态提回 --text-dim（2026-12-12 方案 C）。横排图标栏现在铺着 --bg-sidebar-solid
+   的实底岛托，再压一档 faint 就「发灰发闷」—— 竖排那套「压暗不扎眼」的校准是按
+   透明地面调的，底一实就得提回来。浅色主题本来就是 dim（基础规则），这条对它是
+   无操作；深色主题从 faint 提到 dim，恰好一档。放这条之后：同特异性 (0,1,0)+scoped，
+   源码顺序压过上面的深色 faint 规则；下面的 is-active（提亮 + 浅底锚点）又压过它。 */
+:where(html.is-narrow) .activity-bar__item {
+  color: var(--text-dim);
+}
+
 /* 选中态**按格分、不按簇分**（2026-10-04 定「上下不对称」，2026-10-22 把判据从簇改成格 ——
    因为两类的成员现在混在同一簇里：上簇两枚面板 + 第三格「组件」）：
    - 面板格不提亮：折叠态下**总有一个面板是 active**，提亮就等于常驻高亮；何况点一下
@@ -559,6 +655,122 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
      hover 仍是 `--text`，是更强的临时反馈，两者差得开。 */
 .activity-bar__item--menu.is-active {
   color: var(--text-active);
+}
+
+/* 窄屏：面板格「开着」时提亮（2026-12-10）。宽屏下这条栏只在折叠态出现，面板格恒为
+   未开 —— is-active 过去只服务 aria-pressed。窄屏把抽屉与评测岛的开关都摆在这一条上，
+   必须一眼看出谁开着。
+   2026-12-12 全屏画布重构：胶囊里按钮本身就是 pill，选中锚点跟随本体的胶囊圆角，
+   浅底换成 rgba(128,128,128,0.16) —— 三颗入口共用同一档「圆润浅底」，与胶囊的
+   毛玻璃面同一种轻量语言（不用 --bg-hover：那是岛面上的悬停块，压在半透胶囊上偏重）。
+   覆盖面按格不按簇：面板格（explorer / tests）与浮层格（设置）的 is-active 都算
+   「开着」，同一个锚点 —— 上面的 --menu.is-active（--text-active，(0,2,0)）被这条
+   同特异性、源码靠后的规则压掉。 */
+:where(html.is-narrow) .activity-bar__item.is-active {
+  height: 36px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.16);
+  color: var(--text);
+}
+
+/* 窄屏按压态：与选中锚点同一套浅底 + 提亮（触屏唯一的「按到了」反馈）。
+   短促的按压不会与选中混淆 —— 松手即回；拖评测那格的 grabbing 光标规则在别条，不冲突。 */
+:where(html.is-narrow) .activity-bar__item:active {
+  background: rgba(128, 128, 128, 0.16);
+  color: var(--text);
+}
+
+/* ------------------------------------- 窄屏胶囊按钮（2026-12-12 全屏画布重构）
+
+   图标栏本体在 App.vue 里改成了居中悬浮胶囊（44px 高、absolute 悬在画布底部），
+   里面的按钮随之从「等分格」改成 auto 宽的 pill：
+   - 前两颗（文件 / 评测）：图标 17px + 短标签（.activity-bar__label，桌面不渲染）；
+   - 独立「组件」格整颗隐藏（--comp），组件入口并进第 3 颗「···」的合一浮层；
+   - 第 3 颗（--menu，复用齿轮那颗的开关逻辑）：36×36 方 pill，图标换成横向三点。
+   `margin: 0` 连 `--activity-item-inset` 一起归零；`flex: 0 0 auto` 按内容定宽，
+   胶囊自身的 inline-flex + gap 2px 收拢。 */
+:where(html.is-narrow) .activity-bar__item {
+  flex: 0 0 auto;
+  width: auto;
+  height: 36px;
+  margin: 0;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 999px;
+}
+
+/* 第 3 颗「···」：36×36 的方 pill（padding 归零，靠 width 定宽）。 */
+:where(html.is-narrow) .activity-bar__item--menu {
+  width: 36px;
+  padding: 0;
+}
+
+/* 独立「组件」格：窄屏整颗不渲染（display:none 才不进布局 —— 胶囊里恰好 3 颗）。 */
+:where(html.is-narrow) .activity-bar__item--comp {
+  display: none;
+}
+
+/* 短标签：桌面永久隐藏；窄屏随图标同行，12.5px / 500 / nowrap（胶囊里不许折行）。 */
+.activity-bar__label {
+  display: none;
+}
+
+:where(html.is-narrow) .activity-bar__label {
+  display: inline;
+  font-family: var(--font-sans, system-ui);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* 细竖分割线：只在窄屏出现，隔开「文件 / 评测」与「···」（合并入口属于另一类动作）。 */
+.activity-bar__divider {
+  display: none;
+}
+
+:where(html.is-narrow) .activity-bar__divider {
+  display: block;
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border-soft);
+  opacity: 0.8;
+}
+
+/* 合一浮层（快捷设置 Sheet）打开时胶囊整条隐藏（2026-12-12 收口）：浮层自己铺满
+   下半屏、MenuScrim 全屏压暗，胶囊再浮在上面只会挡住浮层与遮罩的边界。只藏 <nav>，
+   Teleport 出去的浮层与遮罩不受影响；关掉浮层后类移除、胶囊原位回来。
+   ⚠️ display: none 写在 App.vue 的窄屏胶囊块里（deep 选择器多带一个类名，压得住
+   display: inline-flex 的同权规则）—— 这里只负责挂类，不要再补一条同权重规则。 */
+
+/* 第 3 颗的图标切换：齿轮（桌面）/ 横向三点（窄屏），两份节点都在、按形态二选一。 */
+.activity-bar__dots {
+  display: none;
+}
+
+:where(html.is-narrow) .activity-bar__gear {
+  display: none;
+}
+
+:where(html.is-narrow) .activity-bar__dots {
+  display: block;
+}
+
+/* ------------------------------------- 窄屏图标光学（2026-12-12 全屏画布重构）
+
+   胶囊里三颗统一 17px：pill 的高度是 36，21px 墨迹（桌面竖栏的校准）在 pill 里
+   顶天立地 —— 17px 下 Lucide 的描边有效粗细 = 2 × 17/24 ≈ 1.42px，三枚统一变细。
+   「···」那份 svg 也是 17×17（width/height 属性 + 这条 CSS 双保险）。
+   （transform 不影响布局：svg 是 inline-flex 的居中子项，scale 向四周均匀外扩。） */
+:where(html.is-narrow) .activity-bar__item svg {
+  width: 17px;
+  height: 17px;
+}
+
+:where(html.is-narrow) .activity-bar__item[data-panel='tests'] svg {
+  transform: scale(1.08);
 }
 
 /* ------------------------------------------- 「行为差异」暗示（2026-10-22 采纳方向四）
@@ -636,4 +848,8 @@ const visiblePins = computed(() => (isNarrowLayout() ? [] : pinnedComponents.val
 :where(html.is-narrow) .activity-bar__group--panels .activity-bar__item::after {
   display: none;
 }
+
+/* 窄屏图标光学（2026-12-12 全屏画布重构）已并入上面「窄屏胶囊按钮」段：
+   三颗统一 17px、评测那枚 scale(1.08) —— 旧的「岛托 20px」那两条随通栏一起废弃。 */
+
 </style>

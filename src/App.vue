@@ -110,7 +110,6 @@ import { testsPaneDragSource, testsPaneDragging } from './services/testsPaneDrag
 import {
   flipPanelPosition,
   isNarrowLayout,
-  narrowCollapseSide,
   panelPosition,
   setTestsPanePlacement,
   uiScalePref,
@@ -124,8 +123,9 @@ const showFullscreenStatusBar = computed(
 )
 
 // ---------------------------------------------------------------- 持久化状态
-// 侧边栏位置（panelPosition）、窄屏折叠方向（narrowCollapseSide）与全局缩放（uiScalePref）
+// 侧边栏位置（panelPosition）与全局缩放（uiScalePref）
 // 已下沉到 services/shellSettings.js：设置下拉菜单要直接改它们，不必再经一条通向 App 的 emit 链。
+// （窄屏折叠方向原先也在这里，2026-12-11 起固定贴底，那一项已删，App 直接写死 `is-fold-bottom`。）
 // 是否显示统一侧边栏（只影响显隐，文件树展开态与用例数据都不丢）
 const panelVisible = usePersistentRef('cp.panelVisible', true)
 // 语言不独立持久化：由活跃文件扩展名派生（activeLanguage），顶栏已无语言下拉
@@ -407,7 +407,29 @@ const activityBarStyle = computed(() => ({
 }))
 // 图标栏要画面板表与「当前停在哪个面板」。表本身归 Sidebar（cp.sidebarTab 只有那一份），
 // 经 defineExpose 透传上来；首帧 ref 还没落地时先给空数组，下一 tick 即补齐（不会闪一下布局）
-const sidebarPanels = computed(() => sidebarRef.value?.panels ?? [])
+//
+// 窄屏（2026-12-10）高亮要在**这里**重算，不能沿用 Sidebar 的 `active`：那一份的判据是
+// `activeTab`（抽屉里停在哪一页），而窄屏抽屉只剩文件树，两个面板入口的真实状态变成了
+// 「抽屉开着没有」与「底部评测岛开着没有」—— 它们都只有 App 知道（panelVisible / 测试岛）。
+// 判据写在这里的另一个理由：Sidebar 的 panels 仍是桌面那一份原样，A 组断言不受影响。
+const narrowLayout = computed(() => isNarrowLayout())
+const sidebarPanels = computed(() => {
+  const list = sidebarRef.value?.panels ?? []
+  if (!narrowLayout.value) return list
+  return list.map((panel) => {
+    if (panel.id === 'explorer') return { ...panel, active: panelVisible.value }
+    if (panel.id === 'tests') {
+      return {
+        ...panel,
+        active: testsPaneOpen.value && !testsRail.collapsed,
+        // 窄屏没有「停靠回侧栏」这条路（点它就是开关底部的岛），`detached` 那套
+        // 「点一下收回来」的文案与降档配色在这里只会误导 —— 一律按普通面板格画。
+        detached: false,
+      }
+    }
+    return panel
+  })
+})
 
 // 触摸屏默认开启的「键盘模式」：键盘弹起时整块应用收缩到键盘上方（见 .app.is-keyboard），
 // 并保证滑动只滚动、轻点输入框才唤键盘。鼠标设备上它不生效，行为与之前完全一致。
@@ -557,16 +579,13 @@ const accessoryVertical = computed(() => {
 // 横排且下方没有折叠侧边栏时（停靠键盘弹起 / 宽屏平板 / 窄屏顶置图标栏 / 侧栏展开）：
 // 与上方代码岛保持 6px 缝与顶部圆角，下方改为直角直通最底边；
 // 窄屏悬浮键盘且底部有折叠图标栏时保持四角圆角独立岛，浮在折叠侧边栏上方。
+// 2026-12-11：窄屏折叠栏固定贴底（「折叠方向」选项已删），原先那句
+// `narrowCollapseSide.value === 'bottom'` 恒真，直接去掉。
 const accessoryFlushBottom = computed(
   () =>
     showTouchAccessoryBar.value &&
     !accessoryVertical.value &&
-    !(
-      isNarrowLayout() &&
-      !panelVisible.value &&
-      narrowCollapseSide.value === 'bottom' &&
-      !keyboardUp.value
-    ),
+    !(isNarrowLayout() && !panelVisible.value && !keyboardUp.value),
 )
 
 function onTouchAccessoryAction(payload) {
@@ -856,6 +875,23 @@ function setPaneTransitionNames(name) {
 const sidebarPinned = ref(false)
 let sidebarPinObserver = null
 
+// 窄屏抽屉的**入场动画标志**（2026-12-12）：`togglePanel` 直切翻到「开」的那一刻挂上，
+// 动画播完（0.22s，见样式表 drawer-in-*）由定时器摘掉 —— 类一摘一挂，CSS 动画就会重播。
+// 为什么不学 Sheet 用元素自身的 v-if / display 翻面来触发：抽屉折叠态**留在排版里**
+// （1px 卡 + `.pane__inner` 隐身），类选择器在挂载首帧就匹配得上 —— 直接把动画写在
+// 展开态规则上，每次进页面都会凭空播一遍。Sheet 挂 `--ready` 也是同一个道理。
+// （挂载首帧即便抽屉本来就是开的也不播：标志初始为 false，只有「真的翻面」才打点。）
+const drawerOpening = ref(false)
+let drawerOpeningTimer = 0
+function markDrawerOpening() {
+  drawerOpening.value = true
+  clearTimeout(drawerOpeningTimer)
+  // 动画 0.22s：留 80ms 余量。播完才摘，拖到中途重开也能靠「摘 → 挂」重播。
+  drawerOpeningTimer = setTimeout(() => {
+    drawerOpening.value = false
+  }, 300)
+}
+
 function pinSidebarWidth() {
   const pane = sidebarPane.value
   if (!pane || !sidebarInner.value) return
@@ -889,7 +925,16 @@ function togglePanel({ instant = false } = {}) {
   // - 题解全屏还盖在上面（例如全屏里点运行，自动亮出评测面板但侧栏整块是藏着的）；
   // - 浏览器不支持 View Transitions（2026-10-14 拍板，见坑 46）：CSS 补间那条路在窄屏
   //   遮不住主轴翻转的跳变，与其留着一条「只在部分设备上好看」的动画，不如无 VT 就直切。
-  const animate = !instant && !mdFullscreen.value && !reduceMotion.matches && canViewTransition()
+  // 窄屏（2026-12-10）：图标栏是常驻的，抽屉开合只挪正文那一块。View Transitions 会把
+  // 整棵 root 拍成快照再交叉淡化，而窄屏的几何（抽屉绝对定位 + 遮罩 + 底栏让位）在快照
+  // 里是**两套不同高度**的画面 —— 实感是整屏闪一下、底栏那 4 颗图标在半透明里叠影。
+  // 所以窄屏直接换状态，不挂补间；宽屏一行都没动。
+  const animate =
+    !instant &&
+    !mdFullscreen.value &&
+    !reduceMotion.matches &&
+    !narrowLayout.value &&
+    canViewTransition()
 
   // View Transitions 路径：只翻一次状态，宽度 / 位置全交给浏览器按快照补间。
   // 好处是动画期间 DOM 一动不动（不逐帧改 flex-basis），Monaco 也就不会逐帧重排 ——
@@ -930,6 +975,15 @@ function togglePanel({ instant = false } = {}) {
   // 钉子交给 RO 那条路补。
   panelVisible.value = !panelVisible.value
   virtualShare = panelVisible.value ? editorShare.value : 100
+  // 窄屏「开」的那一下：给样式表那对 drawer-in-* 入场动画打点（见 markDrawerOpening）。
+  // 收起立刻摘标志 —— 快速开→关→开时，类必须真的离开过元素，第二次开才会重播动画。
+  // instant（引导回填 / 拖拽收起）路过这里时 panelVisible 多半是 false，即便真是「开」
+  // 也不打点：instant 的语义就是「这一下不要动画」。
+  if (!instant && narrowLayout.value && panelVisible.value) markDrawerOpening()
+  else if (!panelVisible.value) {
+    drawerOpening.value = false
+    clearTimeout(drawerOpeningTimer)
+  }
   nextTick(() => {
     // 拖拽态不用补：越界翻转期间 dragging 一直是真（见 handoffDrag）
     if (panelVisible.value) pinSidebarWidth()
@@ -1233,14 +1287,82 @@ function celebrateIfAllPassed(list) {
 // 切到某个侧栏面板，并保证它看得见：折叠着就先展开（折叠时侧栏整栏不显示）。
 // 折叠态那条图标栏与运行入口共用这一条路径，不写两套「展开 + 切面板」。
 function selectSidebarPanel(id) {
+  // 窄屏（2026-12-10）：图标栏常驻，两个入口各自是**开关**，不再有「展开侧栏并切页签」这一步。
+  // 评测在这里彻底与抽屉脱钩 —— 它开合的是编辑区底部那座岛，抽屉只负责文件树；
+  // 于是点评测不会再把抽屉拉开，也不会让底栏从 4 格突变成「`<` + 胶囊」。
+  if (narrowLayout.value) {
+    if (id === 'tests') {
+      // 抽屉开着先收：底部岛一出来，抽屉再盖着正文就是两座面板抢同一块屏
+      if (panelVisible.value) togglePanel()
+      // 纯开关（2026-12-12）：开着（停靠岛 / 浮岛都算开）→ 关；关着 → 按**记忆形态**开。
+      // 形态与位置的记忆 closeTestsPane 已经写好：离开时是浮岛 → preferFloating=true，
+      // 是停靠岛 → false；浮岛的吸附边与沿边位置（edge / ratio）一直在 testsRail 里
+      // 存着（resetTestsRail 特意不碰，并随布局落盘 serializePanes 的 testsEdge /
+      // testsRailRatio —— 刷新后浮岛仍停在同一条边上）。
+      // 重开时若上次是浮岛：同一帧「开停靠叶 + 收成浮岛」，用户看不到中间态 ——
+      // 与侧栏拖出路径（openTestsPaneFromSidebar）同一口径；收好后把记住的 edge/ratio
+      // 写回去，因为 collapseTestsPane 会按停靠侧覆盖 edge（窄屏停靠恒为 bottom），
+      // 不写回的话「浮岛停在右缘」这类位置记忆会被这个中间态冲掉。
+      if (testsPaneOpen.value) {
+        closeTestsPane()
+      } else {
+        const opened = openTestsPane()
+        if (opened && testsRail.preferFloating) {
+          const edge = testsRail.edge
+          const ratio = testsRail.ratio
+          collapseTestsPane()
+          testsRail.edge = edge
+          testsRail.ratio = ratio
+        }
+      }
+      return
+    }
+    if (id === 'explorer') togglePanel()
+    return
+  }
   if (!panelVisible.value) togglePanel()
   sidebarRef.value?.showPanel(id)
+}
+
+/**
+ * 窄屏抽屉开着的「点图标栏空白 = 点外部」（2026-12-12）。
+ *
+ * 【为什么必须有这条】Sheet（组件 / 快捷设置）的「点外部即收」由 `usePopoverLayer` 的
+ * window 捕获 pointerdown 统一给出，落在浮层外的**任何**位置（含图标栏空白）都当场收掉；
+ * 文件抽屉没有这一层 —— 收口只有三条：遮罩 `@click`（遮罩可见区只剩右侧一条 47px 的窄边，
+ * 抽屉本体盖掉 86% 宽）、重按 explorer、系统返回。而图标栏（z 35）盖在遮罩（29）之上，
+ * 落在条带**空白**上的按压 `elementFromPoint` 全是 `.activity-bar` —— 既不算「点遮罩」
+ * 也不算「点按钮」，于是毫无反应。实测（390×844）：抽屉开着点条带两端 padding 与两组之间
+ * 的空档，抽屉纹丝不动；同一个位置 Sheet 开着时一按就收。用户报的
+ * 「点击侧边栏的位置无法退出文件抽屉」就是这三个空档。
+ *
+ * 【口径】与 `usePopoverLayer.onPointerDown` 对图标栏的放行完全对齐：落在**按钮**上的
+ * 按压照旧走原生 click（explorer 重按 = 开关抽屉、tests 一按 = 收抽屉 + 开评测岛、
+ * 组件 / 设置 = 开 Sheet），这里一律放行；只有「在条带上但不在任何按钮上」才算点外部。
+ *
+ * 【为什么不吞收尾】收掉抽屉后 click 重新命中的仍是图标栏自己（常驻、坐标不变），
+ * 条带空白没有任何 handler，不存在「收尾落进底下业务」的问题 —— 不必 `swallowGestureTail()`。
+ */
+function onDrawerBarBlankPointerDown(event) {
+  if (!narrowLayout.value || !panelVisible.value) return
+  const target = event.target
+  if (!(target instanceof Element)) return
+  if (!target.closest('.activity-bar')) return
+  if (target.closest('.activity-bar button')) return
+  togglePanel()
 }
 
 // 运行入口有两处（⌘/Ctrl + Enter、评测面板页脚那颗 ▶），都并到 runAll 这一个出口。
 // 跑之前先保证「看得到结果」：侧栏若收起了就展开，
 // 若停在资源管理器就切到评测样例（已经在评测样例上则什么都不做，不影响页签持久化）
 function revealTestsPanel() {
+  // 窄屏：结果只可能落在编辑区底部那座岛上（抽屉里已经没有评测页），所以这里**只开不关** ——
+  // 若照 selectSidebarPanel 的窄屏分支走「切换」，第二次运行会把上一次的结果直接关掉。
+  if (narrowLayout.value) {
+    if (panelVisible.value) togglePanel()
+    if (!(testsPaneOpen.value && !testsRail.collapsed)) openTestsPane()
+    return
+  }
   selectSidebarPanel('tests')
 }
 
@@ -1259,8 +1381,11 @@ function openTestsPaneFromSidebar(side) {
     notify({ type: 'info', message: t('app.splitLimit'), duration: 2600, tag: 'split-editor' })
     return
   }
-  // 上次离开时停在浮岛形态：直接给浮岛（同一帧开岛 + 收起，用户看不到中间态）
-  if (testsRail.preferFloating) collapseTestsPane()
+  // 上次离开时停在浮岛形态：直接给浮岛（同一帧开岛 + 收起，用户看不到中间态）。
+  // 窄屏例外（2026-12-12）：从图标栏把评测**拖进**编辑区是明确的落位意图 ——
+  // 停靠成底部岛，不沿用浮岛偏好（浮岛的「记忆重开」只归评测按钮的开关管，
+  // 见 selectSidebarPanel 窄屏分支）；不然拖完落下的不是岛，是一条浮条。
+  if (testsRail.preferFloating && !narrowLayout.value) collapseTestsPane()
   sidebarRef.value?.showPanel('explorer')
 }
 
@@ -1271,8 +1396,22 @@ function openTestsPaneFromSidebar(side) {
  * 侧栏若折叠着就顺带展开 —— 只切页签的话整座岛会像凭空消失。
  */
 function dockTestsPane() {
+  // 窄屏（2026-12-10）：抽屉里只剩文件树，「塞回抽屉」等于把评测扔进一片空白。
+  // 所以岛上那颗「停靠回侧栏」在窄屏退化成「关岛」—— 结果不丢（用例数据在 VFS 里），
+  // 代码重新拿到整屏高度。
+  if (narrowLayout.value) {
+    closeTestsPane()
+    return
+  }
   closeTestsPane()
   selectSidebarPanel('tests')
+}
+
+// 窄屏下图标栏上的「组件 / 设置」与文件抽屉是 1-tap 互斥（2026-12-10）：
+// 抽屉占着 86% 宽、上面还压着遮罩，菜单弹出来只能叠在它上面；先收抽屉再弹菜单，
+// 一次点击就把上下文换过来。宽屏不接这条（图标栏只在折叠态出现，那时抽屉本来就收着）。
+function closeDrawerForActivityMenu() {
+  if (narrowLayout.value && panelVisible.value) togglePanel()
 }
 
 // 快捷键版的「翻到另一个面板」。侧栏收起着就先把它捞回来 —— 否则按下去什么也看不见，
@@ -2388,6 +2527,11 @@ onMounted(async () => {
   void prepareNativeToolchain()
   // 捕获阶段：见上面 onKeydown 的说明（要抢在 Monaco 之前）
   window.addEventListener('keydown', onKeydown, true)
+  // 窄屏抽屉开着时「点图标栏空白 = 点外部」（见 onDrawerBarBlankPointerDown 的说明）。
+  // 用捕获阶段：树拖拽 / 抽题按钮那类 handler 可能在自己那层 stopPropagation，收外部
+  // 这件事不该被它们截走。收口判据在函数内部（narrow + 抽屉开着 + 落在条带空白上），
+  // 其余场景第一行就返回。
+  window.addEventListener('pointerdown', onDrawerBarBlankPointerDown, true)
   // 只为了记下指针位置（⌘/Ctrl+A 的区域判据），被动监听、每次只写两个数
   window.addEventListener('pointermove', onPointerMove, { passive: true })
   // 订阅编辑事件（回调是运行时读集合，所以早于 / 晚于 model 创建都不影响）
@@ -2469,6 +2613,7 @@ onBeforeUnmount(() => {
   stopBackSubmit()
   stopBackDrawer()
   window.removeEventListener('keydown', onKeydown, true)
+  window.removeEventListener('pointerdown', onDrawerBarBlankPointerDown, true)
   window.removeEventListener('pointermove', onPointerMove)
   window.removeEventListener('blur', onWindowBlur)
   document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -2505,12 +2650,14 @@ onBeforeUnmount(() => {
     <FullscreenStatusBar v-if="isFullscreen && showFullscreenStatusBar" />
 
     <div class="app-body">
+      <!-- 窄屏折叠栏固定贴底（2026-12-11 删掉「折叠方向」选项），类名写死；
+           下面 CSS 里 .is-fold-bottom 那一组就是它的实现。 -->
       <main
         ref="workspace"
         class="workspace"
         :class="[
           `is-${panelPosition}`,
-          `is-fold-${narrowCollapseSide}`,
+          'is-fold-bottom',
           { 'is-dragging': dragging, 'is-collapsed': !panelVisible },
         ]"
       >
@@ -2637,7 +2784,7 @@ onBeforeUnmount(() => {
         ref="sidebarPane"
         v-show="!mdFullscreen"
         class="pane pane--tests"
-        :class="{ 'is-collapsed': !panelVisible }"
+        :class="{ 'is-collapsed': !panelVisible, 'is-narrow-opening': drawerOpening }"
         :style="testsPaneStyle"
       >
         <!-- 定宽壳：宽度由 pinSidebarWidth 钉住，宽度变化时内部的排版一动不动
@@ -2686,6 +2833,7 @@ onBeforeUnmount(() => {
         :panels="sidebarPanels"
         :panel-position="panelPosition"
         @select="selectSidebarPanel"
+        @close-panel="closeDrawerForActivityMenu"
       />
       </main>
     </div>
@@ -3358,6 +3506,47 @@ html[data-ambient='off'] .app {
   right: var(--workspace-pad);
 }
 
+/* 入场动画（2026-12-12）：与组件 / 设置两张 Sheet 同一套「长出来」语言 ——
+   同一条 0.22s / cubic-bezier(0.16, 1, 0.3, 1)（快出缓收），同一段 14px 的起手位移，
+   同样只有透明度与 transform 两项（不触发重排，Monaco 不跟着抖）。
+   位移方向跟着抽屉的**锚沿**走，而不是照抄 Sheet 的贴底上抬：Sheet 锚在图标栏上沿，
+   从下往上抬是「从那条边长出来」；抽屉锚在左（is-right 时右）工作区边缘，
+   从那条边推进来才是同一种「长出来」的读法。
+   触发时机由 JS 管（togglePanel 直切翻到「开」那一刻挂 is-narrow-opening，播完摘掉，
+   见 markDrawerOpening）：抽屉折叠态留在排版里，类选择器首帧就匹配 —— 不用类守着，
+   每次进页面都会凭空播一遍。`prefers-reduced-motion` 下 base.css 的通配
+   `animation-duration: 0.01ms` 会把它压成直切，不用另守。
+   ⚠️ 折叠态不在这条规则里：那边宽度收到 1px 是给 View Transitions 拍快照用的（见上面
+   `.pane--tests.is-collapsed` 段），展开收起若也要补间会与这里的入场动画抢戏 ——
+   窄屏开合不走 VT（togglePanel 里注明），两条互不越界。 */
+:where(html.is-narrow) .workspace:not(.is-collapsed) .pane--tests.is-narrow-opening {
+  animation: drawer-in-left 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* 抽屉停右边时镜像：从右缘推进来（覆盖 animation-name，本条特异性高过上一条） */
+:where(html.is-narrow) .workspace.is-right:not(.is-collapsed) .pane--tests.is-narrow-opening {
+  animation-name: drawer-in-right;
+}
+
+@keyframes drawer-in-left {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@keyframes drawer-in-right {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+
+/* 抽屉恢复**通高**（2026-12-12 收口）：打开抽屉时胶囊整条隐藏（ActivityBar 的
+   v-show 判据），不再需要给悬浮胶囊让位 —— 上一版那套 66 / 96px 截断规则全部撤销，
+   抽屉回到基础规则的 `inset-block: var(--workspace-pad)`（上下与左右同一圈留白，
+   底部那条横向黑缝随之消失）。 */
+
 /* 窄屏展开态没有那条缝：分隔条整条撤掉。
    它表达的是「两栏共用这条宽度」，而抽屉已经把侧栏从主轴里摘出来了 —— 留着它只会在
    编辑器的另一侧留一条 --island-gap 的净占宽（热区 − 负外边距），宽屏那套算式在这里没有意义。
@@ -3402,7 +3591,12 @@ html[data-ambient='off'] .app {
   background: var(--drawer-scrim);
 }
 
-/* ------------------------------------------------- 窄屏折叠态：图标栏横过来贴边（2026-10-13）
+/* ------------------------------------------------- 窄屏图标栏：横过来常驻贴边（2026-10-13，2026-12-10 改常驻）
+
+   ⚠️ 2026-12-12 收口：图标栏在窄屏**只在抽屉收起时出现**（v-show 回到 `!panelVisible`）——
+   抽屉与 `···` 浮层打开时整条收起，避免悬浮胶囊压在抽屉 / 浮层 / 遮罩上；
+   评测岛是非模态的，胶囊照常浮在画布上。下面这一整块的选择器仍是 `.workspace`
+   （窄屏形态与折叠方向无关），只是展开态不画而已。
 
    窄屏展开态的左簇已经沉到侧栏底部（同一个 `is-narrow` 判据，见 Sidebar.vue），折叠态却还留着一竖条
    44px 的图标栏贴在屏幕左边 —— 两个形态对不上；而且折叠之后唯一剩下的入口是那条「边界线」，
@@ -3413,17 +3607,17 @@ html[data-ambient='off'] .app {
    所以折叠态也统一成横排：**图标栏横过来、通栏贴在工作区的一条边上**，展开 / 选面板由它的
    两枚面板按钮承担（指尖大小、看得见）。
 
-   贴哪条边由设置 `cp.narrowCollapseSide` 决定（上 / 下，默认下）：模板上落成 `.is-fold-top` /
-   `.is-fold-bottom`，下面那**四条 flex-direction** 就是它的全部实现。默认「下」＝ 2026-10-13
-   定这条形态时的样子，所以不设这一项时的观感与本条上线时完全一致。
+   贴哪条边：**2026-12-11 起固定贴底**（原先那项「折叠方向（上 / 下）」的设置已整体删除，
+   一个只在窄屏可见、只有两种形态的开关不值得占一行，用户要求）。模板上固定落
+   `.is-fold-bottom`，下面那**两条 flex-direction** 就是它的全部实现。
 
    竖排怎么排出来的：**不碰 JS 写在内联 style 上的 order**（那边是布局换边的唯一出处），
    改用 flex-direction 把主轴翻过来 —— 图标栏在两个停靠侧上 order 的位置不同，正好各用一条：
-     · 侧栏在左 → order 是「图标栏 0 / 侧栏 1 / 分隔条 2 / 编辑器 3」；
-       贴底要 column-reverse（**最小**的 order 落到最下），贴顶要正排 column；
-     · 侧栏在右 → order 是「编辑器 1 / 分隔条 2 / 侧栏 3 / 图标栏 4」；
-       正好相反：正排 column 落在最下、column-reverse 落到最上。
-   于是四条规则都不需要 !important 去压内联 order（两档各两条，互不重叠）。
+     · 侧栏在左 → order 是「图标栏 0 / 侧栏 1 / 分隔条 2 / 编辑器 3」，
+       反排 column-reverse（**最小**的 order 落到最下）；
+     · 侧栏在右 → order 是「编辑器 1 / 分隔条 2 / 侧栏 3 / 图标栏 4」，
+       正排 column 正好落在最下。
+   于是两条规则都不需要 !important 去压内联 order（两个停靠侧各一条，互不重叠）。
 
    ⚠️ 分隔条在这一形态下整条不参与排版：竖排里它那点 flex-basis（--splitter-hit）会变成一条
    同样高的横带，而它想表达的那条竖缝已经不存在了。折叠态本来也无从拖宽（侧栏已经收没），要改宽先展开。
@@ -3433,88 +3627,113 @@ html[data-ambient='off'] .app {
    2026-10-13 从 @media 挪进 JS：键盘会把布局视口削矮、`orientation: portrait` 随之翻面）。
    上面那块与下面这一整块都用 `:where(html.is-narrow)` 包着它 —— `:where()` 不贡献特异性，
    所以下面注释里那些 (0,x,0) 算式、「压得住 ActivityBar.vue 里那条 (0,2,0)」逐条照旧。 */
-/* 贴底（默认）：左停靠要反排、右停靠正排 */
-:where(html.is-narrow) .workspace.is-collapsed.is-fold-bottom.is-left {
+/* 贴底：左停靠要反排、右停靠正排（2026-12-11 起这是唯一形态） */
+:where(html.is-narrow) .workspace.is-fold-bottom.is-left {
   flex-direction: column-reverse;
 }
 
-:where(html.is-narrow) .workspace.is-collapsed.is-fold-bottom.is-right {
+:where(html.is-narrow) .workspace.is-fold-bottom.is-right {
   flex-direction: column;
 }
 
-/* 贴顶：两条与上面正好互换（只翻主轴，order 还是 JS 写的那一份） */
-:where(html.is-narrow) .workspace.is-collapsed.is-fold-top.is-left {
-  flex-direction: column;
-}
-
-:where(html.is-narrow) .workspace.is-collapsed.is-fold-top.is-right {
-  flex-direction: column-reverse;
-}
-
-:where(html.is-narrow) .workspace.is-collapsed .splitter {
+:where(html.is-narrow) .workspace .splitter {
   display: none;
 }
 
-/* 横过来：两组并排落在同一条通栏卡片里 —— 左簇是面板入口（资源管理器 / 评测样例）、
-   右簇是抽题与设置，语义仍是两组；但整排**居中**而不是顶到两端（2026-10-13 用户要求）：
-   这条通栏和屏幕一样宽，两端各摆一簇、中间留一大片空档，看着像散了。
-   基础规则那条 space-between 是给竖排用的（两组一上一下），横排里要显式压掉 ——
-   压得住是因为这条带了 .workspace.is-collapsed 祖先，特异性 (0,3,0) 高过 ActivityBar.vue 里
-   那条 (0,2,0) 的基础规则（与顺序无关，同一层写法见上面 flex-direction 那几条）。
-   两簇之间的空档要自己补：那 4px 是 .activity-bar__group 内部的 gap，**两条栏之间没有**
-   （竖排里靠 space-between 拉开，横排改成居中后就贴着，中间那两枚方块会紧挨着、比别处少 4px）。
-   所以这里给整条补一个 gap: 4px，与组内格间距同值 ⇒ 一排等距按钮。
-   ⚠️ 这个 4px 与 ActivityBar.vue 里 `.activity-bar__group { gap: 4px }` 是同一个数，改一处要一起改。
-   两簇的语义分界因此只剩图标与选中态差异；要拉开簇间距，把这里的 gap 调大即可。
-   外观与它竖着时同一套（同圆角 / 同底色，都**不描边** —— 那圈 1px 边框 2026-10-22 去掉了）。 */
-:where(html.is-narrow) .workspace.is-collapsed :deep(.activity-bar) {
+/* 加固：文件抽屉（z 29 遮罩 / z 30 抽屉）展开时胶囊由 v-show 整条收起（2026-12-12
+   收口），这里只保留收起态的那一档层级 —— 评测岛是**非模态**的，胶囊仍要浮在它上面。 */
+:where(html.is-narrow) .workspace :deep(.activity-bar) {
+  z-index: 35;
+}
+
+/* 合一浮层（快捷设置 Sheet）打开时，ActivityBar 给自己挂 `is-capsule-hidden` 整条隐藏
+   （display: none 只藏 <nav> 本身，SettingsMenu / ComponentsMenu / MenuScrim 都已
+   Teleport 到 body，实例与遮罩照常存活）。不再需要「胶囊提到遮罩之上」那套 z 提层。 */
+
+/* ---- 居中悬浮胶囊（2026-12-12 全屏画布重构）----
+   旧形态（通栏岛托，2026-12-12 方案 C）整条废弃：编辑区不再让出底部 48px，
+   `.pane--editor` 铺满 `.workspace` 全高（见下面那条全屏画布），图标栏脱离 Flex
+   文档流，absolute 居中悬浮在画布底部之上 —— 3 颗入口（文件 / 评测 / ···）。
+   表面质感按「毛玻璃胶囊」给：
+   · 面 = --bg-sidebar-solid 打 86% 的半透（color-mix；不支持时由 backdrop 的
+     深色投影兜住轮廓，深浅主题都成立），严禁亮白粗外框；
+   · backdrop-filter blur(14px)：透出底下被压暗的代码，胶囊读作「浮在画布上」；
+   · 零 border / outline，轮廓由「0 8px 24px 纯黑扩散影 + 1px color-mix 发丝环」交代。 */
+:where(html.is-narrow) .workspace :deep(.activity-bar) {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: auto;
+  bottom: calc(var(--workspace-pad) + 12px);
+  width: auto;
+  max-width: calc(100% - var(--workspace-pad) * 2);
+  display: inline-flex;
   flex-direction: row;
   align-items: center;
-  justify-content: center;
-  gap: 4px;
-  /* 高度改由内容定：竖排里 flex-basis 是宽度（44px），横排里它成了高度。
-     内容高度 = 「40px 方块 + 上下各 4px 内边距」= 48，靠 auto 撑开；写死 48 也刚好，
-     但没有余量，字号 / 缩放一变就会被裁掉一像素 */
-  flex: 0 0 auto;
-  /* 横排的取值与竖排那套是两回事，别按「竖着的上下变成左右的」去推：
-     - 上下 4px：方块 40 撑满这条横栏的高度，这 4px 只是别让圆角 / 缩放把它裁掉一像素；
-     - 左右 8px：两侧的呼吸位。横排是 justify-content: center，内容居中且远没到溢出，
-       所以这两个值只在极窄时起作用 —— 竖排那条（上簇距栏顶 / 下簇距栏底）在横排里
-       没有对应物（上簇在最左、下簇在最右，谈不上"离边多远"），因此不跟着放大。 */
-  padding: 4px 8px;
+  gap: 2px;
+  height: 44px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  box-sizing: border-box;
+  /* 回退：不支持 color-mix 的引擎退回实底，胶囊不至于变透明 */
+  background: var(--bg-sidebar-solid);
+  background: color-mix(in srgb, var(--bg-sidebar-solid) 86%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: none;
+  outline: none;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.28),
+    0 0 0 1px color-mix(in srgb, var(--border-soft) 65%, transparent);
 }
 
-/* 与编辑器卡片之间那条缝（= --island-gap）：分隔条已经不排版了，改由这里补。
-   ⚠️ 原来写死 4px，与展开态那条缝的宽度是两份来源（2026-11-29 审查记为一致性债之一）；
-   现在统一读 token —— 窄屏横排的图标栏与编辑区之间，也是同一条「岛间缝」。
-   写在两档里而不是合并成一条 —— 栏在下补上边距、栏在上补下边距；
-   用物理的 margin-top / margin-bottom，column-reverse 也不会把它翻到另一边去。 */
-:where(html.is-narrow) .workspace.is-collapsed.is-fold-bottom :deep(.activity-bar) {
-  margin-top: var(--island-gap);
+/* 合一浮层打开时整条隐藏（2026-12-12 收口）。类由 ActivityBar 挂，但 hide 规则必须留在
+   这里：上面那条 `.workspace :deep(.activity-bar)` 的 display: inline-flex 与组件内
+   同权重的 `.activity-bar.is-capsule-hidden` 会打平，胜负全看样式注入先后（App 后注入，
+   于是「藏不住」—— 实测 J2/J5 的 barHidden 一直是 false）。多带一个类名把特异性抬到
+   4 段，不写 !important 也稳赢；`display: none` 只藏 <nav>，Teleport 到 body 的浮层 /
+   遮罩照常活着。 */
+:where(html.is-narrow) .workspace :deep(.activity-bar.is-capsule-hidden) {
+  display: none;
 }
 
-:where(html.is-narrow) .workspace.is-collapsed.is-fold-top :deep(.activity-bar) {
-  margin-bottom: var(--island-gap);
+/* 贴顶形态（当前模板写死 is-fold-bottom，这条恒不命中 —— 与抽屉的 fold-top 分支成对）：
+   胶囊挂在 EditorTabs（35px）之下，top = pad + 42。 */
+:where(html.is-narrow) .workspace.is-fold-top :deep(.activity-bar) {
+  top: calc(var(--workspace-pad) + 42px);
+  bottom: auto;
 }
 
-/* 软键盘弹起 + 图标栏贴底：这时候整块应用挂到 visualViewport 实测出来的范围上
-   （见 .app.is-keyboard），底栏就正好停在键盘正上方 —— 那几十像素是打字时最缺的地方，
-   直接收掉。贴顶那档不用管（键盘在下边，够不到它），所以判据里带着 is-fold-bottom。
+/* ---- 全屏画布 ----
+   胶囊不再进主轴，编辑区吃满 `.workspace` 全高（原来底部那条 48px 通栏的让位取消）。
+   inline style 里的 flexBasis 百分比（editorShare）是宽屏拖分屏的算式，窄屏一律作废 ——
+   样式表的 !important 压过内联值，`flex: 1 1 auto` 让它填满剩余空间。 */
+:where(html.is-narrow) .workspace .pane--editor {
+  flex: 1 1 auto !important;
+}
+
+/* 软键盘弹起：胶囊整条收起（悬浮在打字区正上方，那几十像素是打字时最缺的地方）。
    ⚠️ is-typing 是 useMobileKeyboard 实测的「键盘真的弹着」，与 .app.is-keyboard
    （那个只表示「这是台触摸设备」）不是一回事，别拿后者当判据。 */
-:where(html.is-narrow) .app.is-typing .workspace.is-collapsed.is-fold-bottom :deep(.activity-bar) {
+:where(html.is-narrow) .app.is-typing .workspace.is-fold-bottom :deep(.activity-bar) {
   display: none;
 }
 
-:where(html.is-narrow) .workspace.is-collapsed :deep(.activity-bar__group) {
-  flex-direction: row;
-  align-items: center;
+/* 拆平分组（2026-12-12）：竖排里两个 group 是「上簇 / 下簇」的排版单元，胶囊横排
+   不需要它们 —— `display: contents` 让两组不再生成盒子，3 颗按钮 + 分割线直接成为
+   `.activity-bar` 的弹性子项（文件 / 评测 / ｜ / ··· 同一横排）。
+   副作用核查过：`.activity-bar__group` 基础规则只有 flex 三件套 + gap，没有边框、
+   底色、伪元素；那些 `::after` chevron 全挂在 **item** 上（`.activity-bar__group--panels
+   .activity-bar__item::after` 是后代选择器，display: contents 不影响选择器命中 ——
+   组元素还在 DOM 里，只是不画盒子），且窄屏那条本来就 display: none。悬停 / 选中态
+   都在 item 上，拆平后无任何视觉或命中差异。 */
+:where(html.is-narrow) .workspace :deep(.activity-bar__group) {
+  display: contents;
 }
 
-/* 竖排里每格靠这条 3px 左边距钉在同一列；横排里它只会把每组的第一格推出去 */
-:where(html.is-narrow) .workspace.is-collapsed :deep(.activity-bar__item) {
-  margin-left: 0;
-}
+/* 胶囊内按钮的几何（width/height/padding/gap/border-radius）与窄屏文字标签、
+   分割线、··· 图标切换全在 ActivityBar.vue 的窄屏段（2026-12-12 全屏画布重构）——
+   旧的「flex: 1 1 0 均分」规则随通栏一起废弃：胶囊里按钮是 auto 宽的 pill。 */
 
 .workspace.is-dragging {
   cursor: col-resize;

@@ -32,6 +32,7 @@ import {
   settingsTab,
 } from '../services/editorViews.js'
 import { closeTestsPane, hasTestsPane } from '../services/editorPanes.js'
+import { activeLanguage } from '../services/vfs/workspaceStore.js'
 
 // 侧栏停靠在哪一侧（'left' / 'right'，状态归 services/shellSettings.js，由 App 透传进来）。
 // 本组件只拿它算一件事：窄屏底部那颗「收起侧栏」的箭头朝哪边（见下面的 collapseEntry）。
@@ -78,6 +79,21 @@ const activeTab = usePersistentRef('cp.sidebarTab', 'explorer')
 // 存档里可能是旧值 / 脏值：认不出来就退回默认页签，免得两个面板被一起藏掉
 if (!PANEL_TABS.some((tab) => tab.id === activeTab.value)) activeTab.value = 'explorer'
 
+/**
+ * 窄屏的**实际画出来的那一页**（2026-12-10）。
+ *
+ * 基于一个事实：窄屏抽屉里只剩文件树 —— 底部那条胶囊连同 `<` 箭头整个撤掉了
+ * （见样式里 `.sidebar__switcher { display: none }`），入口改由常驻的图标栏承担，
+ * 评测则直连编辑区的评测岛（App 的 selectSidebarPanel 走窄屏分支）。
+ *
+ * 为什么是**派生**而不是把 activeTab 改写掉：`cp.sidebarTab` 要落盘、要跟着宽屏一起用，
+ * 窄屏下强行把存档改成 explorer，回到宽屏时用户原来停在的「评测样例」就悄悄丢了。
+ * 所以只挡在 `v-show` 这一层，存档一个字节都不动。
+ * 这也是 verify-ui 里 A 组「胶囊 + 两段」那套桌面断言仍然成立的原因（那边读 activeTab）。
+ */
+const narrowLayout = computed(() => isNarrowLayout())
+const effectiveTab = computed(() => (narrowLayout.value ? 'explorer' : activeTab.value))
+
 // 评测岛在编辑区里时（全站单活），侧栏由「资源管理器」独占。这里要分开两个概念：
 //   · availableTabs —— **能切换**的面板（动作路由：toggle / 快捷键 / showPanel 的兜底）；
 //   · panels         —— 页头**要画**的面板，永远是两段；评测那段标 `detached`，
@@ -87,8 +103,33 @@ if (!PANEL_TABS.some((tab) => tab.id === activeTab.value)) activeTab.value = 'ex
 // 把评测收回来（见 togglePanel / dockTestsPanel）。
 // 评测页本身仍在 DOM 里（岛在时由 App 的 v-if 不挂第二份），岛收回后原样回来。
 const testsDocked = computed(() => hasTestsPane())
+
+/**
+ * 窄屏 + 非代码文件：评测入口整体失效（2026-12-10）。
+ *
+ * 由来：`.md` 的 `activeLanguage` 是 null，引擎没有可编的语言，但窄屏底栏那枚 `>_` 照样在，
+ * 点开之后抽屉吃掉 86% 的宽度、只显示一句「非代码文件无法运行」—— 一整屏换来一句拒绝。
+ * 所以窄屏下把它变成**禁用态**而不是藏掉：
+ * - 藏掉会让底栏从 4 格变 3 格，整排居中后的坐标全跟着挪（底栏在窄屏是常驻的，
+ *   位置稳定本身就是这一轮改造的验收项，见 verify-ui 的 J1 组）；禁用态连位置都还在；
+ * - 判据只看「窄屏」：宽屏一切照旧（那边用户还有评测岛、快捷键、页脚 ▶ 三条路）。
+ */
+const testsBlocked = computed(() => isNarrowLayout() && !activeLanguage.value)
+
 const availableTabs = computed(() =>
-  testsDocked.value ? PANEL_TABS.filter((tab) => tab.id !== 'tests') : PANEL_TABS,
+  testsDocked.value || testsBlocked.value
+    ? PANEL_TABS.filter((tab) => tab.id !== 'tests')
+    : PANEL_TABS,
+)
+
+// 窄屏切到非代码文件时，若页签正停在评测上，把它挪回资源管理器 ——
+// 否则抽屉里留着一整页「非代码文件无法运行」，而入口已经禁用、收不回去。
+watch(
+  testsBlocked,
+  (blocked) => {
+    if (blocked && activeTab.value === 'tests') activeTab.value = 'explorer'
+  },
+  { immediate: true },
 )
 watch(
   testsDocked,
@@ -112,6 +153,8 @@ const panels = computed(() =>
     // 而是「评测现在在编辑区，点一下收回来」。视觉与点击语义见 SidebarSwitcher
     // 的 .is-detached 一段；ActivityBar 也读这个字段。
     detached: tab.id === 'tests' && testsDocked.value,
+    // 窄屏 + 非代码文件：这一段在画面上仍在（位置不动），但点不动（见 testsBlocked）
+    blocked: tab.id === 'tests' && testsBlocked.value,
     // 打开态图标一次性补齐：消费方只判 `active ? iconActive : icon`，不再自己查表
     iconActive: tab.iconActive ?? tab.icon,
   })),
@@ -127,7 +170,11 @@ const targetPanel = computed(() =>
 const pillTitle = computed(() =>
   testsDocked.value
     ? t('app.sidebar.dockTests')
-    : t('app.sidebar.switchTo', { panel: targetPanel.value.label }),
+    : // 窄屏 + 非代码文件：另一段被禁用，整枚胶囊点不动 —— 文案得说清为什么，
+      // 而不是照旧写「切换到评测样例」（那会指向一个按不下去的动作）
+      testsBlocked.value
+      ? t('tests.panel.runBlocked')
+      : t('app.sidebar.switchTo', { panel: targetPanel.value.label }),
 )
 
 function togglePanel() {
@@ -413,6 +460,13 @@ defineExpose({
 
 <template>
   <div ref="rootEl" class="sidebar" :class="{ 'is-tests-active': activeTab === 'tests' }">
+    <!-- 窄屏抽屉**没有页头**（2026-12-11 Step 2.9 删掉那条标题栏）：
+         资源管理器的树直接从抽屉上沿起（树自己留 12px 顶部呼吸），收起抽屉只剩三条路 ——
+         点遮罩 / 再点底栏那颗已高亮的「文件」/ 系统返回（App.vue 的 watchBackLayer）。
+         2026-12-10 那条 `.sidebar__narrow-head`（标题 + `×`）与 Step 1 的 40px 头一起撤掉，
+         因为窄屏的入口已全部收进常驻图标栏，抽屉里再挂一条「标题 + 关闭」就是双层标题。
+         桌面端本来就不渲染它（那条是 `display: none`），所以宽屏 DOM 一点没变。 -->
+
     <!-- 全站唯一的一份侧栏页头：左边是面板切换 + 抽题 + 设置（SidebarSwitcher），
          右边 #sidebar-context 是当前面板 Teleport 上来的上下文动作
          （资源管理器 = 新建文件/文件夹；评测样例 = verdict + 耗时）。 -->
@@ -430,10 +484,10 @@ defineExpose({
       <!-- data-panel：「现在停在哪个面板」的机器可读出处（无头回归按它判）。
            页头胶囊虽然也画了当前段，但从 DOM 反推「哪一段算选中」要连着读 class，
            不如在这里直接标一个数据集属性稳。 -->
-      <div v-show="activeTab === 'explorer'" class="sidebar__panel" data-panel="explorer">
+      <div v-show="effectiveTab === 'explorer'" class="sidebar__panel" data-panel="explorer">
         <slot name="explorer" />
       </div>
-      <div v-show="activeTab === 'tests'" class="sidebar__panel" data-panel="tests">
+      <div v-show="effectiveTab === 'tests'" class="sidebar__panel" data-panel="tests">
         <slot name="tests" />
       </div>
     </div>
@@ -661,13 +715,18 @@ defineExpose({
   display: none;
 }
 
-/* 底部那一条：整行铺满、内容居中，上沿一条发丝线与树分开
-   （语汇沿用页头那条滚动显影线，不另造颜色） */
+/* 窄屏抽屉**没有标题栏**（2026-12-11 Step 2.9）：Step 1 加的那条 40px「文件 + ×」
+   连同它的底边发丝线一起撤掉 —— 窄屏的面板入口全在常驻图标栏上，抽屉里再挂一条标题
+   就是同一句话写两遍；收起抽屉的三条路（遮罩 / 重按高亮的「文件」/ 系统返回）都不依赖它。
+   树的顶部呼吸由 FileExplorer 的 `.explorer__tree { padding-top }` 自己负责（12px）。 */
+
+/* 底部那一条（胶囊 + 抽题 + 齿轮 + 收起箭头）在窄屏**整条撤掉**（2026-12-10）。
+   为什么不再保留：面板入口、组件、设置都在折叠态图标栏上（抽屉打开时它会整条收起，
+   2026-12-12 收口）；抽屉里再留一版胶囊，就是同一组入口在两处、两套形态。
+   用 !important 是因为这一条要压过上面那条（同特异性、源码更靠前的）布局规则，
+   两处都只对窄屏生效，宽屏不受影响。 */
 :where(html.is-narrow) .sidebar__switcher {
-  order: 2;
-  justify-content: center;
-  padding: 6px 8px;
-  border-top: 1px solid var(--border-soft);
+  display: none !important;
 }
 
 /* 软键盘弹着时（.app.is-typing）把侧栏里两条**不参与打字**的行一起收掉：

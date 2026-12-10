@@ -377,7 +377,9 @@ export default {
         finishText: '浮岛双击页头就能展开回停靠态；想留着也行，随时能拖回去。',
         finishExpand: '展开评测区',
         finishKeep: '保持浮岛',
-        /** 窄屏图标栏贴哪条边（设置 › 外观 › 窄屏折叠方向），插进第一步文案的 {where} */
+        /** 窄屏图标栏贴哪条边，插进第一步文案的 {where}。
+            2026-12-11 起折叠栏固定贴底，`barBottom` 是唯一会命中的一条；`barTop` 留着只为
+            TestsGuide 那个三元表达式不报错（那个组件在本轮重构里是禁改项）。 */
         barTop: '顶部',
         barBottom: '底部',
         steps: {

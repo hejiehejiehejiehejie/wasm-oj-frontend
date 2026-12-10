@@ -263,9 +263,14 @@ export function consumeTestsPaneDragClick() {
  * 同一判据 —— 看到侧栏亮起就可以松手，不用把指针硬推到系统手势区。
  */
 export function isSidebarDropPoint(x, y) {
-  if (document.elementFromPoint(x, y)?.closest?.('.sidebar, .activity-bar, .pane--tests')) {
+  const hit = document.elementFromPoint(x, y)
+  if (hit?.closest?.('.sidebar, .activity-bar, .pane--tests')) {
     return true
   }
+  // 正被拖着的评测浮岛本身不算侧栏落点（2026-12-12 全屏画布重构）：窄屏图标栏改成
+  // 居中悬浮胶囊后，底部的浮岛与胶囊在 28px 放宽带里重叠 —— 抓着浮岛横向拖两下就会
+  // 被误判成「落回侧栏」，一松手浮岛直接消失。指针还在浮岛身上时先排除掉。
+  if (hit?.closest?.('.tests-float')) return false
   if (!document.documentElement.classList.contains('is-narrow')) return false
   const bar = document.querySelector('.activity-bar')
   if (!bar) return false

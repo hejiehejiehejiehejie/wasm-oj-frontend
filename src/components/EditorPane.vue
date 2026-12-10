@@ -1035,8 +1035,14 @@ watch(
   },
 )
 
-// 整屏窄 / 宽切换（旋屏、拖窗口跨过 600px）：压缩档的判据里有一半是它
-watch(narrowLayout, syncGutterCompact)
+// 整屏窄 / 宽切换（旋屏、拖窗口跨过 600px）：压缩档的判据里有一半是它。
+// 反过来的「窄屏题解强制换行」也吃它（见 editorOptions 的 effectiveWordWrap）：
+// 旋屏跨过 600px 时行号档未必翻面（syncGutterCompact 不写 ref 就不触发下面那条 watch），
+// 所以这里显式补一次选项下发。两条路都发一次是安全的 —— updateOptions 是幂等的。
+watch(narrowLayout, () => {
+  syncGutterCompact()
+  editor.value?.updateOptions(currentEditorOptions())
+})
 
 // 行号栏换档：窄屏 / 宽屏切换（旋屏、拖窗口跨过 600px）、窗格被拖宽拖窄、题解切双栏，
 // 只要「该用哪一档」翻面就重下发一次（判据见 editorOptions.js 的 gutterIsCompact）。

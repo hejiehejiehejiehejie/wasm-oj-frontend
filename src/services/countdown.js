@@ -15,14 +15,36 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { px, uiScale } from '../composables/useUiScale.js'
+import { isNarrowLayout } from './shellSettings.js'
 import { COUNTDOWN_KEY } from './storageNames.js'
 
 export const COUNTDOWN_DEFAULT_W = 300
 export const COUNTDOWN_DEFAULT_H = 212
 export const COUNTDOWN_MIN_W = 260
-// 2026-10-24 设置区随视觉重做长大（输入 40 + 预设 28 + 主按钮 38 + 两处间距），
-// 186 会把这组内容压出卡外（卡片 overflow: hidden，按钮会被裁掉），最低抬到 200
+// 2026-10-24 设置区随视觉重做长大（输入 40 + 预设 32 + 主按钮 36 + 两处间距），
+// 186 会把这组内容压出卡外（卡片 overflow: hidden，按钮会被裁掉），最低抬到 200。
+// 2026-12-12 用户要求「高度固定为最小值」：拖拽 / 捏合只改宽度，高度恒为这一档；
+// DEFAULT_H 保留 212 只为读老存档，load() 会统一压回 COUNTDOWN_MIN_H。
 export const COUNTDOWN_MIN_H = 200
+
+/**
+ * 窄屏胶囊折叠态的尺寸（2026-12-10 Step 3，2026-12-12 方案 B 抬到 36）。
+ *
+ * 120×36 是「图标 14 + 缝 7 + 时间（最长 1:05:00 ≈ 52）+ 左右各 12」量出来的，
+ * 只够装下这两个东西 —— 胶囊态刻意不放任何按钮（见 CountdownCard 的模板注释）。
+ * 高度与底部悬浮胶囊同一档 36，视觉上一条线。
+ * 与 w/h 那对常量不同，它**不进存档、不进 load()**：桌面永远是完整卡，尺寸只由这里定。
+ */
+export const COUNTDOWN_COMPACT_W = 120
+export const COUNTDOWN_COMPACT_H = 36
+
+/**
+ * 胶囊默认落点要让开的底部那一条（设计 px）：--workspace-pad 8 + --island-gap 6 +
+ * 窄屏图标栏 48 = 62，再加 8 的呼吸位。只影响窄屏（桌面不读它）——
+ * 图标栏在窄屏是常驻的（2026-12-10 Step 1），胶囊 z110 压在它上面会挡掉最后两格。
+ * ⚠️ 三个数分别来自 base.css 的两个 token 与 App.vue 的 `.activity-bar` 横排高度，改动要回来对一下。
+ */
+export const COUNTDOWN_COMPACT_BOTTOM_INSET = 70
 
 const PHASES = ['setup', 'running', 'paused', 'done']
 const MAX_TOTAL_MS = 99 * 3600 * 1000
@@ -59,7 +81,8 @@ function defaults() {
     x: null,
     y: null,
     w: COUNTDOWN_DEFAULT_W,
-    h: COUNTDOWN_DEFAULT_H,
+    // 高度锁定为最小值（见 COUNTDOWN_MIN_H 注释）
+    h: COUNTDOWN_MIN_H,
   }
 }
 
@@ -90,7 +113,8 @@ function load() {
   state.pausedRemain = clampNumber(raw.pausedRemain, 0, state.totalMs, 0)
   state.withHours = raw.withHours === true
   state.w = clampNumber(raw.w, COUNTDOWN_MIN_W, 4000, COUNTDOWN_DEFAULT_W)
-  state.h = clampNumber(raw.h, COUNTDOWN_MIN_H, 4000, COUNTDOWN_DEFAULT_H)
+  // 高度不再跟随存档：无论老档里存了多少，一律压回锁定的最小值
+  state.h = COUNTDOWN_MIN_H
   // 注意别用 Number(null)：它等于 0，会把「还没摆过」误判成左上角
   state.x = Number.isFinite(raw.x) ? raw.x : null
   state.y = Number.isFinite(raw.y) ? raw.y : null
@@ -113,6 +137,20 @@ function load() {
 }
 
 export const countdown = reactive(load())
+
+/**
+ * 卡片此刻是不是**胶囊折叠态**（2026-12-10 Step 3，窄屏专用）。
+ *
+ * 刻意独立于 `countdown`：那个对象会被整份 `JSON.stringify` 落盘，而折叠态是**视口形态**
+ * 的派生状态 —— 存进 localStorage 只会让「手机上收着、桌面打开也收着」这种脏档出现。
+ * 于是它是一个模块级 ref：`openCountdown()` 按 `isNarrowLayout()` 重置它，组件再叠一道
+ * 「窄屏 && 未锁定」的判据（见 CountdownCard 的 `compact`）。
+ */
+export const countdownCompact = ref(false)
+
+export function setCountdownCompact(value) {
+  countdownCompact.value = value === true
+}
 
 /**
  * 「默认安装」开关的落盘键（2026-10-25 加）。
@@ -248,32 +286,60 @@ export const countdownParts = computed(() => {
 // ---------------------------------------------------------------- 位置与尺寸
 
 /**
- * 把卡片收回视口：至少留 80 物理 px 可见。
+ * 把卡片收回视口。
+ *
+ * 两套口径：
+ * - **默认（桌面、窄屏展开后的完整卡）**：至少留 80×44 物理 px 可见，允许半张卡悬在视口外。
+ *   这条从 2026-10-21 起就是桌面的手感，别动。
+ * - **胶囊态**：整颗都得在视口里 —— 120×34 的小东西露一半就等于点不着；并且底部要让开
+ *   窄屏常驻的图标栏（`COUNTDOWN_COMPACT_BOTTOM_INSET`）。
+ *
+ * `options.inside`：调用方要求「整张收进视口」时传 true（窄屏从胶囊展开完整卡那一下，
+ * 卡片 200 高（锁定的最小高度），按默认口径会有一半吊在屏幕外、主按钮摸不着）。它只收位置，不改 w/h。
+ *
  * 首次打开（x/y 为 null）落在右下角；之后一直用用户拖到的地方。
  */
-export function clampCountdownBox() {
+export function clampCountdownBox(options = {}) {
   if (typeof window === 'undefined') return
   const scale = uiScale.value || 1
   const viewportW = window.innerWidth
   const viewportH = window.innerHeight
 
-  // 卡片不能比视口还大（小屏 / 高缩放下按住上限）
-  countdown.w = clampNumber(
-    countdown.w,
-    COUNTDOWN_MIN_W,
-    Math.max(COUNTDOWN_MIN_W, (viewportW - 16) / scale),
-    COUNTDOWN_MIN_W,
-  )
-  countdown.h = clampNumber(
-    countdown.h,
-    COUNTDOWN_MIN_H,
-    Math.max(COUNTDOWN_MIN_H, (viewportH - 16) / scale),
-    COUNTDOWN_MIN_H,
-  )
+  const compact = countdownCompact.value
+  const inside = compact || options.inside === true
+  // 胶囊态一律按胶囊尺寸算，且**不写回** countdown.w/h —— 那是拆开完整卡时要用的桌面尺寸
+  const boxW = compact ? COUNTDOWN_COMPACT_W : countdown.w
+  const boxH = compact ? COUNTDOWN_COMPACT_H : countdown.h
+  // 底部让位只对窄屏成立：桌面那条 24px 的老落点（右下角）一行没改
+  const insetY = inside ? COUNTDOWN_COMPACT_BOTTOM_INSET : 24
+
+  if (!compact) {
+    // 卡片不能比视口还大（小屏 / 高缩放下按住上限）
+    countdown.w = clampNumber(
+      countdown.w,
+      COUNTDOWN_MIN_W,
+      Math.max(COUNTDOWN_MIN_W, (viewportW - 16) / scale),
+      COUNTDOWN_MIN_W,
+    )
+    // 高度固定最小值：不参与缩放 / 拖拽，任何入口进来都归一化
+    countdown.h = COUNTDOWN_MIN_H
+  }
 
   if (countdown.x === null || countdown.y === null) {
-    countdown.x = (viewportW - px(countdown.w) - 24) / scale
-    countdown.y = (viewportH - px(countdown.h) - 24) / scale
+    countdown.x = (viewportW - px(boxW) - 24) / scale
+    countdown.y = (viewportH - px(boxH) - insetY) / scale
+  }
+
+  if (inside) {
+    // 整颗收进视口：留 8px 边距，底部让开图标栏。窄屏没有第二块屏可以「拖回来」，
+    // 露出一半的卡等于坏了。展开态顶部还要让开页签栏（44px）—— 与拖动时的 clamp 同一口径。
+    const margin = 8 / scale
+    const maxX = (viewportW - px(boxW) - 8) / scale
+    countdown.x = Math.min(Math.max(countdown.x, margin), Math.max(margin, maxX))
+    const minY = compact ? 0 : 44 / scale
+    const maxY = (viewportH - px(boxH) - COUNTDOWN_COMPACT_BOTTOM_INSET) / scale
+    countdown.y = Math.min(Math.max(countdown.y, minY), Math.max(minY, maxY))
+    return
   }
 
   const keepVisibleX = 80 / scale
@@ -306,6 +372,7 @@ export function uninstallCountdown() {
   countdown.installed = false
   countdown.open = false
   countdown.locked = false
+  countdownCompact.value = false
   countdown.phase = 'setup'
   countdown.endAt = 0
   countdown.totalMs = 0
@@ -316,11 +383,16 @@ export function openCountdown() {
   // 卸载后两处入口都该收起，这里是兜底：真被点到也不弹一张空卡
   if (!countdown.installed) return
   countdown.open = true
+  // 窄屏打开时默认落在胶囊态（Step 3）。放在 clamp 之前：位置要按胶囊尺寸算 ——
+  // 否则先按 300×200 摆到右下角，胶囊会出现在屏幕中间偏左那一块。
+  countdownCompact.value = isNarrowLayout()
   clampCountdownBox()
 }
 
 export function closeCountdown() {
   countdown.open = false
+  // 关掉就回到完整卡：下次在哪儿打开（可能是桌面）由 openCountdown 重新判
+  countdownCompact.value = false
 }
 
 /** 设置区里的 时/分/秒 → 总秒数（越界值在这里夹住） */

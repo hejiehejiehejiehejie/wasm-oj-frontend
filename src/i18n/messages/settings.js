@@ -57,6 +57,16 @@ export default {
         downloadExtension: '下载浏览器插件',
         /* 反馈（2026-11-23 从组件菜单挪进来）：动作行，点开的是 FeedbackDialog */
         feedback: '反馈',
+        /* 窄屏 Bottom Sheet 的抬头与关闭钮（2026-12-10）。桌面下拉不用这两条：
+           那边没有抬头、也没有 ×（Esc / 点外面就收）。 */
+        sheetTitle: '快捷设置',
+        sheetClose: '关闭',
+        /* 窄屏 Sheet 顶栏右侧那颗「全部设置 ›」（2026-12-11 Step 2.6）：它取代了原先
+           钉在 Sheet 底部的那一整行入口 —— 同一件事不该在一张浮层里说两遍。 */
+        sheetAll: '全部设置',
+        /* 结构 1 第三排左块的短标签（2026-12-12）：行内只放得下两个字，
+           aria-label 仍用 sheet 里「界面缩放」的完整名称。 */
+        sheetScale: '缩放',
       },
 
       /**
@@ -136,10 +146,6 @@ export default {
           label: '侧边栏位置',
           hint: '将侧边栏停靠在编辑区左侧或右侧',
         },
-        narrowCollapseSide: {
-          label: '折叠方向',
-          hint: '窄屏收起侧边栏时，图标栏停靠在屏幕顶部或底部',
-        },
         caseView: {
           label: '用例视图',
           hint: '以卡片列表展开全部用例，或以标签页逐条查看',
@@ -184,7 +190,13 @@ export default {
         },
         tabSize: { label: '缩进宽度', hint: '制表符显示宽度与自动缩进空格数' },
         insertSpaces: { label: 'Tab 插入空格' },
-        wordWrap: { label: '自动换行', hint: '超长代码自动折行，避免横向滚动' },
+        wordWrap: {
+          label: '自动换行',
+          hint: '超长代码自动折行，避免横向滚动',
+          // 只在窄屏出现（见 EditorSettingsPanel 的 narrowHintKey）：窄屏题解强制换行，
+          // 让用户知道「开关看着是关的、实际在换行」不是坏了
+          hintNarrow: '窄屏下题解强制换行，这一档只对代码文件生效',
+        },
         wordWrapColumn: {
           label: '换行列宽',
           hint: '「按列宽换行」模式下触发折行的列数',
@@ -316,8 +328,6 @@ export default {
         sbThick: '粗',
         sideLeft: '左侧',
         sideRight: '右侧',
-        sideTop: '上方',
-        sideBottom: '下方',
         /* 用例栏的两种列表面孔（2026-11-19）：选项名只说「长什么样」，
            不说「点一下会变成什么」—— 这颗段钮显示的是**当前档**，与侧边栏位置同一读法 */
         caseViewList: '卡片流',
@@ -750,6 +760,10 @@ export default {
         updateExtension: 'Update the extension',
         downloadExtension: 'Download the extension',
         feedback: 'Feedback',
+        sheetTitle: 'Quick settings',
+        sheetClose: 'Close',
+        sheetAll: 'All settings',
+        sheetScale: 'Scale',
       },
 
       /** Copy for FeedbackDialog — opened from the "Feedback" row above. */
@@ -826,10 +840,6 @@ export default {
           label: 'Sidebar position',
           hint: 'Dock the sidebar to the left or right of the editor',
         },
-        narrowCollapseSide: {
-          label: 'Collapse side',
-          hint: 'Dock the collapsed sidebar rail at the top or bottom on narrow screens',
-        },
         caseView: {
           label: 'Test case view',
           hint: 'Show all test cases as a scrollable list or one at a time in tabs',
@@ -876,7 +886,11 @@ export default {
           hint: 'Display width of a tab and number of spaces per indent level',
         },
         insertSpaces: { label: 'Tab inserts spaces' },
-        wordWrap: { label: 'Word wrap', hint: 'Wrap long lines instead of scrolling sideways' },
+        wordWrap: {
+          label: 'Word wrap',
+          hint: 'Wrap long lines instead of scrolling sideways',
+          hintNarrow: 'Markdown always wraps on narrow screens; this choice only applies to code files',
+        },
         wordWrapColumn: {
           label: 'Wrap column',
           hint: 'Column at which lines wrap when “Wrap at column” is active',
@@ -1013,8 +1027,6 @@ export default {
         sbThick: 'Thick',
         sideLeft: 'Left',
         sideRight: 'Right',
-        sideTop: 'Top',
-        sideBottom: 'Bottom',
         caseViewList: 'Card list',
         caseViewTabs: 'Tabs',
         qualityMedium: 'Medium',

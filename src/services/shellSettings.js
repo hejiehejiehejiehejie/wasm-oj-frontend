@@ -1,5 +1,6 @@
 /**
- * shellSettings —— 「外壳」那一层偏好的模块级单例：侧边栏位置、窄屏折叠方向、全局界面缩放。
+ * shellSettings —— 「外壳」那一层偏好的模块级单例：侧边栏位置、全局界面缩放
+ * （窄屏折叠方向曾在这里可配，2026-12-11 起固定为「下」，见下面的 `narrowCollapseSide`）。
  *
  * 【为什么单独抽出来】前两项原本写在 App.vue 里（`cp.panelPosition` / `cp.uiScale`），
  * App 是唯一持有方，别的入口要改它们就只能往上 emit、再经 prop 传回来。设置下拉菜单
@@ -41,7 +42,6 @@ import { isTouchPointer } from '../composables/useMobileKeyboard.js'
  */
 const PANEL_POSITION_KEY = 'cp.panelPosition'
 const UI_SCALE_KEY = 'cp.uiScale'
-const NARROW_COLLAPSE_SIDE_KEY = 'cp.narrowCollapseSide'
 const CASE_VIEW_KEY = 'cp.caseView'
 const TESTS_PANE_PLACEMENT_KEY = 'cp.testsPanePlacement'
 
@@ -84,43 +84,20 @@ export const PANEL_POSITIONS = [
 ]
 
 /**
- * 窄屏（手机 / 平板竖屏）下，折叠后的图标栏贴工作区的哪条边：'bottom'（默认）| 'top'。
+ * 窄屏（手机 / 平板竖屏）下，折叠后的图标栏贴工作区的哪条边。
  *
- * 【只管窄屏】宽屏折叠后图标栏是贴侧栏那一侧的**竖条**（44px 宽、满高），没有上下之分 ——
- * 所以这一项在宽屏上是空转的，改了也看不出（判据见本文件下面的 `isNarrowLayout()`）。
- * 于是**两处设置入口都只在窄屏摆出这一行**（2026-10-13 用户要求：设置菜单里它是噪音）——
- * 靠行上的 `when: () => isNarrowLayout()` 过滤（本文件下面那个出口），
- * 见 `settingsMenu.js` / `EditorSettingsPanel.vue` 的 `appearanceRows`。
+ * 2026-12-11 起**固定为 'bottom'**：手机上折叠后的图标栏一律贴底，设置面板「外观」栏与
+ * 设置菜单里那条「折叠方向」两档选项已整体删除（用户要求 —— 一个只在窄屏可见、只有两种
+ * 形态的开关，值不值得占一行）。原先由 `cp.narrowCollapseSide` 落盘 / 云同步的那条通路
+ * 也一并断了：固定形态就不该让旧存档里的 'top' 有机会把图标栏翻到顶上。
  *
- * 【与 panelPosition 正交】那个管「侧栏在左还是在右」（宽屏的主轴方向），
- * 这个管「窄屏折叠后图标栏贴哪条边」（窄屏的主轴方向）。四个组合都成立、互不推导。
- */
-export const narrowCollapseSide = ref(
-  read(NARROW_COLLAPSE_SIDE_KEY, 'bottom', (value) => (value === 'top' ? 'top' : 'bottom')),
-)
-watch(narrowCollapseSide, (value) => persist(NARROW_COLLAPSE_SIDE_KEY, value), { immediate: true })
-
-/**
- * 两档的取值名（与 PANEL_POSITIONS 同一体例：**档位表的唯一出处在这里**，i18n 只管文案）。
- * 顺序按中文里的「上下」来 —— 只是列表顺序，默认值仍是 'bottom'（第二档），
- * 与 2026-10-13 定这条形态时一样。两处设置入口（面板单颗切换钮 / 菜单行尾段钮）共用。
- */
-export const NARROW_COLLAPSE_SIDES = [
-  { id: 'top', labelKey: 'settings.option.sideTop' },
-  { id: 'bottom', labelKey: 'settings.option.sideBottom' },
-]
-
-/**
- * 指定窄屏折叠后的图标栏贴哪条边（设置菜单与设置面板两处走这里）。
+ * 为什么还留一个 ref 而不是裸字符串：`TestsGuide.vue` 的引导文案按它取
+ * `tests.guide.barBottom` / `barTop`（那个文件在本轮重构里是禁改项）。恒为 'bottom' 之后
+ * 它自然只走「下方」分支，那边一行不用动。
  *
- * 与 setPanelPosition 不同，这里**不走 View Transitions**：它只在窄屏生效，改的是那一条
- * 通栏横条落在主轴的头还是尾，没有「两栏互换」那种大范围重排（编辑器宽度也不变），
- * 直切即可 —— 真为它播一次整屏快照补间，反而会把设置菜单一起拍进去。
+ * 与 `panelPosition` 正交：那个管「侧栏在左还是在右」（宽屏主轴），这个管「窄屏图标栏贴哪条边」。
  */
-export function setNarrowCollapseSide(next) {
-  if (next !== 'top' && next !== 'bottom') return
-  narrowCollapseSide.value = next
-}
+export const narrowCollapseSide = ref('bottom')
 
 /**
  * 「评测样例」面板的列表面孔：'list'（纵向卡片流）| 'tabs'（分项标签 + 单用例正文）。
@@ -204,17 +181,18 @@ export function setTestsPanePlacement(next) {
  * 正常形态下两者一致，探针 8 条既有判据逐条与改前相同。
  *
  * ⚠️ 判据只剩这一份：CSS 那三处不再各写一条 `@media`，只认这个类，改判据只改这里。
- * 有三个消费方：
+ * 有两个消费方：
  * - `App.vue` 的 `measureLimits`：窄屏的折叠折点不走「中点」那条算式，改用固定的指针容差
  *   `NARROW_HINGE_PX = 30`（指针离边缘 30px 内就折叠；2026-10-13 用户第二次改口径 —— 上一版
  *   取「最窄宽度的一半」，390 档落在离边缘 94.5px 处，太远、容易误触）。宽屏保持 2026-10-11 的
  *   「折叠后图标栏 44px 与最窄宽度的中点」。判据仍是这一条，只是折算出来的线不同 —— 现取现用。
- * - `settingsMenu.js` 的 `SETTINGS_MENU_ROWS` 与 `EditorSettingsPanel.vue` 的 `SHELL_ROWS`：
- *   「窄屏折叠方向」那一行**只在窄屏出现**（2026-10-13 用户要求；宽屏上它是空转的，
- *   摆在那里只是噪音）—— 两处都靠行上的 `when: () => isNarrowLayout()` 过滤。
+ * - 窄屏外壳本身：`App.vue` / `Sidebar.vue` / `ActivityBar.vue` 的布局分支与样式，
+ *   以及 `TestsGuide.vue` 引导文案里那句「图标栏在底下」。
+ *   （原先还有一个：设置里的「窄屏折叠方向」那一行 —— 2026-12-11 折叠栏固定贴底、
+ *   那一行删除后它不再是消费者。）
  *
- * 底层刻意是**一个 ref**（不是每次现查）：上面那两处设置入口是按响应式依赖缓存的计算值 /
- * 渲染结果，现查会让它们把第一帧的答案一直缓存着（旋屏后那一行不回来）。
+ * 底层刻意是**一个 ref**（不是每次现查）：上面那些地方是按响应式依赖缓存的计算值 /
+ * 渲染结果，现查会让它们把第一帧的答案一直缓存着（旋屏后不回来）。
  * 不出这个 ref、只出函数：读的都是「此刻是不是窄屏」，没人需要它的历史值。
  */
 const NARROW_MAX_WIDTH = 600

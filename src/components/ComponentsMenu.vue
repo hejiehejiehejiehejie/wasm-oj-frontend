@@ -41,7 +41,7 @@ import { usePopoverLayer } from '../composables/usePopoverLayer.js'
 import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
+import { isNarrowLayout, narrowCollapseSide } from '../services/shellSettings.js'
 
 const props = defineProps({
   /** 锚点（那颗「组件」按钮）的 rect；菜单按它的位置展开 */
@@ -57,6 +57,28 @@ const props = defineProps({
 const emit = defineEmits(['close'])
 
 const GAP = 4
+
+/**
+ * 窄屏（2026-12-10 Step 2）：这颗菜单不再从锚点旁弹出，而是**全宽贴底的 Bottom Sheet**。
+ *
+ * 判据只在渲染期用一次：加类名 + 让开桌面那套内联坐标。`usePopoverLayer` 照旧挂着 ——
+ * 它的关闭五路（点外面 / Esc / 失焦 / 视口变化 / 系统返回）与遮罩全靠它，
+ * 窄屏只是**不用它算出来的 left/top**（那套匣是给「贴着某个按钮的小卡」准备的）。
+ */
+const narrow = computed(() => isNarrowLayout())
+
+/**
+ * 窄屏 Sheet 让开图标栏所在的边（2026-12-11 Step 2.5）。
+ *
+ * 值从 `services/shellSettings.js` 读，**不**去嗅 `.workspace` 的 `is-fold-*` 类名：
+ * Sheet 是 `Teleport` 到 body 的，跟 `.workspace` 没有祖先关系，靠类名就只能跨越
+ * Teleport 去查一个与自己无关的节点 —— 那是一条随时会断的隐式依赖。
+ *
+ * 当前 `narrowCollapseSide` 恒为 'bottom'（同日用户要求「折叠方向固定为下方」），
+ * 所以这道判据恒 false，`top` 那半段只是形态上的对称分支，防的是将来值真的变化时
+ * 菜单浮在图标栏身上。
+ */
+const foldTop = computed(() => narrowCollapseSide.value === 'top')
 
 /** 声明式定位策略（与 SettingsMenu 同一口径，上翻只在窄屏折叠态，见那边注释） */
 const policy = computed(() => {
@@ -128,19 +150,30 @@ watch(ready, (shown) => {
 
 <template>
   <Teleport to="body">
-    <!-- 遮罩：与右键菜单 / 设置菜单同一张（MenuScrim.vue），铺满视口、透明，只负责
+    <!-- 遮罩：与右键菜单 / 设置菜单同一张（MenuScrim.vue），铺满视口、只负责
          「别让底下任何东西被点到 / 被滚到」。它没有自己的关闭逻辑 —— 点它就等于点菜单
          外面，由 usePopoverLayer 的 pointerdown 捕获收掉（触屏先登记吞点）。层级 124：
-         菜单本体 125 在它上面，内部点击照常；理由见文件头【遮罩】。 -->
-    <MenuScrim :z="124" />
+         菜单本体 125 在它上面，内部点击照常；理由见文件头【遮罩】。
+         窄屏（Step 2.7）：这两个弹层在半屏上不再是「贴锚点的小下拉」，遮罩跟着压暗一档
+         （`dimmed`，浓度复用文件抽屉的 --drawer-scrim），并把图标栏那一整条让出来 ——
+         栏在哪条边由 `fold-side` 告诉它（遮罩在 body 下，读不到外壳的 is-fold-*）。 -->
+    <MenuScrim :z="124" :dimmed="narrow" :fold-side="foldTop ? 'top' : 'bottom'" />
     <div
       ref="root"
       class="components-menu"
-      :class="{ 'components-menu--ready': ready, 'components-menu--flip': flipped }"
-      :style="position"
+      :class="{
+        'components-menu--ready': ready,
+        'components-menu--flip': flipped,
+        'is-narrow-sheet': narrow,
+        'is-fold-top': narrow && foldTop,
+      }"
+      :style="narrow ? undefined : position"
       role="menu"
       :aria-label="t('components.menu.title')"
     >
+      <!-- 窄屏**没有顶栏**（2026-12-11 Step 2.9）：Step 2 那条「组件 + ×」连同它的底边
+           发丝线一起删掉 —— 面板里只剩一屏两列的扁块，抬头既占高又是一句重复的话；
+           关闭交给遮罩 / 重按底栏那颗「组件」/ 系统返回三路。桌面下拉的抬头本来就没有。 -->
       <p v-if="!groups.length" class="components-menu__empty">{{ t('components.menu.empty') }}</p>
       <section v-for="group in groups" :key="group.id" class="components-menu__section">
         <h3 class="components-menu__section-label">{{ group.label }}</h3>
@@ -306,5 +339,189 @@ watch(ready, (shown) => {
   font-size: calc(12px * var(--menu-scale));
   line-height: 1.2;
   white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------------------
+ * 窄屏：悬浮岛 Sheet（2026-12-10 Step 2 建 / 2026-12-11 Step 2.5 精修）
+ *
+ * 形态从「全宽贴底的 Bottom Sheet」改成「四周留白的扁平悬浮岛」：位置向文件抽屉
+ * （App.vue 的 `:where(html.is-narrow) .pane--tests`）看齐 —— 左右各让 `--workspace-pad`，
+ * 上下让开图标栏（48px + `--island-gap`）、`--island-radius` 圆角。
+ * **材质在 Step 2.8 收敛成「与文件抽屉同一份」**：--bg-sidebar-solid 实底、不画描边、
+ * --island-radius 圆角、`0 12px 28px rgba(0,0,0,.28)` 扩散影 —— 上一版（Step 2.7）
+ * 用的 1px --border 就是用户说的那圈白线，理由见下面那段盒子规则。
+ *
+ * ⚠️ 这一段在 SettingsMenu.vue 里有**成对的孪生段**：两个菜单是同一个容器形态，
+ * 改一处必须同步那一处（顶栏与抓手在 Step 2.9 已经全部删除，剩下这份盒子几何是两文件
+ * 各一份 —— 它与各自的基础类 `.components-menu` / `.settings-menu` 是同一份样式表里的
+ * 竞争关系，收进 base.css 反而压不住：全局 `:where()` 是 (0,1,0)，而本文件基础类带
+ * scoped 属性是 (0,2,0)）。
+ * ------------------------------------------------------------------------- */
+:where(html.is-narrow) .components-menu.is-narrow-sheet {
+  position: fixed;
+  top: auto;
+  /* 左右各留 --workspace-pad：不再是「贴死屏幕边、只有上缘圆角」的面板，
+     而是一块浮在编辑区之上的岛 —— 四条边都看得见，四角都是同一档圆角。 */
+  right: var(--workspace-pad);
+  /* 底部落到 --workspace-pad + 底部安全区（2026-12-12 收口）：胶囊在浮层打开时整条
+     隐藏，不再让出「栏高 + 岛缝」那一段悬空。 */
+  bottom: calc(var(--workspace-pad) + env(safe-area-inset-bottom));
+  left: var(--workspace-pad);
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕 */
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom));
+  /* 四周统一 12px（2026-12-11 Step 2.9）：顶栏删掉之后这里是**唯一**一层内衬，
+     上下左右必须同值 —— 上一版是「横向 12 / 底部 8」加一条 40px 抬头，抬头一走，
+     2px 的不对称会被读成「面板没对齐」。12 仍是文件树那条 12px 基准线。 */
+  padding: 12px;
+  /* ---------------- 材质（2026-12-11 Step 2.8：逐字复刻文件抽屉）----------------
+     Step 2.7 曾把这块面拉到「浮层」那一阶：--bg-raised 面 + 1px --border 边 +
+     --menu-shadow 影。面与影都没问题，问题出在**那条边** —— 深色主题的 --border 是
+     `rgba(255,255,255,.14)`，压在近黑的底上就是 Sheet 外圈的一根白线；390px 宽的屏上要的是
+     「一块压住代码的实心面」，不是一只描过边的盒子（上一轮刚为此删过 --border-soft，同一条）。
+
+     这一轮不再自己拼材质，改成与文件抽屉**同一份**（App.vue 的
+     `:where(html.is-narrow) .pane--tests`），四处逐字对齐：
+       · 面：--bg-sidebar-solid（抽屉的实底；宽屏 --bg-sidebar 那条纵向微光梯度只属于停靠态）；
+       · 边：**不画**。抽屉特意不写真 border（pinSidebarWidth 靠 borderLeft/RightWidth 反算
+         内容宽，多一条就多扣 2px），Sheet 跟着不画，两根边界才长得一样；
+       · 圆角：--island-radius（两边同一个 token，10px）；
+       · 影：`0 12px 28px rgba(0,0,0,.28)` —— 抽屉那条纯黑扩散影。**不复用** --menu-shadow：
+         它首层是 `0 0 1px` 的贴边环（深色 80% 黑 / 浅色 22% 黑），那是给「贴着锚点的小下拉」
+         定轮廓用的，铺在半屏大面板上只读成一圈多余的描边。
+     面与代码区同色不是问题：背后那层遮罩（MenuScrim 的 dimmed 档）已经把编辑区压暗一档，
+     「浮着」由投影 + 明度差交代 —— 与抽屉开着时看到的完全是同一种关系。
+     ⚠️ 外沿没有伪元素参与：这两段（本文件与 SettingsMenu）的 ::before / ::after 都是
+     `content: none`，探针实测过，所以不存在「删掉 border 还剩一圈亮线」的残留。
+     ⚠️ 没有描边就不再有 border-box 那 1px：12px 内衬现在量到岛的外缘就是 12
+     （Step 2.7 时是 13），verify-ui 里那两条基准线断言按此写。 */
+  border: none;
+  outline: none;
+  border-radius: var(--island-radius);
+  background: var(--bg-sidebar-solid);
+  /* 面是实底，基础类（桌面下拉）那条 backdrop-filter 在这里只剩每帧的后背采样开销 */
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+  /* 从图标栏上方长出来，而不是从齿轮那一角飞入 */
+  transform-origin: bottom center;
+  /* 窄屏这层是「换了一种容器」，不是同一枚浮层的位移动画；参与 View Transition 会闪 */
+  view-transition-name: none;
+  visibility: visible;
+  overflow-y: auto;
+  /* 滚到边界别再带着背后的页面一起滚 */
+  overscroll-behavior: contain;
+}
+
+/* 图标栏若真被翻到顶上（`narrowCollapseSide === 'top'`，当前恒为 'bottom'）：整块岛改从
+   上沿落位（顶部留白 + 顶部安全区）、下沿回 auto。两档成对、互斥，不需要 !important。
+   判据落在自己的类上而不是 `.workspace` 的 `is-fold-*`：Sheet 在 body 下，读不到宿主。 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet.is-fold-top {
+  top: calc(var(--workspace-pad) + env(safe-area-inset-top));
+  bottom: auto;
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top));
+}
+
+/* 入场：从下往上抬一小段。覆盖 `.components-menu--ready` 那条 scale(0.92) 的桌面动画
+   （那条的 origin 钉在右上角，在贴底面板上会读成「从角落弹出来」） */
+:where(html.is-narrow) .components-menu.is-narrow-sheet.components-menu--ready {
+  animation: components-sheet-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes components-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+/* 两列等宽（`minmax(0, 1fr)`：长名字不许把某一列顶宽），格距 8px —— 条目自己已经是
+   一条 42px 的扁块，格子之间不需要再靠 10px 的缝撑开视觉分组。 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  /* 上下外边距归零（Step 2.9）：容器的 12px 已经给了四周留白，抬头那行也删了 ——
+     再留 10px 顶距，第一排扁块就会离面板上沿 22px、离下沿 12px，四周不对称。 */
+  margin: 0;
+}
+
+/* 每一格是**横向的扁平快捷块**（图标 + 单行名字），不再是「大方块图标 + 下方名字」的
+   应用抽屉格：那种格子既占高，42px 的方块与 40px 的抬头也不成比例。 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 8px;
+  /* 微弱浅底：把「这一条可点」从岛面上托出来 —— 悬浮岛里没有弹层边框帮忙分组 */
+  background: var(--menu-tile-bg);
+}
+
+/* 点击反馈走站内通用的灰悬停，不用 --menu-hover-bg（那是蓝的，一整块压在悬浮岛上太响） */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:active {
+  background: var(--bg-hover);
+}
+
+/* 触屏的 `:hover` 会由 touch 带出来并 sticky 住：桌面那套「整格变蓝 + 字转白」在手机上
+   会留下一块蓝斑。窄屏一律只保留上面的静态浅底，悬停 / 焦点不换色。 */
+:where(html.is-hoverable.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:hover,
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:focus-visible {
+  background: var(--menu-tile-bg);
+  outline: none;
+}
+
+:where(html.is-hoverable.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:hover .components-menu__label,
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:focus-visible .components-menu__label {
+  color: var(--menu-text);
+}
+
+/* 图标位在横向条目里退成一枚 18px 的裸图标：不再有 42px 方块底色，也不再占一整列 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__tile {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+}
+
+/* AppIcon 的尺寸是 svg 的 width / height 属性（24 网格）：属性只是渲染提示，CSS 天然压过它 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__tile svg {
+  width: 18px;
+  height: 18px;
+}
+
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__label {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+
+/* 抬头（现在是「组件」一行）在 Sheet 里**不画**：这块面板只有一屏两列的扁块，
+   分组名与面板本身是同一个词（窄屏又没有 Sheet 标题栏去重复它），顶一行小字只吃高度。
+   桌面那份留着，那里是下拉、靠这行小字交代分组。分组表将来真长出第二类时再按类名单独放出来。 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__section-label {
+  display: none;
+}
+
+/* 节与节之间那条发丝线在 Sheet 里也**不画**（Step 2.9 同一条口径：这张面板上没有任何分割线）。
+   真长出第二类时两节只靠 8px 的缝分开 —— 与网格自己的 gap 同一档。 */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__section + .components-menu__section {
+  margin-top: 8px;
+  padding-top: 0;
+  border-top: none;
+}
+
+/* 没装组件时那句话的左右内边距归零（容器的 12px 已经给了） */
+:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__empty {
+  padding: 0;
+  font-size: 13px;
 }
 </style>

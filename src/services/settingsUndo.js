@@ -8,7 +8,7 @@
  * 【为什么在 ref 上收口，而不是往写入方插钩】设置写入有五条通路：
  * - 设置面板整份回写 → App.vue → `editorSettings.updateEditorSettings`
  * - 齿轮菜单单项     → `editorSettings.setEditorSetting`
- * - 侧边栏位置 → `shellSettings.setPanelPosition`；窄屏折叠方向 → `shellSettings.setNarrowCollapseSide`；
+ * - 侧边栏位置 → `shellSettings.setPanelPosition`；
  *   评测样例视图 → `shellSettings.setCaseView`；界面缩放 → `uiScalePref`（面板与菜单**两处**直接写这个 ref）
  * - 界面语言         → `i18n.setLocale`；模板开关 → `fileTemplates.setTemplatesEnabled`
  * 逐条插钩要动五个文件（缩放那条还没有单一出口，得先给它造一个 setter），漏一条就漏一类设置。
@@ -30,7 +30,7 @@
  *
  * 【文案里的设置名与取值】标题是「{设置名}」已更新为「{取值名}」，两个名字都按约定取自现有表：
  * 设置名按 `settings.editor.<id>.label`（与 settingsMenu.js 里 `settings.section.${id}` 同一体例），
- * 不在编辑器域的那几个（主题 / 字号 / 缩放 / 语言 / 侧边栏位置 / 窄屏折叠方向 / 样例视图 / 模板开关
+ * 不在编辑器域的那几个（主题 / 字号 / 缩放 / 语言 / 侧边栏位置 / 样例视图 / 模板开关
  * —— 它们在设置面板里就算「外观」「模板」栏）走下面的例外表。取值名复用面板下拉与菜单档位
  * 那一批选项表（见 VALUE_LABELERS），开关译成「开启 / 关闭」。
  * 改词条位置时两边一起改，探针会逐键校验每一条都译得出来。
@@ -64,12 +64,9 @@ import { editorSettings, setEditorSetting } from './editorSettings.js'
 import {
   CASE_VIEWS,
   caseView,
-  NARROW_COLLAPSE_SIDES,
   PANEL_POSITIONS,
-  narrowCollapseSide,
   panelPosition,
   setCaseView,
-  setNarrowCollapseSide,
   setPanelPosition,
   uiScalePref,
 } from './shellSettings.js'
@@ -98,7 +95,6 @@ const EXTRA_LABEL_KEYS = {
   uiScale: 'settings.appearance.uiScale.label',
   locale: 'settings.appearance.locale.label',
   panelPosition: 'settings.appearance.panelPosition.label',
-  narrowCollapseSide: 'settings.appearance.narrowCollapseSide.label',
   caseView: 'settings.appearance.caseView.label',
   // 2026-12-02：外观栏新增的全屏状态栏开关。漏了这一条时通知标题会直接露出
   // `settings.editor.showFullscreenStatusBar.label`（同下面那条注释里 crossCheck 的踩坑）。
@@ -141,7 +137,6 @@ const VALUE_LABELERS = {
   codeImageAction: (value) => optionLabel(CODE_IMAGE_ACTIONS, value),
   uiScale: (value) => `${Math.round(value * 100)}%`,
   panelPosition: (value) => optionLabel(PANEL_POSITIONS, value),
-  narrowCollapseSide: (value) => optionLabel(NARROW_COLLAPSE_SIDES, value),
   caseView: (value) => optionLabel(CASE_VIEWS, value),
   locale: (value) => optionLabel(LOCALES, value),
 }
@@ -162,7 +157,6 @@ const RESTORE = {
     uiScalePref.value = value
   },
   panelPosition: (value) => setPanelPosition(value),
-  narrowCollapseSide: (value) => setNarrowCollapseSide(value),
   caseView: (value) => setCaseView(value),
   templatesEnabled: (value) => setTemplatesEnabled(value),
   locale: (value) => setLocale(value),
@@ -269,9 +263,6 @@ export function initSettingsUndo() {
 
   watch(uiScalePref, (next, prev) => handleChange('uiScale', prev, next), { flush: 'sync' })
   watch(panelPosition, (next, prev) => handleChange('panelPosition', prev, next), { flush: 'sync' })
-  watch(narrowCollapseSide, (next, prev) => handleChange('narrowCollapseSide', prev, next), {
-    flush: 'sync',
-  })
   watch(caseView, (next, prev) => handleChange('caseView', prev, next), { flush: 'sync' })
   watch(templatesEnabled, (next, prev) => handleChange('templatesEnabled', prev, next), { flush: 'sync' })
   watch(locale, (next, prev) => handleChange('locale', prev, next), { flush: 'sync' })

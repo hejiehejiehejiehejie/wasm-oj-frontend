@@ -57,6 +57,7 @@ import {
 import { createPaneForDrop, paneTabDragSource } from '../services/editorPaneDrop.js'
 import { beginPaneResize, endPaneResize } from '../services/paneResize.js'
 import { registerDropZone } from '../composables/useTreeDrag.js'
+import { isNarrowLayout } from '../services/shellSettings.js'
 import { openFile, pinTab } from '../services/vfs/workspaceStore.js'
 import { inviteTestsGuide, testsGuide } from '../services/testsGuide.js'
 import EditorPane from './EditorPane.vue'
@@ -133,6 +134,17 @@ const floatDockReady = ref(false)
 const FLOAT_INSET = { top: 8, right: 16, bottom: 14, left: 14 }
 const FLOAT_DRAG_THRESHOLD = 5
 
+/**
+ * 浮岛的下沿内缩（2026-12-12 全屏画布重构）。
+ *
+ * 窄屏图标栏改成居中悬浮胶囊后，编辑网格吃满全高 —— 浮岛若仍按 14px 贴底，
+ * 下沿会直接压进胶囊（胶囊 z 35 在上面），拖它时指针动不动就落进胶囊的
+ * 「收回侧栏」判定圈（testsPaneDrag 的 28px 放宽），一松手浮岛就消失。
+ * 避让量与抽屉 / 合一浮层同一份算式：胶囊占 workspace 底部 pad+12 → pad+56，
+ * 浮岛停在网格底 −66（= 胶囊顶再让 10px 呼吸）。桌面沿用原来的 14px。
+ */
+const floatBottomInset = () => (isNarrowLayout() ? 66 : FLOAT_INSET.bottom)
+
 let floatDrag = null
 let floatObserver = null
 
@@ -154,9 +166,9 @@ function placeFloat() {
   if (testsRail.edge === 'bottom') {
     const span = Math.max(0, stage.width - island.width - FLOAT_INSET.left - FLOAT_INSET.right)
     left = FLOAT_INSET.left + ratio * span
-    top = stage.height - island.height - FLOAT_INSET.bottom
+    top = stage.height - island.height - floatBottomInset()
   } else {
-    const span = Math.max(0, stage.height - island.height - FLOAT_INSET.top - FLOAT_INSET.bottom)
+    const span = Math.max(0, stage.height - island.height - FLOAT_INSET.top - floatBottomInset())
     top = FLOAT_INSET.top + ratio * span
     left =
       testsRail.edge === 'left'
@@ -231,7 +243,7 @@ function onFloatPointerMove(event) {
   if (!grid) return
   const stage = grid.getBoundingClientRect()
   const maxLeft = Math.max(FLOAT_INSET.left, stage.width - floatDrag.width - FLOAT_INSET.right)
-  const maxTop = Math.max(FLOAT_INSET.top, stage.height - floatDrag.height - FLOAT_INSET.bottom)
+  const maxTop = Math.max(FLOAT_INSET.top, stage.height - floatDrag.height - floatBottomInset())
   const left = clampFloat(floatDrag.left + dx, FLOAT_INSET.left, maxLeft)
   const top = clampFloat(floatDrag.top + dy, FLOAT_INSET.top, maxTop)
   floatStyle.value = {
@@ -304,11 +316,11 @@ function onFloatPointerUp(event) {
       )
       ratio = span > 0 ? (x - FLOAT_INSET.left) / span : 0
     } else {
-      const span = Math.max(0, stage.height - rect.height - FLOAT_INSET.top - FLOAT_INSET.bottom)
+      const span = Math.max(0, stage.height - rect.height - FLOAT_INSET.top - floatBottomInset())
       const y = clampFloat(
         top,
         FLOAT_INSET.top,
-        Math.max(FLOAT_INSET.top, stage.height - rect.height - FLOAT_INSET.bottom),
+        Math.max(FLOAT_INSET.top, stage.height - rect.height - floatBottomInset()),
       )
       ratio = span > 0 ? (y - FLOAT_INSET.top) / span : 0
     }
