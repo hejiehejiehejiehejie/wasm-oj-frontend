@@ -61,6 +61,13 @@
       }
       // 主脚本 / 主样式没取到（断网且缓存缺失、发版窗口 404）时，别留一整屏空白：
       // 给一句能看懂的提示。只认 /assets/main-*，懒加载 chunk 的失败由各自功能处理。
+      //
+      // 2026-12-12：装了 PWA 的设备在「发版后从后台回来」时，页面还跑着旧会话（旧 HTML /
+      // 旧 main-*.js），一旦浏览器重新去取那张已随发版轮换掉的 main-*.css，就会 404：
+      // JS 在内存里照跑、页面整片失去布局，底下再弹出这句提示 —— 用户看到的就是
+      // 「联网状态下打开 PWA 却是一屏没样式的内容」。此时联网重新导航一次就能拿到
+      // 新 HTML + 新资产名，所以先自愈一次（每个资产名每会话只试一次，防死循环），
+      // 仍然失败才显示提示（真离线 / 服务端缺资源）。
       window.addEventListener(
         'error',
         (event) => {
@@ -68,6 +75,16 @@
           const url = el && (el.src || el.href)
           if (!url || !/\/assets\/main-[^/]+\.(js|css)$/.test(url)) return
           if (document.getElementById('boot-failure')) return
+          try {
+            const key = `cp.boot-retry:${String(url).split('/').pop()}`
+            if (navigator.onLine && !sessionStorage.getItem(key)) {
+              sessionStorage.setItem(key, '1')
+              location.reload()
+              return
+            }
+          } catch {
+            /* 隐私模式禁了 sessionStorage：跳过自愈，直接走提示 */
+          }
           const show = () => {
             const zh = /^zh/i.test(navigator.language || '')
             const box = document.createElement('div')
