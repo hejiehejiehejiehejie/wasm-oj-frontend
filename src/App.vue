@@ -3083,9 +3083,14 @@ html[data-ambient='off'] .app {
 
 /* 非 iOS 停靠键盘（安卓手机/平板的 OEM 输入法与全屏 PWA）常在 visualViewport 底沿额外
    压入约 6–10px（输入法顶边工具条/圆角与 WindowInsets.ime 偏差）；给贴底快捷栏补一段
-   底部缓冲，避免按键下沿被键盘切掉。按「非 iOS」判别，一并覆盖平板桌面版 UA。 */
+   底部缓冲，避免按键下沿被键盘切掉。按「非 iOS」判别，一并覆盖平板桌面版 UA。
+   2026-12-11：11px → 4px。键盘上沿本身已经贴着栏底（--vvh 实测，栏底与键盘 0 缝），
+   这段缓冲是栏内按键下沿的保险量，原先按「最坏 10px」取满，实测在常见输入法下多出来
+   的只是一条 15px 的纯底色空带（按键 30px 高，下沿离键盘 15px、上沿离栏顶只有 4px）。
+   现在留 4px（栏底 4px 内边距之外）兜住 IME 顶边的圆角/工具条，合计 8px。要更贴键盘
+   就把这里降到 0–2px（栏内 4px 内边距仍在），个别输入法若把按键下沿啃掉，回 6–8px。 */
 :where(html:not([data-platform='ios'])) .app.is-typing {
-  --touch-bar-bottom-cushion: 11px;
+  --touch-bar-bottom-cushion: 4px;
 }
 
 /* 触摸屏（默认开启，鼠标设备上 .app 不带这个类）：键盘弹起来之后，看得见的只剩
