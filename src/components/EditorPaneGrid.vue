@@ -58,6 +58,7 @@ import { createPaneForDrop, paneTabDragSource } from '../services/editorPaneDrop
 import { beginPaneResize, endPaneResize } from '../services/paneResize.js'
 import { registerDropZone } from '../composables/useTreeDrag.js'
 import { isNarrowLayout } from '../services/shellSettings.js'
+import { isKeyboardShown } from '../composables/useMobileKeyboard.js'
 import { openFile, pinTab } from '../services/vfs/workspaceStore.js'
 import { inviteTestsGuide, testsGuide } from '../services/testsGuide.js'
 import EditorPane from './EditorPane.vue'
@@ -135,15 +136,24 @@ const FLOAT_INSET = { top: 8, right: 16, bottom: 14, left: 14 }
 const FLOAT_DRAG_THRESHOLD = 5
 
 /**
- * 浮岛的下沿内缩（2026-12-12 全屏画布重构）。
+ * 浮岛的下沿内缩。
  *
  * 窄屏图标栏改成居中悬浮胶囊后，编辑网格吃满全高 —— 浮岛若仍按 14px 贴底，
  * 下沿会直接压进胶囊（胶囊 z 35 在上面），拖它时指针动不动就落进胶囊的
  * 「收回侧栏」判定圈（testsPaneDrag 的 28px 放宽），一松手浮岛就消失。
  * 避让量与抽屉 / 合一浮层同一份算式：胶囊占 workspace 底部 pad+12 → pad+56，
  * 浮岛停在网格底 −66（= 胶囊顶再让 10px 呼吸）。桌面沿用原来的 14px。
+ *
+ * 2026-12-11：这 66 只在胶囊**真的在屏幕上**时才成立。软键盘弹起时胶囊整条收起
+ * （App.vue 的 `:where(html.is-narrow) .app.is-typing … .activity-bar { display: none }`），
+ * 而网格这时也只剩键盘上方那一截 —— 若照旧留 66，浮岛就在键盘上方白悬 52px
+ * （实测网格底 476、浮岛底 410、胶囊已 display:none）。判据取 `isKeyboardShown()` 的
+ * 模块级读数（useMobileKeyboard 每次实测视口后同步写入），不另开一份「弹没弹」的状态。
+ * 换个时机不必补通知：胶囊一收一放，网格自身的高度就变了，已有的 gridResizeObserver
+ * 会把浮岛重排一次（实测键盘弹起时 transform 的 y 从 674 落到 358）。
  */
-const floatBottomInset = () => (isNarrowLayout() ? 66 : FLOAT_INSET.bottom)
+const floatBottomInset = () =>
+  isNarrowLayout() && !isKeyboardShown() ? 66 : FLOAT_INSET.bottom
 
 let floatDrag = null
 let floatObserver = null
