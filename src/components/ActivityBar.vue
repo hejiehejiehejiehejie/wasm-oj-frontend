@@ -386,7 +386,7 @@ const isNarrow = computed(() => isNarrowLayout())
         ref="menuButton"
         type="button"
         class="activity-bar__item activity-bar__item--menu"
-        :class="{ 'is-active': Boolean(menuAnchor) || settingsTab.active }"
+        :class="{ 'is-active': Boolean(menuAnchor) || (!isNarrow && settingsTab.active) }"
         :title="t('app.settings')"
         :aria-label="t('app.settings')"
         aria-haspopup="menu"

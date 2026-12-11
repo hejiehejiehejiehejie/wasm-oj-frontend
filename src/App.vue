@@ -3481,12 +3481,29 @@ html[data-ambient='off'] .app {
    `:where()` 只是为了不贡献特异性 —— 与上面两块同一个写法。 */
 :where(html.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
   position: absolute;
-  /* 抽屉贴的是 .workspace 的 padding box 内侧，所以三条偏移都读外框 token
-     （写死 8 会在「外框换档」时与工作区错开一圈） */
-  inset-block: var(--workspace-pad);
-  left: var(--workspace-pad);
+  /* 2026-12-12（用户：侧边贴死、补齐安全区）：抽屉不再是一张浮在留白里的岛，
+     而是**贴死三条边**的侧边抽屉 —— 上 / 下 / 靠外侧那一条都直接顶到 .workspace 的盒沿。
+     绝对定位的偏移解的是 .workspace 的 padding box，写 0 就是越过它那 8px 留白、贴到边；
+     而 .workspace 自己已经坐在 .app 的 safe-area padding 里（顶部状态栏走
+     --status-bar-inset / env(safe-area-inset-top)，底部 Home 条走
+     env(safe-area-inset-bottom)，横屏挖孔走左右两条 env），所以「贴到视口边缘」实际就是
+     「贴到安全区边缘」—— 抽屉面不会钻到状态栏图标或 Home 条底下。 */
+  inset-block: 0;
+  left: 0;
+  /* 贴边之后内容不能跟着怼到上沿 / 下沿：原本落在抽屉外面那 8px 呼吸挪到**内部**，
+     顶栏与悬浮胶囊各让出一道（顶栏离状态栏下沿 8，胶囊再多它自己那 12）。
+     只补 block 方向 —— 横向一格都不能加：pinSidebarWidth 靠 borderLeft/RightWidth 反算
+     内层宽度，横向 padding 会让钉出来的内层窄两像素（见上面那段说明）。 */
+  padding-block: var(--workspace-pad);
   z-index: 30;
-  width: min(86%, 420px);
+  /* 2026-12-11 晚（用户：收窄外轮廓比例）：86% → 78%。
+     绝对定位的百分比解的是 .workspace 的**内边距盒**（= 视口宽），所以 78% 就是
+     「屏幕宽度的 78%」：390 宽下 304，右侧因此留出 86px 的主界面露出。
+     420px 那道上限照旧，宽屏 / 大平板不吃亏。 */
+  width: min(78%, 420px);
+  /* 2026-12-11 晚：抽屉右下 / 右上收成 15px 圆角（用户给的是 14~16），左侧贴工作面那一侧
+     保持直角 —— 它锚在工作区边缘，圆角留给「外侧」。is-right 时镜像（见下面那条）。 */
+  border-radius: 0 15px 15px 0;
   /* 窄屏抽屉是覆盖在代码上方的浮层：必须 100% 实底，禁止半透明透出背后代码。
      2026-11-20 用户要求去掉外面那一圈线：边界只靠投影交代。 */
   background: var(--bg-sidebar-solid);
@@ -3500,10 +3517,12 @@ html[data-ambient='off'] .app {
   content: none;
 }
 
-/* 侧栏停到右边时贴右边（上面那条的 left 是默认方向，这里连 left 一起归位） */
+/* 侧栏停到右边时贴右边（上面那条的 left 是默认方向，这里连 left 一起归位）；
+   圆角跟着镜像：外沿换到左边，直角那侧换到右边。 */
 :where(html.is-narrow) .workspace.is-right:not(.is-collapsed) .pane--tests {
   left: auto;
-  right: var(--workspace-pad);
+  right: 0;
+  border-radius: 15px 0 0 15px;
 }
 
 /* 入场动画（2026-12-12）：与组件 / 设置两张 Sheet 同一套「长出来」语言 ——
@@ -3543,9 +3562,9 @@ html[data-ambient='off'] .app {
 }
 
 /* 抽屉恢复**通高**（2026-12-12 收口）：打开抽屉时胶囊整条隐藏（ActivityBar 的
-   v-show 判据），不再需要给悬浮胶囊让位 —— 上一版那套 66 / 96px 截断规则全部撤销，
-   抽屉回到基础规则的 `inset-block: var(--workspace-pad)`（上下与左右同一圈留白，
-   底部那条横向黑缝随之消失）。 */
+   v-show 判据），不再需要给悬浮胶囊让位 —— 上一版那套 66 / 96px 截断规则全部撤销。
+   2026-12-12 二次收口（贴边）：`inset-block` 由 --workspace-pad 收到 0，抽屉上下也贴死
+   盒沿，那 8px 呼吸挪进抽屉内部（见上面那条的 padding-block）。 */
 
 /* 窄屏展开态没有那条缝：分隔条整条撤掉。
    它表达的是「两栏共用这条宽度」，而抽屉已经把侧栏从主轴里摘出来了 —— 留着它只会在

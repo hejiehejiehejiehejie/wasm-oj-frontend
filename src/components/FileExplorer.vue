@@ -77,6 +77,7 @@ import {
 } from '../services/fileTransfer.js'
 import {
   activeLanguage,
+  activeNode,
   createDirectory,
   createFile,
   deleteNode,
@@ -93,6 +94,7 @@ import {
 } from '../services/vfs/workspaceStore.js'
 import { assertName, basename, join } from '../services/vfs/paths.js'
 import { pruneNestedNodes } from '../services/vfs/treeOps.js'
+import { isNarrowLayout } from '../services/shellSettings.js'
 import { onStartupNotice } from '../services/vfs/workspaceNotices.js'
 import {
   OJ_LIST,
@@ -154,6 +156,14 @@ const searchQuery = ref('')
 const searchActive = ref(0)
 /** 查找文件：输入框，展开后把焦点送进去 */
 const searchInput = ref(null)
+/**
+ * 窄屏抽屉顶部那只**常驻**输入框（2026-12-12）。
+ *
+ * 与上面那个 `searchInput` 分开记：宽屏那条临时栏用的是它，窄屏这只常驻的是这里。
+ * 两者不会同时可见（窄屏整条临时栏不渲染，宽屏整个抽屉头不渲染），但同名 ref 挂在两个
+ * 元素上时 Vue 只会留下最后解析到的那一个，分开放才不会有「focus() 落到隐藏元素」的坑。
+ */
+const headerSearchInput = ref(null)
 /** 需要进入重命名的节点 id */
 const renameTarget = ref(null)
 /** 树内最近获得焦点的 id（roving tabindex） */
@@ -643,9 +653,76 @@ watch(searchResults, (list) => {
   if (searchActive.value >= list.length) searchActive.value = Math.max(list.length - 1, 0)
 })
 
-/** 打开搜索栏（快捷键 / 右键菜单两条入口都走这里） */
+// ------------------------------------------------- 窄屏：常驻输入框 → 实时过滤文件树
+//
+// 窄屏（抽屉）的搜索形态与宽屏不一样：
+// - 宽屏：树顶一条**临时**搜索栏，展开后整块换成拍平的结果列表（上面那套 searchResults）；
+// - 窄屏：抽屉顶部一只**常驻**输入框，输入即过滤**文件树本身** —— 命中的文件保留、
+//   它的祖先目录自动展开（见 FileTreeItem 的 expanded），清空立刻回到原树状结构。
+//
+// 两套共用同一个 `searchQuery`，但窄屏**不动** `searchOpen`（那个开关只服务宽屏那条
+// 临时栏与它的结果列表）。命中集合在这里一次算成 Set：树项只做一次 O(1) 查询，
+// 否则每个节点各递归一遍子孙，深目录下会退化成 O(n²)。
+const narrow = computed(() => isNarrowLayout())
+
+/** 过滤只发生在窄屏抽屉里；宽屏仍是原来的结果列表 */
+const filterNeedle = computed(() => (narrow.value ? searchQuery.value.trim().toLowerCase() : ''))
+
+/** 命中集合（含命中项的全部祖先）：null = 没在过滤，树按原状渲染 */
+const filterKeepIds = computed(() => {
+  const needle = filterNeedle.value
+  if (!needle) return null
+  const needleUrl = normalizedUrlKey(searchQuery.value).toLowerCase()
+  const keep = new Set()
+  const visit = (nodes) => {
+    let any = false
+    for (const node of nodes) {
+      const hit = nodeMatchesFilter(node, needle, needleUrl)
+      const childHit = node.children?.length ? visit(node.children) : false
+      if (hit || childHit) {
+        keep.add(node.id)
+        any = true
+      }
+    }
+    return any
+  }
+  visit(workspace.tree)
+  return keep
+})
+
+/**
+ * 单个节点是否命中：文件名优先，题目链接作补充（沿用宽屏那套 `normalizedUrlKey` 归一口径
+ * —— 手抄 `codeforces.com/contest/1/problem/A` 这种省协议写法也能命中）。
+ * 目录只看名字；「目录里的文件命中」由上面那条「祖先保底」负责。
+ * @param {object} node
+ * @param {string} needle 已转小写的搜索词
+ * @param {string} needleUrl 搜索词归一后的题目链接键（不是链接时为空串）
+ */
+function nodeMatchesFilter(node, needle, needleUrl) {
+  if (node.name.toLowerCase().includes(needle)) return true
+  if (node.type !== 'file' || !needleUrl) return false
+  return normalizedUrlKey(node.meta?.url).toLowerCase().includes(needleUrl)
+}
+
+/** 根层要渲染的节点：过滤时只留命中集合里的那些 */
+const treeRoots = computed(() => {
+  const keep = filterKeepIds.value
+  if (!keep) return workspace.tree
+  return workspace.tree.filter((node) => keep.has(node.id))
+})
+
+/**
+ * 打开搜索（快捷键 / 右键菜单两条入口都走这里）。
+ *
+ * 窄屏抽屉的输入框是**常驻**的（2026-12-12 重构），所以这里只负责把焦点送进去 ——
+ * 不再展开一条临时栏、也不动 `searchOpen`（那个开关只服务宽屏那条栏与它的结果列表）。
+ */
 function openSearch() {
   menu.value = null
+  if (narrow.value) {
+    nextTick(() => headerSearchInput.value?.focus())
+    return
+  }
   searchOpen.value = true
   searchQuery.value = ''
   searchActive.value = 0
@@ -656,6 +733,26 @@ function closeSearch() {
   searchOpen.value = false
   searchQuery.value = ''
   searchActive.value = 0
+}
+
+/**
+ * 清空过滤（窄屏输入框右侧那枚 ×、Esc 也走这里）：词清掉、焦点留在输入框里 ——
+ * 抽屉里这枚 × 的作用是「重新看全树」，不是「退出搜索」，所以不 blur。
+ */
+function clearFilter() {
+  searchQuery.value = ''
+  searchActive.value = 0
+  nextTick(() => headerSearchInput.value?.focus())
+}
+
+/**
+ * 点复合输入框的任何一处都落到输入框上（左内边距、竖线两侧这些「空白」也算）。
+ * 清空钮与题目信息钮除外 —— 它们各自有点击语义（按钮一律放行，不再逐个点名）。
+ * @param {MouseEvent} event
+ */
+function focusHeaderSearch(event) {
+  if (event.target.closest?.('button')) return
+  headerSearchInput.value?.focus()
 }
 
 function moveSearchActive(delta) {
@@ -675,20 +772,28 @@ function moveSearchActive(delta) {
  */
 function onSearchKeydown(event) {
   if (event.isComposing || event.keyCode === 229) return
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+  if (event.key === 'Escape') {
     event.preventDefault()
-    moveSearchActive(event.key === 'ArrowDown' ? 1 : -1)
+    // 窄屏：输入框常驻，Esc 只清词并把焦点还给树；宽屏：整条临时栏收起来
+    if (narrow.value) clearFilter()
+    else closeSearch()
+    nextTick(() => rootEl.value?.focus({ preventScroll: true }))
     return
   }
   if (event.key === 'Enter') {
     event.preventDefault()
-    openSearchResult(searchResults.value[searchActive.value])
+    // 窄屏没有「上下键选中的那一条」，回车直接打开排名第一的命中（同名/前缀优先，
+    // 与宽屏结果列表同一个 `searchResults` 排序）
+    openSearchResult(
+      narrow.value ? searchResults.value[0] : searchResults.value[searchActive.value],
+    )
     return
   }
-  if (event.key === 'Escape') {
+  // 窄屏过滤的是树本身，没有结果列表 —— 上下键交回给输入框（行内移动光标）
+  if (narrow.value) return
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
-    closeSearch()
-    nextTick(() => rootEl.value?.focus({ preventScroll: true }))
+    moveSearchActive(event.key === 'ArrowDown' ? 1 : -1)
   }
 }
 
@@ -1209,6 +1314,26 @@ function cancelMeta() {
   metaError.value = ''
 }
 
+/**
+ * 窄屏抽屉头部那颗「题目信息」按钮指向的文件（2026-12-11 加）。
+ *
+ * 抽屉里没有「右键菜单」这个常规入口（长按才出），而题目信息是打开题目后最常改的一处，
+ * 所以顶栏给它留一颗常驻按钮。目标口径与页头那两颗新建钮同源：**当前活跃文件**优先
+ * （用户正在写的那份），它不存在时退回主选中那一行；两者都是文件才有意义 ——
+ * 目录没有 meta，选中目录时按钮置灰。宽屏不显示这颗按钮（页头已有侧栏自己的入口语境），
+ * 但计算值照旧算，免得模板里两套判据。
+ */
+const headerMetaNode = computed(() => {
+  const active = activeNode.value
+  if (active?.type === 'file') return active
+  const selected = workspace.selectedId ? getNodeById(workspace.selectedId) : null
+  return selected?.type === 'file' ? selected : null
+})
+
+function openHeaderMeta() {
+  if (headerMetaNode.value) beginEditMeta(headerMetaNode.value)
+}
+
 /** 换 OJ 就必须清掉难度：两套口径的 id 互不相通，留着会存进一个对不上的值 */
 function onOjChange() {
   metaForm.value.difficulty = ''
@@ -1566,6 +1691,16 @@ provide('armedId', armedId)
 // 选中高光的深浅档（`--active` / `--active-idle` 二选一）：资源管理器是不是当前活动区域，
 // 见上面「活动区域」那一节
 provide('treeActive', treeActive)
+/**
+ * 窄屏过滤（2026-12-12）：抽屉顶部那只常驻输入框输入即筛树。
+ * `active` 是「此刻在不在过滤」（非空搜索词），`keep(id)` 是命中集合查询。
+ * 树项只读这两个，不自己递归子孙 —— 集合在 FileExplorer 这边算好一份，
+ * 每行一次 Set 查询，树再深也是线性的。
+ */
+provide('treeFilter', {
+  active: filterNeedle,
+  keep: (id) => filterKeepIds.value?.has(id) ?? true,
+})
 
 /**
  * 全局快捷键（重命名 / Delete 删除 / ⌘·Ctrl+A 全选）的入口。
@@ -1613,6 +1748,53 @@ defineExpose({
 
 <template>
   <section class="explorer">
+    <!-- 窄屏抽屉头部（2026-12-12 重构：搜索框前置、去标题、去分割线）。
+         宽屏**整条不渲染**（display: none）—— 那边 Sidebar 的共享页头已经承担了标题与动作区。
+         位置：挂在 .explorer 最上沿，也就是抽屉（.sidebar__body）的内容第一行；树滚动时
+         它不动（在滚动容器 .explorer__tree 之外）。
+
+         结构只剩两件：一只**常驻**搜索框（输入即过滤下面的树，见 filterKeepIds）+ 一颗
+         题目信息钮。原先左上角的「文件」标题、两钮之间的竖线、以及头部底边那条发丝线
+         全部撤掉 —— 靠留白过渡到树，不再用线把顶栏和列表切开。 -->
+    <header class="explorer__drawer-head">
+      <!-- 一体化复合输入框（2026-12-12 三改，参照 VS Code 的命令栏）：
+           输入区 / 清空钮 / 居中短竖线 / 题目信息钮 共处同一只 32 高的凹槽里，
+           三件之间不再有各自的边框或独立的按钮底色。 -->
+      <div class="explorer__cmdbar" @click="focusHeaderSearch">
+        <input
+          ref="headerSearchInput"
+          v-model="searchQuery"
+          class="explorer__cmdbar-input"
+          type="text"
+          :placeholder="t('explorer.search.placeholder')"
+          :aria-label="t('explorer.menu.findFile')"
+          data-keep-focus-on-pan
+          @keydown="onSearchKeydown"
+        />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="explorer__cmdbar-clear"
+          :title="t('app.cancel')"
+          :aria-label="t('app.cancel')"
+          @click="clearFilter"
+        >
+          <AppIcon name="close" :size="13" />
+        </button>
+        <span class="explorer__cmdbar-sep" aria-hidden="true"></span>
+        <button
+          type="button"
+          class="explorer__drawer-btn"
+          :title="t('explorer.menu.meta')"
+          :aria-label="t('explorer.menu.meta')"
+          :disabled="!headerMetaNode"
+          @click="openHeaderMeta"
+        >
+          <AppIcon name="info" :size="15" />
+        </button>
+      </div>
+    </header>
+
     <!-- 页头动作区：投进 Sidebar 共享页头的 #sidebar-context。不激活时 disabled、
          内容原地渲染（面板本身被 v-show 藏着，不可见）；defer 是因为目标元素与源同在
          一棵挂载树里，首挂时目标尚未进 document，等整个应用挂完再解析（否则内容
@@ -1652,8 +1834,10 @@ defineExpose({
       <span>{{ transferNotice || notice }}</span>
     </p>
 
-    <!-- 查找文件：树顶部搜索栏；展开时结果列表替代文件树（两条入口见 openSearch / buildMenuItems） -->
-    <div v-if="searchOpen" class="explorer__search">
+    <!-- 查找文件（**宽屏**形态，2026-12-12 起窄屏不再走这条）：树顶部一条临时搜索栏，
+         展开时结果列表替代文件树（两条入口见 openSearch / buildMenuItems）。
+         窄屏的搜索是抽屉顶部那只常驻输入框 + 实时过滤树，下面那只 `!narrow` 把它挡在门外。 -->
+    <div v-if="searchOpen && !narrow" class="explorer__search">
       <input
         ref="searchInput"
         v-model="searchQuery"
@@ -1673,7 +1857,7 @@ defineExpose({
       </button>
     </div>
 
-    <div v-if="searchOpen" class="explorer__results" role="listbox">
+    <div v-if="searchOpen && !narrow" class="explorer__results" role="listbox">
       <button
         v-for="(node, index) in searchResults"
         :key="node.id"
@@ -1703,7 +1887,7 @@ defineExpose({
     </div>
 
     <div
-      v-show="!searchOpen"
+      v-show="narrow || !searchOpen"
       ref="rootEl"
       class="explorer__tree"
       :class="{ 'is-drop-root': mergedRootDrop }"
@@ -1717,13 +1901,19 @@ defineExpose({
       <!-- 建在根目录的输入行；建在某个目录里的那份由 FileTreeItem 渲染（同一个组件） -->
       <InlineCreateRow v-if="creating && creating.targetId === 'root'" :state="creating" :depth="0" />
 
+      <!-- 窄屏过滤中：只渲染命中集合里的根节点；目录的「自动展开」由 FileTreeItem 的
+           expanded 处理（过滤时恒展开），子树同样按命中集合裁剪 -->
       <FileTreeItem
-        v-for="node in workspace.tree"
+        v-for="node in treeRoots"
         :key="node.id"
         :node="node"
         :depth="0"
         @rename-done="onRenameDone"
       />
+
+      <p v-if="filterKeepIds && !treeRoots.length" class="explorer__empty">
+        {{ t('explorer.search.noResults') }}
+      </p>
 
       <p v-if="!workspace.tree.length && !creating" class="explorer__empty">
         {{ t('explorer.emptyTree') }}
@@ -1742,7 +1932,7 @@ defineExpose({
         :aria-label="t('explorer.menu.newFile')"
         @click="startCreate('file', headerCreateTarget())"
       >
-        <AppIcon name="file-plus" :size="16" class="explorer__btn__icon--file" />
+        <AppIcon name="file-plus" :size="15" class="explorer__btn__icon--file" />
       </button>
       <button
         type="button"
@@ -1751,7 +1941,7 @@ defineExpose({
         :aria-label="t('explorer.menu.newFolder')"
         @click="startCreate('directory', headerCreateTarget())"
       >
-        <AppIcon name="folder-plus" :size="16" class="explorer__btn__icon--folder" />
+        <AppIcon name="folder-plus" :size="15" class="explorer__btn__icon--folder" />
       </button>
     </span>
 
@@ -1994,6 +2184,169 @@ defineExpose({
   flex-direction: column;
   min-height: 0;
   flex: 1 1 auto;
+}
+
+/* ---------------------------------------------------------------- 窄屏抽屉头部（2026-12-12 三改：复合输入框）
+
+   参照 VS Code 命令输入框的视觉规范，把「搜索框 + 题目信息钮」并成**一只**容器：
+   左侧是纯文字的输入区（没有放大镜、没有独立边框），中间一条 16px 的居中短竖线，
+   右侧内嵌一颗 26×26 的题目信息钮 —— 三件共用同一只 30 高、6 圆角的槽，
+   槽自己在抽屉面上「凹」下去一层，读起来是一只控件，而不是两只并排的盒子。
+
+   - 左右 12：与下方的列表对齐（树容器 4 + 行 8 = 12，行的内容起点也在 12），
+     于是槽的左沿与树里每一行的箭头同一条竖线；
+   - 顶 4：抽屉在 .pane--tests 上已有 8px 内衬，8 + 4 = 12，槽顶离抽屉上沿 12；
+   - 底 0：槽与树之间只剩树自己的 padding-top 12（列表排版这几轮都不许动，
+     所以不是需求里的 8 —— 那 4px 差额全在树上，不在头上）；
+   - 宽屏整条 display: none：那边 Sidebar 的共享页头已经承担了同一件事。 */
+.explorer__drawer-head {
+  display: none;
+}
+
+:where(html.is-narrow) .explorer__drawer-head {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 4px 12px 0;
+}
+
+/* 复合槽本体：
+   - 面：深色走 --bg-input —— 站内「落在面上的字段」那支，比抽屉面（--bg-panel #111113）
+     再深一档，凹槽感由此而来；浅色主题另给一条「抽屉面混 4% 文字」的微灰，
+     免得纯白纸面上看不出层次；
+   - 边：color-mix(--text 12%) —— 深色正好是 rgba(255,255,255,.12)、浅色正好是
+     rgba(0,0,0,.12)。一支规则吃全部主题；写死白色只会在浅色下翻车；
+   - 聚焦：整圈换 --accent 实色，无外发光、无额外投影；
+   - 右内边距 3：题目信息钮的悬停块因此离外框还有 4px（3 + 1 边框），
+     不会顶到 6px 圆角上去。 */
+.explorer__cmdbar {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 3px 0 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  border-radius: 6px;
+  background: var(--bg-input);
+  transition:
+    border-color 140ms var(--ease-fade),
+    background-color 140ms var(--ease-fade);
+}
+
+:root[data-scheme='light'] .explorer__cmdbar {
+  background: color-mix(in srgb, var(--text) 4%, var(--bg-sidebar-solid));
+}
+
+:where(html.is-hoverable) .explorer__cmdbar:hover:not(:focus-within) {
+  border-color: color-mix(in srgb, var(--text) 20%, transparent);
+}
+
+.explorer__cmdbar:focus-within {
+  border-color: var(--accent);
+}
+
+/* 输入区：无图标起头、自身无边框无 outline，13px / 400；
+   左呼吸由槽的 padding-left 12 给足（用户给的 11~12），这里不再叠内边距。 */
+.explorer__cmdbar-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 28px;
+}
+
+/* 占位文字压到 42%：与输入后的 --text 拉开明显对比，但不至于读不出来 */
+.explorer__cmdbar-input::placeholder {
+  color: color-mix(in srgb, var(--text) 42%, transparent);
+}
+
+/* 清空钮：只在有词时渲染（v-if），20×20、圆角 4、图标 13 —— 不铺底，
+   只在悬停时浮一层 10% 的微霜，落在外框圆角之内。 */
+.explorer__cmdbar-clear {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 55%, transparent);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .explorer__cmdbar-clear:hover,
+.explorer__cmdbar-clear:active {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+/* 居中短竖线：1 × 16（容器内高 28 的一半出头），上下各留 6px 不顶边；
+   颜色与外框同一支 12%，比 8% 的 --border-soft 略实一点点，
+   因为它要在一只凹槽里把「输入」和「动作」两段分开。 */
+.explorer__cmdbar-sep {
+  flex: 0 0 auto;
+  width: 1px;
+  height: 16px;
+  background: color-mix(in srgb, var(--text) 12%, transparent);
+}
+
+/* 题目信息钮：内嵌在槽里，26×26、圆角 4、图标 15。
+   默认亮度 --text 72%（比左侧 42% 的占位文字亮，读作「可点」），
+   悬停铺 10% 微霜并提亮到 --text —— 反馈仍走原来那套，不引入新色。 */
+.explorer__drawer-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 72%, transparent);
+  cursor: pointer;
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .explorer__drawer-btn:hover {
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+  color: var(--text);
+}
+
+.explorer__drawer-btn:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+  color: var(--text);
+}
+
+/* 禁用态（选中目录 / 没有活跃文件时那颗「题目信息」）：连悬停一起压住 */
+.explorer__drawer-btn:disabled,
+:where(html.is-hoverable) .explorer__drawer-btn:disabled:hover {
+  background: transparent;
+  color: color-mix(in srgb, var(--text) 72%, transparent);
+  opacity: 0.4;
+  cursor: default;
+}
+
+.explorer__drawer-btn:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
 }
 
 /* ---------------------------------------------------------------- 删除 / 导出 / 题目信息
@@ -2295,7 +2648,9 @@ defineExpose({
    两颗按钮改为停靠在文件树**右下角**的迷你胶囊 —— 释放顶部空间，也落进单手拇指区。
 
    - 锚点在 .explorer（非滚动外层），所以列表怎么滚它都不动（见 .explorer 的说明）；
-   - 高 36 + 左右各 38 的热区，贴住抽屉底部导航条上方 12px；
+   - 2026-12-11 版：高 36 的胶囊，内里两颗 34×30 的 999 圆角热区（无中缝，见下方）；
+     贴住抽屉底部 12px；右侧 2026-12-12 由 12 → 16 → 24（用户两轮放宽）——
+     原来胶囊偏右压边、与抽屉右沿之间只剩一道窄缝，落影几乎贴在边线上；
    - z-index 5：高过树行与缩进参考线，但远低于右键菜单（124/125）与确认弹窗（130+）；
    - 只在 html.is-narrow 下出现（宽屏继续走页头那两颗，见上面的 .explorer__actions）；
    - 树底部同时留出 58px 安全区（见下面那条），滚到最底 / 根目录内联新建行
@@ -2311,88 +2666,76 @@ defineExpose({
 
 :where(html.is-narrow) .explorer__fab {
   position: absolute;
-  right: 12px;
+  right: 24px;
   bottom: 12px;
   z-index: 5;
   display: inline-flex;
   align-items: center;
+  gap: 2px;
+  /* 2026-12-11 晚（用户：收紧几何比例）：44 → 36，与底部悬浮胶囊的格子同高；
+     内边距 4/6 → 3/4，整体因此从 94×44 收到 76×36，贴底时不再压住两行文字。
+     材质（999 圆角 + 86% 半透面 + 14px 毛玻璃 + 纯黑扩散影 + 1px 发丝环）一个字节没动。 */
   height: 36px;
-  overflow: hidden;
-  border-radius: calc(6px * var(--menu-scale));
-  /* Z=2 浮岛：底色比大浮岛再亮半格（--bg-fab），小面积才不融进抽屉岛面
-     #111113；轮廓交给菜单同款多层落影，不画任何白线。 */
-  background: var(--bg-fab);
-  box-shadow: var(--shadow-float);
+  padding: 3px 4px;
+  box-sizing: border-box;
+  /* 与底部悬浮胶囊（App.vue 的 .activity-bar）同一配方 —— 零 border / outline。 */
+  border-radius: 999px;
+  background: var(--bg-sidebar-solid);
+  background: color-mix(in srgb, var(--bg-sidebar-solid) 86%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.28),
+    0 0 0 1px color-mix(in srgb, var(--border-soft) 65%, transparent);
 }
 
-/* 高对比主题保持实面（与 .tests-float 同一条）：那边 --menu-bg 本就是实色、
-   --menu-backdrop 为 none，再掺透明只会把纯黑底冲淡。 */
+/* 高对比主题保持实面：纯黑底再掺透明只会被冲淡。 */
 :root[data-theme='contrast'] .explorer__fab {
   background: var(--menu-bg);
 }
 
-/* 单侧热区：38×36，图标 16px（与树行图标同一档）；两侧各自带外圆角，
-   配合容器的 overflow: hidden，焦点环用 inset 才不会被裁掉。
-   图标色走 --menu-text（玻璃面上的主文字档），悬停底走 --icon-hover-bg
-   （评测岛里那些图标钮同款的中性提亮层）。 */
+/* 单颗：34×30 的 999 圆角热区（与底部胶囊里的格子同为 999 圆角悬停底），图标 15px。
+   外层不再 overflow: hidden，焦点环可以直接画在外面。 */
 .explorer__fab-btn {
   position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 36px;
+  width: 34px;
+  height: 30px;
   padding: 0;
   border: 0;
   background: transparent;
-  border-radius: 0;
-  color: var(--menu-text);
+  border-radius: 999px;
+  color: var(--text-dim);
   cursor: pointer;
-  transition: background-color 140ms var(--ease-fade);
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
 }
 
-.explorer__fab-btn:first-child {
-  border-radius: calc(6px * var(--menu-scale)) 0 0 calc(6px * var(--menu-scale));
-}
-
-.explorer__fab-btn:last-child {
-  border-radius: 0 calc(6px * var(--menu-scale)) calc(6px * var(--menu-scale)) 0;
-}
-
-/* 中缝：1×18 的极淡竖线，只做「这是两颗」的分隔，不抢视线（取菜单分隔色再压淡） */
-.explorer__fab-btn + .explorer__fab-btn::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 50%;
-  width: 1px;
-  height: 18px;
-  background: var(--menu-separator);
-  opacity: 0.5;
-  transform: translateY(-50%);
-  pointer-events: none;
-}
+/* 2026-12-11 用户要求：**不画中缝**。两颗各自是 999 圆角的 34×30 热区，悬停底只在自己
+   那一颗里铺开，间距（gap 2px）已经把「这是两颗」说清楚了，再竖一条线反而像把胶囊切开。 */
 
 :where(html.is-hoverable) .explorer__fab-btn:hover {
-  background: var(--icon-hover-bg);
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
-/* 按下：在悬停层上再叠一点 --menu-text，比 hover 深一档（--icon-hover-bg 自己不够深） */
 .explorer__fab-btn:active {
-  background: color-mix(in srgb, var(--icon-hover-bg), var(--menu-text) 10%);
+  background: var(--bg-hover);
+  color: var(--text);
 }
 
-/* 外层 overflow: hidden 会裁掉原生 outline，焦点指示改画在内侧 */
 .explorer__fab-btn:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 2px var(--focus);
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
 }
 
-/* 窄屏抽屉：树的上下留白各自放宽。
+/* 窄屏抽屉：树的上下留白（**保持原样**，2026-12-11 晚按用户要求回退）。
    - 顶部 12px（2026-12-06 用户要求）：窄屏页头那条动作行收起后，树直接从抽屉顶边起，
      首个行贴着边缘显得局促。宽屏那 6px 是与评测首卡对齐的一对，窄屏单独放宽，不动宽屏。
-   - 底部给悬浮胶囊留安全区：滚到最底、或在根目录底部起内联新建行时，最后一行仍完整
-     露在胶囊上方（58 = 胶囊 36 + 底部 12 + 间隙 10）。 */
+   - 底部给悬浮胶囊留安全区：58 = 胶囊 36 + 底部 12 + 间隙 10，滚到最底、或在根目录
+     底部起内联新建行时，最后一行仍完整露在胶囊上方。
+   左右不在这里写：沿用基础那条的 4px（行高亮内收一档，与浅色地面隔开）。 */
 :where(html.is-narrow) .explorer__tree {
   padding-top: 12px;
   padding-bottom: 58px;
@@ -2438,8 +2781,10 @@ defineExpose({
   color: var(--text-dim);
 }
 
-/* ---------------------------------------------------------------- 查找文件
-   搜索栏贴在树顶部；展开时结果列表整块接替文件树（见模板里的 v-show）。 */
+/* ---------------------------------------------------------------- 查找文件（宽屏形态）
+   搜索栏贴在树顶部；展开时结果列表整块接替文件树（见模板里的 v-show）。
+   2026-12-12 起窄屏不再走这条：那边是抽屉顶部那只常驻输入框 + 实时过滤树
+   （见上面的 .explorer__cmdbar 与 filterKeepIds），模板里的 `!narrow` 把它挡在门外。 */
 .explorer__search {
   display: flex;
   align-items: center;

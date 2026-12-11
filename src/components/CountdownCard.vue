@@ -2,12 +2,14 @@
   <Teleport to="body">
     <div
       v-if="countdown.open"
+      ref="cardEl"
       class="cd-card"
       :class="{
         'is-locked': countdown.locked,
         'is-dragging': dragMode === 'move',
         'is-compact': compact,
-        'is-run-bar': runBar && !compact,
+        'is-run-bar': !compact,
+        'is-setup': phase === 'setup' && !compact,
       }"
       :style="cardStyle"
       role="group"
@@ -36,12 +38,27 @@
              2026-12-12 结构二：一行读完「状态点 + 数字 → 暂停/停止 → 细竖线 → 锁/收起/关闭」，
              底部贴边 2px 进度条。不再有独立标题行，也不再有底部双列大按钮。
              设置态与结束态仍走下面那套顶栏 + 区块结构，一个字没动。 -->
-        <div v-if="runBar" class="cd-bar">
-          <span
-            class="cd-dot cd-bar__dot"
-            :class="`is-${phase}`"
-            :title="t(`countdown.status.${phase}`)"
-          />
+        <div v-if="runBar" class="cd-bar" :class="{ 'is-urgent': urgent, 'is-paused': phase === 'paused' }">
+          <!-- 进度环：20px 细环，弧长 = 剩余比例；暂停变灰、临近结束变警示色 -->
+          <svg
+            class="cd-ring"
+            viewBox="0 0 20 20"
+            width="20"
+            height="20"
+            role="progressbar"
+            :aria-valuenow="Math.round(progress)"
+            :aria-label="t(`countdown.status.${phase}`)"
+          >
+            <circle class="cd-ring__track" cx="10" cy="10" r="8" />
+            <circle
+              class="cd-ring__arc"
+              cx="10"
+              cy="10"
+              r="8"
+              :stroke-dasharray="RING_C"
+              :stroke-dashoffset="ringOffset"
+            />
+          </svg>
           <div class="cd-clock cd-bar__clock">
             <template v-if="countdown.withHours">
               <span>{{ parts.h }}</span><span class="cd-colon">:</span>
@@ -49,11 +66,11 @@
             <span>{{ parts.m }}</span><span class="cd-colon">:</span><span>{{ parts.s }}</span>
           </div>
 
-          <!-- 会话动作：暂停/继续、停止（锁定后整组收起，只剩读数） -->
-          <div v-if="!countdown.locked" class="cd-bar__ops">
+          <!-- 主动作：暂停 / 继续（无底，悬停才出灰底）。其余动作收进「⋯」菜单。 -->
+          <template v-if="!countdown.locked">
             <button
               type="button"
-              class="cd-bar__btn is-play"
+              class="cd-bar__btn"
               data-no-drag
               data-testid="cd-play"
               :title="t(phase === 'paused' ? 'countdown.resume' : 'countdown.pause')"
@@ -61,219 +78,155 @@
               @pointerdown.stop
               @click.stop="toggleCountdownPause"
             >
-              <AppIcon :name="phase === 'paused' ? 'play' : 'pause'" :size="13" />
+              <AppIcon :name="phase === 'paused' ? 'play' : 'pause'" :size="14" :stroke-width="1.6" />
             </button>
             <button
+              ref="moreBtn"
               type="button"
-              class="cd-bar__btn is-stop"
+              class="cd-bar__btn"
+              :class="{ 'is-open': Boolean(moreAt) }"
               data-no-drag
-              data-testid="cd-stop"
-              :title="t('countdown.cancel')"
-              :aria-label="t('countdown.cancel')"
+              data-testid="cd-more"
+              aria-haspopup="menu"
+              :aria-expanded="Boolean(moreAt)"
+              :title="t('countdown.more')"
+              :aria-label="t('countdown.more')"
+              @pointerdown.stop
+              @click.stop="toggleMore"
+            >
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
+            </button>
+          </template>
+        </div>
+
+        <!-- ===== 设置时长：与运行条同一形态的单行（2026-12-11 重构）=====
+             「时钟图标 + 时:分:秒 输入 + 开始钮 + ⋯」。没有顶栏、没有预设、没有大按钮；
+             空白处仍可拖动（只有输入框与按钮带 data-no-drag）。 -->
+        <div v-else-if="phase === 'setup'" class="cd-bar cd-setup">
+          <AppIcon class="cd-setup__icon" name="clock" :size="16" :stroke-width="1.6" />
+          <div class="cd-dms">
+            <template v-for="(field, i) in DMS_FIELDS" :key="field.key">
+              <span v-if="i > 0" class="cd-sep">:</span>
+              <label>
+                <input
+                  v-model.number="countdown.form[field.key]"
+                  type="number"
+                  min="0"
+                  :max="field.max"
+                  inputmode="numeric"
+                  data-no-drag
+                  :aria-label="t(field.unitKey)"
+                  @pointerdown.stop
+                  @focus="$event.target.select()"
+                  @blur="clampCountdownForm"
+                  @keydown.enter.prevent="startCountdown"
+                />
+                <i>{{ t(field.unitKey) }}</i>
+              </label>
+            </template>
+          </div>
+          <button
+            type="button"
+            class="cd-bar__btn cd-start"
+            :disabled="formSeconds <= 0"
+            data-no-drag
+            data-testid="cd-start"
+            :title="t('countdown.start')"
+            :aria-label="t('countdown.start')"
+            @pointerdown.stop
+            @click.stop="startCountdown"
+          >
+            <AppIcon name="play" :size="14" :stroke-width="1.6" />
+          </button>
+          <button
+            v-if="narrowLayout"
+            ref="moreBtn"
+            type="button"
+            class="cd-bar__btn"
+            :class="{ 'is-open': Boolean(moreAt) }"
+            data-no-drag
+            data-testid="cd-more"
+            aria-haspopup="menu"
+            :aria-expanded="Boolean(moreAt)"
+            :title="t('countdown.more')"
+            :aria-label="t('countdown.more')"
+            @pointerdown.stop
+            @click.stop="toggleMore"
+          >
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          </button>
+          <!-- 桌面没有别的动作可收，直接放关闭钮；窄屏还有「收起」，才用「⋯」 -->
+          <button
+            v-else
+            type="button"
+            class="cd-bar__btn"
+            data-no-drag
+            data-testid="cd-close"
+            :title="t('countdown.close')"
+            :aria-label="t('countdown.close')"
+            @pointerdown.stop
+            @click.stop="closeCountdown"
+          >
+            <AppIcon name="close" :size="14" :stroke-width="1.6" />
+          </button>
+        </div>
+
+        <!-- ===== 结束：满环警示色 + 00:00 + 「时间到」 + 重置 + ⋯ ===== -->
+        <div v-else class="cd-bar is-done is-urgent">
+          <svg class="cd-ring" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+            <circle class="cd-ring__track" cx="10" cy="10" r="8" />
+            <circle class="cd-ring__arc" cx="10" cy="10" r="8" :stroke-dasharray="RING_C" />
+          </svg>
+          <div class="cd-clock cd-bar__clock">
+            <template v-if="countdown.withHours">
+              <span>{{ parts.h }}</span><span class="cd-colon">:</span>
+            </template>
+            <span>{{ parts.m }}</span><span class="cd-colon">:</span><span>{{ parts.s }}</span>
+          </div>
+          <span class="cd-done">{{ t('countdown.done') }}</span>
+          <template v-if="!countdown.locked">
+            <button
+              type="button"
+              class="cd-bar__btn"
+              data-no-drag
+              data-testid="cd-reset"
+              :title="t('countdown.reset')"
+              :aria-label="t('countdown.reset')"
               @pointerdown.stop
               @click.stop="cancelCountdown"
             >
-              <AppIcon name="stop" :size="11.5" />
-            </button>
-          </div>
-
-          <span v-if="!countdown.locked" class="cd-bar__sep" aria-hidden="true" />
-
-          <!-- 窗口动作：锁 / 收起 / 关闭，三枚统一 13.5px 视觉框 + 1.6 描边 -->
-          <div class="cd-bar__win">
-            <button
-              type="button"
-              class="cd-win"
-              :class="{ 'is-on': countdown.locked }"
-              data-no-drag
-              data-testid="cd-lock"
-              :title="t(countdown.locked ? 'countdown.unlock' : 'countdown.lock')"
-              :aria-label="t(countdown.locked ? 'countdown.unlock' : 'countdown.lock')"
-              :aria-pressed="countdown.locked"
-              @pointerdown.stop
-              @click.stop="onToggleLock"
-            >
-              <AppIcon name="lock" :size="13.5" :stroke-width="1.6" />
+              <AppIcon name="reset" :size="14" :stroke-width="1.6" />
             </button>
             <button
-              v-if="narrowLayout"
+              ref="moreBtn"
               type="button"
-              class="cd-win"
+              class="cd-bar__btn"
+              :class="{ 'is-open': Boolean(moreAt) }"
               data-no-drag
-              data-testid="cd-collapse"
-              :title="t('countdown.collapse')"
-              :aria-label="t('countdown.collapse')"
+              data-testid="cd-more"
+              aria-haspopup="menu"
+              :aria-expanded="Boolean(moreAt)"
+              :title="t('countdown.more')"
+              :aria-label="t('countdown.more')"
               @pointerdown.stop
-              @click.stop="collapseToCapsule"
+              @click.stop="toggleMore"
             >
-              <AppIcon name="chevron" :size="13.5" :stroke-width="1.6" />
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+                <circle cx="5" cy="12" r="2" />
+                <circle cx="12" cy="12" r="2" />
+                <circle cx="19" cy="12" r="2" />
+              </svg>
             </button>
-            <button
-              type="button"
-              class="cd-win"
-              data-no-drag
-              data-testid="cd-close"
-              :title="t('countdown.close')"
-              :aria-label="t('countdown.close')"
-              @pointerdown.stop
-              @click.stop="closeCountdown"
-            >
-              <AppIcon name="close" :size="13.5" :stroke-width="1.6" />
-            </button>
-          </div>
-
-          <!-- 贴底进度条：2px，被卡片圆角与 overflow 自然裁切 -->
-          <div class="cd-bar__progress" role="progressbar" :aria-valuenow="Math.round(progress)">
-            <span
-              class="cd-bar__fill"
-              :class="`is-${phase}`"
-              :style="{ width: `${progress}%` }"
-            ></span>
-          </div>
+          </template>
         </div>
-
-        <template v-else>
-          <!-- ===== 顶栏（设置态 / 结束态共用）=====
-               24px 高、左右两端对齐、零分割线：左侧 6px 纯平状态点 + 「倒计时」，
-               右侧窗口动作（锁定 / 收起 / 关闭）。 -->
-          <header v-if="!countdown.locked" class="cd-head">
-            <span class="cd-dot" :class="`is-${phase}`" :title="t(`countdown.status.${phase}`)" />
-            <span class="cd-title">{{ t('countdown.title') }}</span>
-            <div class="cd-actions">
-              <button
-                v-if="phase !== 'setup'"
-                type="button"
-                class="cd-icon"
-                data-no-drag
-                :title="t('countdown.lock')"
-                :aria-label="t('countdown.lock')"
-                @pointerdown.stop
-                @click.stop="onToggleLock"
-              >
-                <AppIcon name="lock" :size="14" />
-              </button>
-              <!-- 窄屏：收成胶囊（2026-12-10 Step 3）。桌面不渲染这颗 —— 桌面没有胶囊态 -->
-              <button
-                v-if="narrowLayout"
-                type="button"
-                class="cd-icon"
-                data-no-drag
-                :title="t('countdown.collapse')"
-                :aria-label="t('countdown.collapse')"
-                @pointerdown.stop
-                @click.stop="collapseToCapsule"
-              >
-                <AppIcon name="chevron" :size="14" />
-              </button>
-              <button
-                type="button"
-                class="cd-icon"
-                data-no-drag
-                :title="t('countdown.close')"
-                :aria-label="t('countdown.close')"
-                @pointerdown.stop
-                @click.stop="closeCountdown"
-              >
-                <AppIcon name="close" :size="14" />
-              </button>
-            </div>
-          </header>
-
-          <!-- ===== 设置时长 ===== -->
-          <div v-if="!countdown.locked && phase === 'setup'" class="cd-setup" data-no-drag>
-            <div class="cd-dms">
-              <label>
-                <input
-                  v-model.number="countdown.form.h"
-                  type="number"
-                  min="0"
-                  max="99"
-                  inputmode="numeric"
-                  @focus="$event.target.select()"
-                  @blur="clampCountdownForm"
-                />
-                <i>{{ t('countdown.hours') }}</i>
-              </label>
-              <span class="cd-sep">:</span>
-              <label>
-                <input
-                  v-model.number="countdown.form.m"
-                  type="number"
-                  min="0"
-                  max="59"
-                  inputmode="numeric"
-                  @focus="$event.target.select()"
-                  @blur="clampCountdownForm"
-                />
-                <i>{{ t('countdown.minutes') }}</i>
-              </label>
-              <span class="cd-sep">:</span>
-              <label>
-                <input
-                  v-model.number="countdown.form.s"
-                  type="number"
-                  min="0"
-                  max="59"
-                  inputmode="numeric"
-                  @focus="$event.target.select()"
-                  @blur="clampCountdownForm"
-                />
-                <i>{{ t('countdown.seconds') }}</i>
-              </label>
-            </div>
-
-            <div class="cd-presets">
-              <button
-                v-for="preset in presets"
-                :key="preset.seconds"
-                type="button"
-                data-no-drag
-                :class="{ 'is-on': formSeconds === preset.seconds }"
-                @click.stop="applyPreset(preset.seconds)"
-              >
-                {{ preset.label }}
-              </button>
-            </div>
-
-            <button
-              type="button"
-              class="cd-primary"
-              :disabled="formSeconds <= 0"
-              data-no-drag
-              @click.stop="startCountdown"
-            >
-              {{ t('countdown.start') }}
-            </button>
-          </div>
-
-          <!-- ===== 结束态：居中大数字 + 细进度条 ===== -->
-          <div v-if="phase === 'done'" class="cd-body">
-            <div class="cd-readout">
-              <div class="cd-clock">
-                <template v-if="countdown.withHours">
-                  <span>{{ parts.h }}</span><span class="cd-colon">:</span>
-                </template>
-                <span>{{ parts.m }}</span><span class="cd-colon">:</span><span>{{ parts.s }}</span>
-              </div>
-              <div class="cd-done">{{ t('countdown.done') }}</div>
-            </div>
-            <div class="cd-progress" role="progressbar" :aria-valuenow="Math.round(progress)">
-              <span
-                class="cd-progress__bar"
-                :class="`is-${phase}`"
-                :style="{ width: `${progress}%` }"
-              ></span>
-            </div>
-          </div>
-
-          <!-- 结束态底部双列：重置 / 关闭窗口随顶栏 -->
-          <div v-if="phase === 'done' && !countdown.locked" class="cd-ops">
-            <button type="button" class="cd-op" data-no-drag @pointerdown.stop @click.stop="cancelCountdown">
-              <AppIcon name="reset" :size="14" />
-              <span>{{ t('countdown.reset') }}</span>
-            </button>
-          </div>
-        </template>
 
         <!-- ===== 锁定态：只剩环与一颗常显解锁按钮 ===== -->
         <button
@@ -292,15 +245,17 @@
           <span>{{ t('countdown.unlockShort') }}</span>
         </button>
 
-        <!-- 缩放手柄：胶囊态没有（尺寸由常量定死），运行横条也没有（高度锁 44） -->
-        <div
-          v-if="!countdown.locked && !compact && !runBar"
-          class="cd-resize"
-          data-no-drag
-          @pointerdown.stop.prevent="onResizeDown"
-        ></div>
       </template>
     </div>
+    <ContextMenu
+      v-if="moreAt && countdown.open"
+      :x="moreAt.x"
+      :y="moreAt.y"
+      :anchor-rect="moreAt.rect"
+      :items="moreItems"
+      @select="onMoreSelect"
+      @close="moreAt = null"
+    />
   </Teleport>
 </template>
 
@@ -321,6 +276,7 @@
  */
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
+import ContextMenu from './ContextMenu.vue'
 import { t } from '../i18n/index.js'
 import { px, uiScale } from '../composables/useUiScale.js'
 import { swallowGestureTail } from '../composables/useMobileKeyboard.js'
@@ -329,7 +285,6 @@ import {
   COUNTDOWN_COMPACT_H,
   COUNTDOWN_COMPACT_W,
   COUNTDOWN_MIN_H,
-  COUNTDOWN_MIN_W,
   cancelCountdown,
   clampCountdownBox,
   clampCountdownForm,
@@ -387,17 +342,59 @@ const capsuleTime = computed(() => {
   return countdown.withHours ? `${p.h}:${p.m}:${p.s}` : `${p.m}:${p.s}`
 })
 
-const presets = computed(() => [
-  { seconds: 300, label: t('countdown.preset.minutes', { n: 5 }) },
-  { seconds: 600, label: t('countdown.preset.minutes', { n: 10 }) },
-  { seconds: 1800, label: t('countdown.preset.minutes', { n: 30 }) },
-  { seconds: 3600, label: t('countdown.preset.hour') },
-])
+/** 设置态三个输入的字段表（key 对应 countdown.form 的 h / m / s） */
+const DMS_FIELDS = [
+  { key: 'h', max: 99, unitKey: 'countdown.hours' },
+  { key: 'm', max: 59, unitKey: 'countdown.minutes' },
+  { key: 's', max: 59, unitKey: 'countdown.seconds' },
+]
 
-function applyPreset(seconds) {
-  countdown.form.h = Math.floor(seconds / 3600)
-  countdown.form.m = Math.floor((seconds % 3600) / 60)
-  countdown.form.s = seconds % 60
+/** 进度环周长（r = 8）：dasharray 取整圈，dashoffset 按剩余比例扣掉已用部分 */
+const RING_C = 2 * Math.PI * 8
+const ringOffset = computed(() => RING_C * (1 - Math.min(100, Math.max(0, progress.value)) / 100))
+
+/** 临近结束：运行中且剩余不足 10% —— 环与数字改警示色（暂停时不报警） */
+const urgent = computed(() => phase.value === 'running' && progress.value <= 10)
+
+// ---------------------------------------------------------------- 「⋯」菜单
+const cardEl = ref(null)
+const moreBtn = ref(null)
+const moreAt = ref(null)
+
+function toggleMore() {
+  if (moreAt.value) {
+    moreAt.value = null
+    return
+  }
+  const rect = moreBtn.value?.getBoundingClientRect()
+  if (!rect) return
+  moreAt.value = { x: rect.left, y: rect.bottom + 4, rect }
+}
+
+const moreItems = computed(() => {
+  const items = []
+  if (phase.value === 'setup') {
+    // 开始钮就在条上，菜单里只剩窗口动作（窄屏的「收起」与「关闭」）
+  } else if (phase.value === 'done') {
+    items.push({ id: 'reset', label: t('countdown.reset') })
+  } else {
+    items.push({ id: 'pause', label: t(phase.value === 'paused' ? 'countdown.resume' : 'countdown.pause') })
+    items.push({ id: 'stop', label: t('countdown.cancel') })
+  }
+  if (phase.value !== 'setup') items.push({ id: 'lock', label: t('countdown.lock') })
+  if (narrowLayout.value) items.push({ id: 'collapse', label: t('countdown.collapse') })
+  items.push({ id: 'div', divider: true }, { id: 'close', label: t('countdown.close') })
+  return items
+})
+
+function onMoreSelect(id) {
+  moreAt.value = null
+  if (id === 'reset') cancelCountdown()
+  else if (id === 'pause') toggleCountdownPause()
+  else if (id === 'stop') cancelCountdown()
+  else if (id === 'lock') onToggleLock()
+  else if (id === 'collapse') collapseToCapsule()
+  else if (id === 'close') closeCountdown()
 }
 
 // ---------------------------------------------------------------- 几何
@@ -406,27 +403,19 @@ const unlockStyle = computed(() => ({ top: `${px(10)}px` }))
 const cardStyle = computed(() => {
   const x = countdown.x ?? 24
   const y = countdown.y ?? 24
-  // 胶囊态按 COUNTDOWN_COMPACT_* 写死，且**不碰** countdown.w/h（那是桌面尺寸，
-  // 展开回完整卡时还要原样用）
-  const w = compact.value ? COUNTDOWN_COMPACT_W : countdown.w
-  // 高度固定为最小值（2026-12-12）：设置 / 结束态不再随拖拽 / 捏合变高
-  const h = compact.value ? COUNTDOWN_COMPACT_H : COUNTDOWN_MIN_H
-  // 运行 / 暂停横条：宽度由内容与 max-width 决定（auto），高度固定 44
-  const bar = !compact.value && runBar.value
-  // 窄屏展开态（设置 / 结束）：宽度硬约束在 min(300px, 视口 − 两侧 --workspace-pad)，
-  // 极窄机型不横向溢出；桌面仍用拖拽 / 缩放落盘的 w。胶囊态保持常量化宽度。
-  const width = bar
-    ? 'auto'
-    : compact.value
-      ? `${px(w)}px`
-      : narrowLayout.value
-        ? 'min(300px, calc(100vw - var(--workspace-pad) * 2))'
-        : `${px(w)}px`
+  // 胶囊态按 COUNTDOWN_COMPACT_* 写死；其余形态（设置 / 运行 / 结束）都是 44px 单行条：
+  // 设置态定宽 300（窄屏收进视口），运行 / 结束由内容撑开。
+  let width = 'auto'
+  if (compact.value) width = `${px(COUNTDOWN_COMPACT_W)}px`
+  else if (phase.value === 'setup')
+    width = narrowLayout.value
+      ? 'min(300px, calc(100vw - var(--workspace-pad) * 2))'
+      : `${px(countdown.w)}px`
   return {
     left: `${px(x)}px`,
     top: `${px(y)}px`,
     width,
-    height: bar ? `${px(44)}px` : `${px(h)}px`,
+    height: compact.value ? `${px(COUNTDOWN_COMPACT_H)}px` : `${px(COUNTDOWN_MIN_H)}px`,
   }
 })
 
@@ -435,18 +424,26 @@ const cardStyle = computed(() => {
    来回都在同一角，不会「一收就跑到屏幕另一头」。窄屏上完整卡展开后本来就贴着
    图标栏上沿，右下角正是胶囊最该待的地方。
    位置是设计 px，两边的差也都是设计 px，不用过缩放。 */
+// 收起前量一次实际尺寸（运行 / 结束态宽度由内容撑开），展开时按它回位
+let lastBox = null
+
 function collapseToCapsule() {
-  countdown.x = (countdown.x ?? 0) + (countdown.w - COUNTDOWN_COMPACT_W)
-  countdown.y = (countdown.y ?? 0) + (countdown.h - COUNTDOWN_COMPACT_H)
+  const scale = uiScale.value || 1
+  const el = cardEl.value
+  const w = el ? el.offsetWidth / scale : countdown.w
+  const h = el ? el.offsetHeight / scale : countdown.h
+  lastBox = { w, h }
+  countdown.x = (countdown.x ?? 0) + (w - COUNTDOWN_COMPACT_W)
+  countdown.y = (countdown.y ?? 0) + (h - COUNTDOWN_COMPACT_H)
   setCountdownCompact(true)
   clampCountdownBox()
 }
 
 function expandCard() {
-  countdown.x = (countdown.x ?? 0) - (countdown.w - COUNTDOWN_COMPACT_W)
-  countdown.y = (countdown.y ?? 0) - (countdown.h - COUNTDOWN_COMPACT_H)
+  const box = lastBox ?? { w: countdown.w, h: countdown.h }
+  countdown.x = (countdown.x ?? 0) - (box.w - COUNTDOWN_COMPACT_W)
+  countdown.y = (countdown.y ?? 0) - (box.h - COUNTDOWN_COMPACT_H)
   setCountdownCompact(false)
-  // 完整卡 200 高（锁定的最小高度）：窄屏只有一屏，按桌面那条「留 44px」的口径会有一半吊在屏外、主按钮摸不着
   clampCountdownBox({ inside: true })
 }
 
@@ -495,43 +492,18 @@ watch(narrowLayout, (narrow) => {
 })
 
 // ---------------------------------------------------------------- 拖拽 / 缩放 / 触屏手势
-/* 单指（或鼠标）拖动移动、双指捏合缩放、双击环心暂停 / 继续。
-   所有指针按 pointerId 记账：第二根手指落下就切到 pinch，任一根抬起即收手。
+/* 单指（或鼠标）拖动移动、双击环心暂停 / 继续。
+   所有指针按 pointerId 记账：任一根抬起即收手。
    触屏的 tap 在 pointerup 里自己判 —— 触屏上 click / dblclick 的时序不可靠，
    而且拖动与点击共用同一次 pointerdown。 */
 const dragMode = ref(null)
 let origin = null
-let pinchOrigin = null
 const pointers = new Map()
 let ringTapAt = 0
 let ringTapX = 0
 let ringTapY = 0
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max))
-
-/** 第二根手指落下：记下双指距离与中点，后续按比例缩放 */
-function beginPinch() {
-  const [a, b] = [...pointers.values()]
-  const dist = Math.hypot(a.x - b.x, a.y - b.y)
-  if (dist < 16) return
-
-  const left = px(countdown.x ?? 0)
-  const top = px(countdown.y ?? 0)
-  const cx = (a.x + b.x) / 2
-  const cy = (a.y + b.y) / 2
-
-  pinchOrigin = {
-    dist,
-    w: countdown.w,
-    // 双指中点在卡片里的相对位置（0–1）：缩放时这个点按住不动
-    fx: clamp((cx - left) / px(countdown.w), 0, 1),
-    fy: clamp((cy - top) / px(COUNTDOWN_MIN_H), 0, 1),
-    cx,
-    cy,
-  }
-  dragMode.value = 'pinch'
-  origin = null
-}
 
 function onPointerDown(event) {
   if (countdown.locked || event.button !== 0) return
@@ -546,38 +518,22 @@ function onPointerDown(event) {
     // 判「有没有真的挪动」只能认这一对 —— 拿被更新的 x/y 去比，距离恒等于 0。
     downX: event.clientX,
     downY: event.clientY,
-    inRing: Boolean(event.target.closest('.cd-body, .cd-bar')),
+    inRing: Boolean(event.target.closest('.cd-bar')),
     pointerType: event.pointerType,
     time: performance.now(),
   })
 
-  // 胶囊态没有捏合缩放（尺寸是常量）：第二根手指落下去也只是「两只手一起拖」
-  if (pointers.size >= 2 && !compact.value) {
-    beginPinch()
-  } else if (!origin) {
+  // 卡片尺寸固定，没有缩放：第二根手指落下去也只是「两只手一起拖」
+  if (!origin) {
     dragMode.value = 'move'
     origin = { px: event.clientX, py: event.clientY, x: countdown.x, y: countdown.y }
   }
 
-  document.body.style.cursor = dragMode.value === 'pinch' ? 'ew-resize' : 'grabbing'
+  document.body.style.cursor = 'grabbing'
   window.addEventListener('pointermove', onPointerMove)
   window.addEventListener('pointerup', stopDrag)
   window.addEventListener('pointercancel', stopDrag)
   event.preventDefault()
-}
-
-function onResizeDown(event) {
-  if (countdown.locked) return
-  dragMode.value = 'resize'
-  origin = {
-    px: event.clientX,
-    py: event.clientY,
-    w: countdown.w,
-  }
-  document.body.style.cursor = 'ew-resize'
-  window.addEventListener('pointermove', onPointerMove)
-  window.addEventListener('pointerup', stopDrag)
-  window.addEventListener('pointercancel', stopDrag)
 }
 
 function onPointerMove(event) {
@@ -588,28 +544,6 @@ function onPointerMove(event) {
   }
 
   const scale = uiScale.value || 1
-
-  if (dragMode.value === 'pinch') {
-    if (!pinchOrigin || pointers.size < 2) return
-    const [a, b] = [...pointers.values()]
-    const ratio = Math.hypot(a.x - b.x, a.y - b.y) / pinchOrigin.dist
-    // 捏合只改宽度：高度锁定在 COUNTDOWN_MIN_H（2026-12-12 用户要求）
-    const w = clamp(pinchOrigin.w * ratio, COUNTDOWN_MIN_W, (window.innerWidth - 16) / scale)
-
-    countdown.w = w
-    // 以双指中点为锚：中点不动，卡片朝左右长大 / 收小
-    countdown.x = clamp(
-      (pinchOrigin.cx - pinchOrigin.fx * px(w)) / scale,
-      -w + 80 / scale,
-      (window.innerWidth - 80) / scale,
-    )
-    countdown.y = clamp(
-      (pinchOrigin.cy - pinchOrigin.fy * px(COUNTDOWN_MIN_H)) / scale,
-      0,
-      (window.innerHeight - 44) / scale,
-    )
-    return
-  }
 
   if (!origin) return
   // 指针位移是物理 px，存档是设计 px —— 这里除以倍数，卡片才跟手
@@ -644,13 +578,6 @@ function onPointerMove(event) {
     }
     countdown.x = clamp(origin.x + dx, -countdown.w + 80 / scale, (window.innerWidth - 80) / scale)
     countdown.y = clamp(origin.y + dy, 0, (window.innerHeight - 44) / scale)
-  } else if (dragMode.value === 'resize') {
-    // 只改宽：高度已锁定为最小值，纵向拖动不再产生任何变化
-    countdown.w = clamp(
-      origin.w + dx,
-      COUNTDOWN_MIN_W,
-      (window.innerWidth - px(countdown.x) - 8) / scale,
-    )
   }
 }
 
@@ -681,10 +608,9 @@ function stopDrag(event) {
     !!start &&
     performance.now() - start.time < 300
 
-  if (origin || pinchOrigin) clampCountdownBox()
+  if (origin) clampCountdownBox()
   dragMode.value = null
   origin = null
-  pinchOrigin = null
   pointers.clear()
   document.body.style.cursor = ''
   window.removeEventListener('pointermove', onPointerMove)
@@ -758,12 +684,26 @@ function onToggleLock() {
   }
 }
 
+/**
+ * 点输入框以外的任何地方都让输入框失焦。
+ * 卡片自己的 pointerdown 为了拖动调用了 preventDefault（会连带吃掉浏览器的「失焦」），
+ * 页面其它位置的组件也可能这么做，所以不等浏览器，在捕获阶段直接 blur。
+ */
+function onDocPointerDown(event) {
+  const active = document.activeElement
+  if (!active || !active.matches?.('.cd-dms input')) return
+  if (event.target instanceof Element && event.target.closest('.cd-dms input')) return
+  active.blur()
+}
+
 onMounted(() => {
+  document.addEventListener('pointerdown', onDocPointerDown, true)
   // 冷启动就恢复上次打开状态的卡：视口可能变了（换屏 / 转屏 / 改缩放），先收回可视区
   if (countdown.open) clampCountdownBox()
   window.addEventListener('pointermove', onWindowPointerMove, { passive: true })
 })
 onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', onDocPointerDown, true)
   stopPeek()
   window.removeEventListener('pointermove', onWindowPointerMove)
   window.removeEventListener('pointermove', onPointerMove)
@@ -787,11 +727,13 @@ onBeforeUnmount(() => {
   flex-direction: column;
   box-sizing: border-box;
   padding: 14px;
+  /* 三态同一外壳（2026-12-11 重构）：与补全菜单 / hover 气泡同口径 ——
+     --bg-raised 底 + 6px 圆角 + 轻阴影（零描边：外圈亮线不符合站内风格） */
   border: none;
   outline: none;
-  border-radius: 14px;
-  background: var(--bg-sidebar-solid);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
   /* 圆角边之外一律不画：解锁胶囊、缩放手柄再怎么变，都不会漏到边框外面 */
   overflow: hidden;
   color: var(--text);
@@ -801,11 +743,8 @@ onBeforeUnmount(() => {
   touch-action: none;
 }
 
-/* 浅色系：白底上黑影会发脏，改用轻柔中性影 + 一圈 1px 极淡描边防止融边 */
 :root[data-scheme='light'] .cd-card {
-  box-shadow:
-    0 6px 20px rgba(0, 0, 0, 0.08),
-    0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
 .cd-card.is-dragging {
@@ -827,10 +766,10 @@ onBeforeUnmount(() => {
   height: 26px;
 }
 
-/* ---------------------------------------------------------------- 运行 / 暂停：44px 单行横条
-   2026-12-12「结构二」：一行四段（状态点+数字 / 暂停·停止 / 细竖线 / 锁·收起·关闭），
-   底部贴 2px 进度条。外壳仍是纯平哑光：实底、零描边、12px 圆角、单层柔影。
-   宽度 auto（由内容撑开）并夹在 max-width 里，窄屏不会横溢。 */
+/* ---------------------------------------------------------------- 运行 / 暂停：单行读数条
+   2026-12-11 重构：时间是主角 —— 「进度环 + 22px 数字」在左，右边只留一个无底的暂停 / 继续
+   和一个「⋯」菜单（停止 / 锁定 / 收起 / 关闭）。外壳与站内浮层同一口径：
+   --bg-raised 底 + 6px 圆角 + 轻阴影（零描边：外圈亮线不符合站内风格）。宽度 auto 并夹在 max-width 里。 */
 .cd-card.is-run-bar {
   display: inline-flex;
   flex-direction: row;
@@ -838,21 +777,19 @@ onBeforeUnmount(() => {
   gap: 0;
   width: auto;
   max-width: calc(100vw - var(--workspace-pad) * 2);
-  padding: 0 8px 0 14px;
+  padding: 0 6px 0 14px;
   border: none;
   outline: none;
-  border-radius: 12px;
-  background: var(--bg-sidebar-solid);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
 :root[data-scheme='light'] .cd-card.is-run-bar {
-  box-shadow:
-    0 4px 16px rgba(0, 0, 0, 0.08),
-    0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
 
-/* 锁定：与其它形态一致地让出实底与投影，只剩读数和进度条 */
+/* 锁定：让出底、描边与阴影，只剩环与读数 */
 .cd-card.is-run-bar.is-locked {
   background: transparent;
   box-shadow: none;
@@ -864,147 +801,98 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   height: 100%;
   min-width: 0;
+  /* 状态色一处定：环与数字都吃它 */
+  --cd-tone: var(--accent-text, var(--accent));
 }
 
-/* 第一段：6px 状态点 + 15px 等宽数字（选择器带 .cd-bar 前缀，压过后面的 .cd-clock 大字号） */
-.cd-bar .cd-bar__dot {
-  width: 6px;
-  height: 6px;
-  margin-right: 8px;
+.cd-bar.is-paused {
+  --cd-tone: var(--text-faint);
+}
+
+.cd-bar.is-urgent {
+  --cd-tone: var(--fail);
+}
+
+.cd-ring {
+  flex: none;
+  margin-right: 10px;
+  transform: rotate(-90deg);
+}
+
+.cd-ring__track,
+.cd-ring__arc {
+  fill: none;
+  stroke-width: 2;
+}
+
+.cd-ring__track {
+  stroke: var(--border-soft);
+}
+
+.cd-ring__arc {
+  stroke: var(--cd-tone);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear, stroke 0.16s ease;
 }
 
 .cd-bar .cd-bar__clock {
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: 500;
   line-height: 1;
-  letter-spacing: 0.03em;
-  color: var(--text-primary, var(--text));
+  letter-spacing: 0.02em;
+  color: var(--text);
+  transition: color 0.16s ease;
+}
+
+.cd-bar.is-paused .cd-bar__clock {
+  color: var(--text-dim);
+}
+
+.cd-bar.is-urgent .cd-bar__clock {
+  color: var(--fail);
 }
 
 .cd-bar .cd-bar__clock .cd-colon {
-  opacity: 0.5;
+  color: var(--text-dim);
+  opacity: 0.7;
 }
 
-/* 第二段：紧凑播放 / 停止双钮，紧跟数字 12px */
-.cd-bar__ops {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 12px;
-  flex: 0 0 auto;
-}
-
+/* 无底单色图标钮：悬停才出灰底，「⋯」展开时保持灰底 */
 .cd-bar__btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex: none;
   width: 28px;
   height: 28px;
+  margin-left: 4px;
   padding: 0;
   border: none;
-  border-radius: 7px;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease;
-}
-
-/* 暂停 / 继续是主动作：稍亮的一档灰底 + 正文色图标 */
-.cd-bar__btn.is-play {
-  background: rgba(128, 128, 128, 0.16);
-  color: var(--text-primary, var(--text));
-}
-
-.cd-bar__btn.is-play:active {
-  background: rgba(128, 128, 128, 0.24);
-}
-
-/* 停止是次要动作：更浅一档底 + 次级图标 */
-.cd-bar__btn.is-stop {
-  background: rgba(128, 128, 128, 0.08);
-  color: var(--text-muted, var(--text-dim));
-}
-
-:where(html.is-hoverable) .cd-bar__btn.is-stop:hover {
-  background: rgba(128, 128, 128, 0.18);
-  color: var(--text);
-}
-
-.cd-bar__btn.is-stop:active {
-  background: rgba(128, 128, 128, 0.18);
-  color: var(--text);
-}
-
-/* 第三段：极细竖线（14px 高，半透明） */
-.cd-bar__sep {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 14px;
-  margin: 0 6px;
-  background: var(--border-soft, var(--border));
-  opacity: 0.55;
-}
-
-/* 第四段：窗口控制三图标，26×26 透明热区 */
-.cd-bar__win {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
-}
-
-.cd-win {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   background: transparent;
-  color: var(--text-muted, var(--text-dim));
+  color: var(--text-dim);
   cursor: pointer;
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 
-:where(html.is-hoverable) .cd-win:hover {
-  background: rgba(128, 128, 128, 0.14);
+.cd-bar__btn:first-of-type {
+  margin-left: 12px;
+}
+
+.cd-setup .cd-bar__btn:first-of-type {
+  margin-left: 10px;
+}
+
+:where(html.is-hoverable) .cd-bar__btn:hover,
+.cd-bar__btn.is-open,
+.cd-bar__btn:active {
+  background: var(--bg-hover);
   color: var(--text);
 }
 
-.cd-win:active {
-  background: rgba(128, 128, 128, 0.14);
-  color: var(--text);
-}
-
-/* 锁定激活：图标提亮成强调色（卡片此时点击穿透，仅作状态标识） */
-.cd-win.is-on {
-  color: var(--accent-text, var(--accent));
-}
-
-/* 贴底 2px 进度条：铺满整条横条，圆角裁切交给卡片 */
-.cd-bar__progress {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 2px;
-  background: rgba(128, 128, 128, 0.14);
-  pointer-events: none;
-}
-
-.cd-bar__fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.25s linear, background-color 0.16s ease;
-}
-
-.cd-bar__fill.is-paused {
-  background: var(--text-faint);
-}
-
-.cd-bar__fill.is-done {
-  background: var(--fail);
+.cd-bar__btn:focus-visible {
+  outline: 1px solid var(--focus);
+  outline-offset: -1px;
 }
 
 /* ---------------------------------------------------------------- 窄屏胶囊态
@@ -1013,7 +901,9 @@ onBeforeUnmount(() => {
    跟着 UI 缩放），这里只管观感与裁切。
 
    2026-12-12 方案 B：胶囊彻底去立体 —— 外圈亮边、顶部内凹高光、图标外发光全部
-   移除，配方直接对齐底部悬浮胶囊：实底 + 零描边 + 999 圆角 + 单层柔影。 */
+   移除，配方直接对齐底部悬浮胶囊：实底 + 零描边 + 999 圆角 + 单层柔影。
+   2026-12-11 晚：面仍是 --bg-sidebar-solid —— 与回退后的文件抽屉保持同一阶（verify 的 J3
+   正是拿抽屉面当基准的）。底部那条图标签胶囊不是浮窗、同样是 --bg-sidebar-solid 半透。 */
 :where(html.is-narrow) .cd-card.is-compact {
   padding: 0;
   border: none;
@@ -1092,136 +982,70 @@ onBeforeUnmount(() => {
   /* 焦点环画在胶囊里侧：卡片的 overflow: hidden 会把外圈切掉 */
 }
 
-/* ---------------------------------------------------------------- 顶栏
-   设置态 / 运行展开态共用同一套：24px 高、左右两端对齐、零底部分割线。 */
-.cd-head {
+/* ---------------------------------------------------------------- 读数（运行 / 结束共用） */
+.cd-clock {
   display: flex;
-  align-items: center;
-  gap: 7px;
-  flex: none;
-  height: 24px;
-}
-
-/* 6px 纯平状态点：未开始次级灰、运行扁平绿、暂停琥珀。不发散、不描边。 */
-.cd-dot {
-  width: 6px;
-  height: 6px;
-  flex: none;
-  border-radius: 50%;
-  background: var(--text-faint);
-}
-
-.cd-dot.is-running {
-  background: var(--ok);
-}
-
-.cd-dot.is-paused {
-  background: var(--warn);
-}
-
-.cd-dot.is-done {
-  background: var(--fail);
-}
-
-.cd-title {
-  font-size: 12.5px;
-  color: var(--text-dim);
+  align-items: baseline;
+  color: var(--text);
+  font-family: var(--mono-font);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1;
   letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-.cd-actions {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-  margin-left: auto;
-}
-
-/* 窗口动作：14×14 等粗描边图标、28×28 无底色热区，按下才给一档浅灰。 */
-.cd-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+.cd-colon {
+  padding: 0 0.04em;
   color: var(--text-dim);
-  cursor: pointer;
-  transition: color 0.16s ease, background-color 0.16s ease;
+  opacity: 0.7;
 }
 
-:where(html.is-hoverable) .cd-icon:hover {
-  color: var(--text);
-  background: var(--bg-hover);
-}
-
-.cd-icon:active {
-  background: rgba(128, 128, 128, 0.18);
-}
-
-.cd-icon:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 1px;
-}
-
-/* ---------------------------------------------------------------- 设置时长 */
+/* ---------------------------------------------------------------- 设置时长（单行）
+   「时钟图标 · 时:分:秒 · ▶ · ⋯」，与运行条同高同外壳。数字输入无底无框：
+   平时像读数，聚焦时才出一圈 1px 焦点环。单位小字跟在数字右侧。 */
 .cd-setup {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 12px;
-  min-height: 0;
+  gap: 0;
 }
 
-/* 三行同宽：时长输入、预设、开始按钮左右对齐，卡片中线不再有「中间窄、底下宽」的错位 */
+.cd-setup__icon {
+  flex: none;
+  margin-right: 10px;
+  color: var(--text-dim);
+}
+
 .cd-dms {
   display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 0;
 }
 
 .cd-dms label {
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-direction: column;
-  align-items: center;
-  /* 单位贴着数字：1px 是「同一组」的距离，再大就又变成两行了 */
-  gap: 1px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 2px;
 }
 
-/* 浅色给一层无描边的浅实底；深色那支是 transparent —— 数字直接浮在卡面上，
-   色块一去掉，这块就没有「组件库表单」的厚重感了。数字放大、字重降到 500：
-   等宽字体笔画本来就匀，600 以上会显笨 */
 .cd-dms input {
-  width: 100%;
-  height: 40px;
+  width: 2ch;
+  min-width: 34px;
+  height: 32px;
   padding: 0;
   text-align: center;
   border: 0;
-  border-radius: 8px;
-  background: var(--cd-field-bg);
+  border-radius: 4px;
+  background: transparent;
   color: var(--text);
   font-family: var(--mono-font);
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 500;
-  letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
   outline: none;
   transition: background-color 0.16s ease, box-shadow 0.16s ease;
   -moz-appearance: textfield;
-}
-
-/* 深色没有底色块撑着，数字再大一档，读起来才像仪表盘 */
-html[data-scheme='dark'] .cd-dms input {
-  font-size: 22px;
 }
 
 .cd-dms input::-webkit-outer-spin-button,
@@ -1230,213 +1054,62 @@ html[data-scheme='dark'] .cd-dms input {
   margin: 0;
 }
 
-/* 获焦也不回实线：底色提亮一点 + 一圈 1px 内描边（焦点必须看得见） */
+:where(html.is-hoverable) .cd-dms input:hover {
+  background: var(--bg-hover);
+}
+
 .cd-dms input:focus {
-  background: var(--cd-field-focus-bg);
-  box-shadow: inset 0 0 0 1px var(--focus), 0 0 0 3px var(--focus-ring);
+  background: var(--bg-hover);
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 
 .cd-dms i {
   font-style: normal;
-  font-size: 10px;
-  letter-spacing: 0.06em;
+  font-size: 11px;
   line-height: 1;
-  color: var(--cd-label);
-}
-
-/* 冒号与输入框同高、垂直居中：不再靠 padding-top 猜基线 */
-.cd-sep {
-  display: flex;
-  align-items: center;
-  height: 40px;
-  color: var(--cd-label);
-  font-family: var(--mono-font);
-  font-size: 16px;
-}
-
-/* 4 列等宽扁平按钮网格：与合一浮层第一排同一套语言（36/32 高、8 圆角、
-   rgba(128,128,128,.12) 统一浅底），不再是全圆胶囊。 */
-.cd-presets {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  width: 100%;
-}
-
-.cd-presets button {
-  height: 32px;
-  padding: 0 4px;
-  border: none;
-  border-radius: 8px;
-  background: rgba(128, 128, 128, 0.12);
   color: var(--text-dim);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: color 0.16s ease, background-color 0.16s ease;
 }
 
-:where(html.is-hoverable) .cd-presets button:hover {
-  color: var(--text);
-  background: rgba(128, 128, 128, 0.16);
+.cd-sep {
+  padding: 0 6px;
+  color: var(--text-dim);
+  font-family: var(--mono-font);
+  font-size: 18px;
+  opacity: 0.7;
 }
 
-.cd-presets button:active {
-  background: rgba(128, 128, 128, 0.2);
+/* 窄屏：300px 里要塞下 图标 + 三组「数字 + 单位」+ 两个按钮，原尺寸会把单位挤到按钮底下。
+   收掉时钟图标（运行条里它已由进度环代替，设置态不必留），输入收窄、分隔收紧。 */
+:where(html.is-narrow) .cd-setup__icon {
+  display: none;
 }
 
-/* 与当前时长一致的那一枚：只加深同一档灰，不换强调色、不加描边 */
-.cd-presets button.is-on {
-  color: var(--text);
-  background: rgba(128, 128, 128, 0.2);
-  font-weight: 600;
+:where(html.is-narrow) .cd-dms input {
+  width: 30px;
+  min-width: 0;
+  font-size: 20px;
 }
 
-/* 主按钮：纯平单色主色面，无渐变、无外发光、无立体阴影 */
-.cd-primary {
-  height: 36px;
-  width: 100%;
-  border: none;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--text-on-accent);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  transition: background-color 0.16s ease;
+:where(html.is-narrow) .cd-sep {
+  padding: 0 4px;
 }
 
-:where(html.is-hoverable) .cd-primary:hover:not(:disabled) {
-  background: var(--accent-hover);
-}
-
-.cd-primary:active:not(:disabled) {
-  background: var(--accent-deep);
-}
-
-.cd-primary:disabled {
+/* 开始钮：与运行条的暂停钮同一套无底图标钮（样式全走 .cd-bar__btn），这里只管禁用态 */
+.cd-start:disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }
 
-/* ---------------------------------------------------------------- 运行态：大数字 + 细进度条
-   方案 B：居中 32px 大数字在上，4px 纯平进度条在下；不再有 SVG 圆环、渐变与光点。 */
-.cd-body {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  min-height: 0;
-  padding: 14px 0 16px;
-  transition: opacity 0.18s ease;
-}
-
-/* 锁定后内容退到六成：卡片让出视线，但读数还能瞥见；
-   解锁胶囊是兄弟节点，不跟着变淡 */
-.cd-card.is-locked .cd-body {
-  opacity: 0.6;
-}
-
-.cd-readout {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  pointer-events: none;
-}
-
-.cd-clock {
-  display: flex;
-  align-items: baseline;
-  color: var(--text-primary, var(--text));
-  font-family: var(--mono-font);
-  font-size: 32px;
-  font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-/* 冒号降透明度做层次：整串读起来是「数字 + 分隔」，不拥挤 */
-.cd-colon {
-  padding: 0 0.04em;
-  font-size: inherit;
-  color: inherit;
-  opacity: 0.55;
-}
-
-/* 扁平细进度条：占满内容区全宽、4px 高、无发光 */
-.cd-progress {
-  width: 100%;
-  height: 4px;
-  border-radius: 999px;
-  background: rgba(128, 128, 128, 0.16);
-  overflow: hidden;
-}
-
-.cd-progress__bar {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
-  transition: width 0.25s linear, background-color 0.16s ease;
-}
-
-.cd-progress__bar.is-paused {
-  background: var(--text-faint);
-}
-
-.cd-progress__bar.is-done {
-  background: var(--fail);
+/* ---------------------------------------------------------------- 结束态 */
+.cd-bar.is-done .cd-ring__arc {
+  stroke-dashoffset: 0;
 }
 
 .cd-done {
+  margin-left: 10px;
   color: var(--fail);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-}
-
-/* ---------------------------------------------------------------- 结束态底部（单个重置钮）
-   运行 / 暂停已收进 44px 横条，这里只服务结束态，故单列铺满。 */
-.cd-ops {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  flex: none;
-}
-
-.cd-op {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  height: 36px;
-  min-width: 0;
-  padding: 0 8px;
-  border: none;
-  border-radius: 8px;
-  background: rgba(128, 128, 128, 0.12);
-  color: var(--text);
-  font-family: inherit;
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 12px;
   white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.16s ease;
-}
-
-:where(html.is-hoverable) .cd-op:hover {
-  background: rgba(128, 128, 128, 0.16);
-}
-
-.cd-op:active {
-  background: rgba(128, 128, 128, 0.18);
 }
 
 /* ---------------------------------------------------------------- 锁定态的解锁按钮
@@ -1490,44 +1163,5 @@ html[data-scheme='dark'] .cd-dms input {
 .cd-unlock:focus-visible {
   outline: 2px solid var(--ok);
   outline-offset: 2px;
-}
-
-/* ---------------------------------------------------------------- 缩放手柄 */
-.cd-resize {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 16px;
-  height: 16px;
-  cursor: ew-resize;
-  opacity: 0;
-  transition: opacity 0.18s ease;
-  background: linear-gradient(
-      135deg,
-      transparent 44%,
-      var(--text-faint) 44%,
-      var(--text-faint) 52%,
-      transparent 52%
-    ),
-    linear-gradient(
-      135deg,
-      transparent 62%,
-      var(--text-faint) 62%,
-      var(--text-faint) 70%,
-      transparent 70%
-    );
-}
-
-:where(html.is-hoverable) .cd-card:hover .cd-resize {
-  opacity: 0.7;
-}
-
-/* 触屏设备没有 hover：手柄常显一档，单指也摸得着（双指捏合另有一套） */
-@media (pointer: coarse) {
-  .cd-resize {
-    width: 20px;
-    height: 20px;
-    opacity: 0.5;
-  }
 }
 </style>

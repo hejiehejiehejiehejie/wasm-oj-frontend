@@ -99,6 +99,13 @@ const PATHS = {
     'M18 6L6 18',
     'm6 6l12 12',
   ],
+  // Lucide 的 `search`（2026-12-11 加，窄屏抽屉头部「查找文件」）。
+  // 官方那枚是 `<circle cx=11 cy=11 r=8>` + 一根 45° 手柄；本文件只渲染 path，
+  // 所以圆按项目惯例（见 info / error）写成同心圆路径：起点 (11,3) 顺时针一整圈。
+  search:         [
+    'M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0 -16z',
+    'm21 21l-4.3 -4.3',
+  ],
   // 通知的四种状态：info `info` / error `circle-x` / alert `triangle-alert` / help
   // `circle-question-mark`。圈与三角都是官方同心画的，不再自绘。
   info:           [

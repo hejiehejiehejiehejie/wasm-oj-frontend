@@ -25,7 +25,7 @@ export const COUNTDOWN_MIN_W = 260
 // 186 会把这组内容压出卡外（卡片 overflow: hidden，按钮会被裁掉），最低抬到 200。
 // 2026-12-12 用户要求「高度固定为最小值」：拖拽 / 捏合只改宽度，高度恒为这一档；
 // DEFAULT_H 保留 212 只为读老存档，load() 会统一压回 COUNTDOWN_MIN_H。
-export const COUNTDOWN_MIN_H = 200
+export const COUNTDOWN_MIN_H = 44 // 2026-12-11 重构：三态都是 44px 单行条
 
 /**
  * 窄屏胶囊折叠态的尺寸（2026-12-10 Step 3，2026-12-12 方案 B 抬到 36）。
@@ -112,7 +112,8 @@ function load() {
   state.endAt = clampNumber(raw.endAt, 0, Number.MAX_SAFE_INTEGER, 0)
   state.pausedRemain = clampNumber(raw.pausedRemain, 0, state.totalMs, 0)
   state.withHours = raw.withHours === true
-  state.w = clampNumber(raw.w, COUNTDOWN_MIN_W, 4000, COUNTDOWN_DEFAULT_W)
+  // 宽度固定：老存档里拖出来的宽度一律丢弃
+  state.w = COUNTDOWN_DEFAULT_W
   // 高度不再跟随存档：无论老档里存了多少，一律压回锁定的最小值
   state.h = COUNTDOWN_MIN_H
   // 注意别用 Number(null)：它等于 0，会把「还没摆过」误判成左上角

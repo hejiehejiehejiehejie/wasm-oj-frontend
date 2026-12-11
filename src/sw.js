@@ -393,71 +393,15 @@ async function networkFirstNavigation(event, request) {
   }
 }
 
-// 首屏入口产物（`main-*.js` / `main-*.css`）：文件名带内容哈希，发版一换名，
-// 旧名就从部署里消失。页面若还跑着旧外壳 HTML，就会来要一个 404 的旧名字。
-const SHELL_ASSET_PATH = /^\/assets\/main-[^/]+\.(?:js|css)$/
-
-// 2026-12-11：兜住「旧外壳 + 已回收资产」这种必坏组合。
-// 页面自身的自愈脚本只存在于新外壳 HTML 里，卡住的旧会话跑的是旧 JS，永远等不到它；
-// 但 SW 会在这些设备的每次启动里更新，所以由 SW 看到入口产物 404 时替页面重新导航
-// （带 `_recover` 时间戳绕开 CDN 同键缓存）。10 秒内最多一次，避免构建真缺文件时反复刷新。
-let staleRecoveryAt = 0
-async function recoverStaleDocument() {
-  if (!self.clients || typeof self.clients.matchAll !== 'function') return
-  const now = Date.now()
-  if (now - staleRecoveryAt < 10_000) return
-  staleRecoveryAt = now
-  try {
-    const clients = await self.clients.matchAll({ type: 'window' })
-    await Promise.all(
-      clients.map((client) => {
-        const url = new URL(client.url)
-        url.searchParams.set('_recover', String(now))
-        return client.navigate(url.href).catch(() => {})
-      }),
-    )
-  } catch {
-    /* 没有受控窗口 / 浏览器不支持 navigate：交给页面自己的提示 */
-  }
-}
-
-// 2026-12-11：**类型门禁**。EdgeOne 对不存在的 `/assets/*` 不回 404，而是回退到
-// index.html（200 + HTML body）。旧外壳请求已回收的旧哈希时，这份 HTML 会被当成
-// 「成功的样式/脚本」写进外壳桶；之后再读到它，Firefox 按 MIME 拒绝应用样式，
-// 页面就永远无样式、且找不到任何 404 可救。这里按请求的 dest 校验 MIME：
-// 不匹配的缓存条目直接删掉并回源，不匹配的网络响应不落桶，并当作发版错配去自愈。
-const ASSET_MIME = { style: /^text\/css\b/i, script: /^(?:text|application)\/javascript\b/i }
-function mimeMatches(request, response) {
-  const want = ASSET_MIME[request.destination]
-  if (!want) return true
-  return want.test(response.headers.get('content-type') || '')
-}
-
 // 构建产物、工具链与题解渲染器都带 immutable 语义（文件名带哈希 / 目录名固定且带版本），
 // 可以放心缓存优先。匹配带 `ignoreVary: true`，避免 CDN 返回 `Vary: Accept / Origin`
 // 导致 SW `fetch()` 预缓存与页面 `<script crossorigin>` / `<link>` 请求无法命中同一条缓存。
 async function cacheFirst(event, request) {
   const cached = await caches.match(request, { ignoreVary: true })
-  if (cached && mimeMatches(request, cached)) return serveCachedToolchain(cached)
-  if (cached) {
-    // 桶里那条是错的（HTML 冒充 CSS / JS），删掉后按未命中处理
-    const drop = caches
-      .open(bucketFor(request.url))
-      .then((cache) => cache.delete(request, { ignoreVary: true }))
-      .catch(() => {})
-    if (typeof event.waitUntil === 'function') event.waitUntil(drop)
-  }
+  if (cached) return serveCachedToolchain(cached)
 
   const response = await fetch(request)
-  const isShellAsset = SHELL_ASSET_PATH.test(new URL(request.url).pathname)
-  if (
-    typeof event.waitUntil === 'function' &&
-    isShellAsset &&
-    (response.status === 404 || !mimeMatches(request, response))
-  ) {
-    event.waitUntil(recoverStaleDocument())
-  }
-  if (response.ok && response.type === 'basic' && mimeMatches(request, response)) {
+  if (response.ok && response.type === 'basic') {
     // 工具链按 gzip 落盘（见 STORAGE_ENCODING_HEADER）：浏览器已经把 br 解开了，
     // 只有我们自己重压一遍，配额才会从 89MB 掉到 25MB。
     if (bucketFor(request.url) === TOOLCHAIN_CACHE && response.body) {

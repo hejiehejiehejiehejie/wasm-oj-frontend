@@ -73,8 +73,33 @@ const armedId = inject('armedId')
 /** 资源管理器是不是当前的活动区域（见 FileExplorer 的 treeActive）。
  *  缺省 true：这个组件单用时按「活动」画，与加这一档之前的样子一致。 */
 const treeActive = inject('treeActive', ref(true))
+/**
+ * 窄屏抽屉的实时过滤（2026-12-12，见 FileExplorer 的 filterKeepIds）。
+ * `active` 非空 = 正在按搜索词筛树；`keep(id)` 查这一项在不在命中集合里（含祖先）。
+ * 缺省 null：宽屏、或这个组件单独使用时，树完全按原状渲染。
+ */
+const treeFilter = inject('treeFilter', null)
 
-const expanded = computed(() => workspace.expandedIds.includes(props.node.id))
+/** 正在过滤（非空搜索词）：子树按命中集合裁，目录恒展开 */
+const filtering = computed(() => !!treeFilter?.active?.value)
+
+/** 这一层真正要渲染的孩子：过滤时只留命中集合里的（父目录本身已由集合保证保留） */
+const visibleChildren = computed(() => {
+  const kids = props.node.children ?? []
+  if (!filtering.value) return kids
+  return kids.filter((child) => treeFilter.keep(child.id))
+})
+
+/**
+ * 展开判据两档：
+ * - 平时：跟着 workspace 的展开记账走（用户点出来的那套）；
+ * - 过滤中：**只要还有命中的后代就展开**（用户要求「匹配子文件时自动展开父目录」）。
+ *   这时候折叠手势没有意义 —— 展开是过滤结果的直接推论，不是被用户折叠过又被强行掰开。
+ */
+const expanded = computed(() => {
+  if (filtering.value) return visibleChildren.value.length > 0
+  return workspace.expandedIds.includes(props.node.id)
+})
 /** 这一行在不在高亮集合里。文件与目录同一套判据 —— 目录也能被选中，选中它就意味着
  *  「页头新建落在它里面」。根目录不画成行，所以没选中时整棵树都不亮。 */
 const selected = computed(() => workspace.selectedIds.includes(props.node.id))
@@ -136,7 +161,9 @@ function activate({ preview = false } = {}) {
   // 先把这一行选中（文件 / 目录同一套高亮），再干它本来该干的事：目录折叠/展开、文件预览打开
   selectNode(props.node.id)
   if (props.node.type === 'directory') {
-    toggleExpand(props.node.id)
+    // 过滤中目录恒展开（见 expanded 的两档判据），折叠手势在这里没有可折叠的东西 ——
+    // 放它下去只会改到被过滤结果盖住的真实展开记账，清空搜索后那棵树就变形了
+    if (!filtering.value) toggleExpand(props.node.id)
     return
   }
   // 二进制 / 超大文件：只报一句，不建 model、不开页签（阅读器拿它们没辙，硬开还会卡住界面）
@@ -381,13 +408,13 @@ function onKeyDown(event) {
     case 'ArrowRight':
       event.preventDefault()
       if (props.node.type === 'directory') {
-        if (!expanded.value) toggleExpand(props.node.id)
+        if (!expanded.value && !filtering.value) toggleExpand(props.node.id)
         else focusRowAt(items[index + 1], event.shiftKey)
       }
       break
     case 'ArrowLeft':
       event.preventDefault()
-      if (props.node.type === 'directory' && expanded.value) {
+      if (props.node.type === 'directory' && expanded.value && !filtering.value) {
         toggleExpand(props.node.id)
       } else if (props.node.parentId) {
         focusRowAt(
@@ -537,7 +564,7 @@ function focusRowAt(el, extend) {
              @keydown="onKeyDown"（方向键导航），输入框进去会让编辑文字的光标键被树抢走。 -->
         <InlineCreateRow v-if="creating?.targetId === node.id" :state="creating" :depth="depth + 1" />
         <FileTreeItem
-          v-for="child in node.children ?? []"
+          v-for="child in visibleChildren"
           :key="child.id"
           :node="child"
           :depth="depth + 1"

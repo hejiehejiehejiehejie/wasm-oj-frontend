@@ -2870,6 +2870,16 @@ function onTabEnter(el, done) {
   opacity: 0;
 }
 
+/* 切换页签时的闪烁（2026-12-11 修）：旧激活签的左邻线要「亮回来」、新激活签的左邻线要「灭掉」，
+   两根线若都走 120ms 淡入淡出，同一帧里一根在升一根在降，读起来就是分隔线在闪。
+   「右邻是激活签 / 关闭中」这类结构性隐没没有天幕要对拍，直接硬切（transition: none 取变化后的值，
+   所以只管「灭」这一向）；悬停 / 按压那几条仍保留 120ms 淡出，与天幕同频。
+   特异性与上面的基础规则同档，靠源码顺序压住它。 */
+.editor-tabs__item:has(+ .editor-tabs__item--active)::after,
+.editor-tabs__item:has(+ .is-leaving + .editor-tabs__item--active)::after {
+  transition: none;
+}
+
 /* -------------------------------------------------------- 页签分组（SVG 连续包络线）
    （2026-10-19 加下划线版；2026-10-20 深夜十改按用户口径整体重写：「不要零散的 CSS
    border——那会让左下 / 右下角断裂、向内弯曲；用一个绝对定位、pointer-events:none 的

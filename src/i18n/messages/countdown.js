@@ -10,6 +10,7 @@ export default {
     countdown: {
       title: '倒计时',
       pause: '暂停',
+      more: '更多',
       resume: '继续',
       cancel: '停止倒计时',
       reset: '重新设置',
@@ -56,6 +57,7 @@ export default {
     countdown: {
       title: 'Countdown',
       pause: 'Pause',
+      more: 'More',
       resume: 'Resume',
       cancel: 'Stop countdown',
       reset: 'Set up again',

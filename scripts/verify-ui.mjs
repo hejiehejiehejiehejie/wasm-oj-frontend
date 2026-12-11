@@ -467,7 +467,50 @@ async function verifyNarrowSmoke(browser, url) {
           switcherVisible: !!switcher && switcher.getClientRects().length > 0,
           // Step 2.9：那条 40px「文件 + ×」连同底边发丝线整个删掉 —— 节点数必须是 0
           narrowHeadCount: document.querySelectorAll('.sidebar__narrow-head').length,
-          // 树的第一行离抽屉上沿的间距（= 树的 padding-top，要求 8~16px 的呼吸）
+          // 2026-12-11 晚：抽屉重新有了标题栏，但换成了**组件自己**的一份
+          // （FileExplorer 的 .explorer__drawer-head：标题「文件」+ 查找 / 题目信息）。
+          // 老的 .sidebar__narrow-head 依然不许回来 —— 两条断言一进一出。
+          drawerHead: (() => {
+            const head = document.querySelector('.explorer__drawer-head')
+            if (!head) return null
+            const box = head.getBoundingClientRect()
+            const bar = head.querySelector('.explorer__cmdbar')
+            const input = head.querySelector('.explorer__cmdbar-input')
+            const sep = head.querySelector('.explorer__cmdbar-sep')
+            const btn = head.querySelector('.explorer__drawer-btn')
+            const fb = bar?.getBoundingClientRect()
+            const sb = sep?.getBoundingClientRect()
+            const bb = btn?.getBoundingClientRect()
+            return {
+              h: Math.round(box.height),
+              // 2026-12-12 三改（VS Code 复合命令框）：头里只有**一只**复合槽，
+              // 槽里依次是 输入框 /（清空钮）/ 16px 短竖线 / 题目信息钮
+              // —— 「文件」标题、独立搜索框、独立按钮底色、底边发丝线都不许回来
+              titleCount: head.querySelectorAll('.explorer__drawer-title').length,
+              bars: head.querySelectorAll('.explorer__cmdbar').length,
+              searchIcons: head.querySelectorAll('.explorer__search-icon').length,
+              infoButtons: head.querySelectorAll('.explorer__drawer-btn').length,
+              fieldH: fb ? Math.round(fb.height) : null,
+              fieldRadius: bar ? getComputedStyle(bar).borderRadius : '',
+              fieldBg: bar ? getComputedStyle(bar).backgroundColor : '',
+              inputSize: input ? getComputedStyle(input).fontSize : '',
+              placeholder: input?.placeholder ?? '',
+              sep: sb ? `${Math.round(sb.width)}x${Math.round(sb.height)}` : '',
+              btn: bb ? `${Math.round(bb.width)}x${Math.round(bb.height)}` : '',
+              btnRadius: btn ? getComputedStyle(btn).borderRadius : '',
+              // 三件必须落在同一条水平中线上（竖线两边分别是输入区与按钮）
+              centerOff:
+                fb && sb && bb
+                  ? +Math.max(
+                      Math.abs(fb.top + fb.height / 2 - (sb.top + sb.height / 2)),
+                      Math.abs(fb.top + fb.height / 2 - (bb.top + bb.height / 2)),
+                    ).toFixed(2)
+                  : null,
+              // 没有 ::after 规则时，伪元素的 content 读回来是 none
+              hairline: getComputedStyle(head, '::after').content,
+            }
+          })(),
+          // 树的第一行离抽屉上沿的间距（= 内衬 8 + 头部 34 + 树的 padding-top 12）：要求 52~56
           treeInset:
             treeEl && pane
               ? Math.round(
@@ -731,10 +774,27 @@ async function verifyNarrowSmoke(browser, url) {
         !stepB.visible &&
         stepB.drawerOpen &&
         !stepB.switcherVisible &&
-        // Step 2.9：抽屉没有标题栏（节点已删），树自己留 8~16px 的顶部呼吸
+        // Step 2.9 的老标题栏（.sidebar__narrow-head）不许回来
         stepB.narrowHeadCount === 0 &&
-        stepB.treeInset >= 8 &&
-        stepB.treeInset <= 16 &&
+        // 2026-12-12 三改：抽屉头只有**一只**复合槽（34 = 上留白 4 + 槽 30），
+        // 顶部那道 8px 内衬还在，树再让 12px 起 → 8 + 34 + 12 = 54，容差 ±2
+        stepB.drawerHead?.h === 34 &&
+        stepB.drawerHead.titleCount === 0 &&
+        stepB.drawerHead.bars === 1 &&
+        // 放大镜撤掉：复合槽里不许再出现搜索图标
+        stepB.drawerHead.searchIcons === 0 &&
+        stepB.drawerHead.infoButtons === 1 &&
+        // 槽 30 高 / 6 圆角；槽内竖线 1×16；信息钮 26×26 / 圆角 4；三者同一条中线
+        stepB.drawerHead.fieldH === 30 &&
+        stepB.drawerHead.fieldRadius === '6px' &&
+        stepB.drawerHead.sep === '1x16' &&
+        stepB.drawerHead.btn === '26x26' &&
+        stepB.drawerHead.btnRadius === '4px' &&
+        stepB.drawerHead.centerOff <= 0.5 &&
+        // 底边发丝线撤掉：头部不再有 ::after 规则（伪元素 content 读回来是 none）
+        stepB.drawerHead.hairline === 'none' &&
+        stepB.treeInset >= 52 &&
+        stepB.treeInset <= 56 &&
         stepB.explorerPanelVisible &&
         // 抽屉开着 → 胶囊 explorer 自己亮着（激活色与关着的 tests 那颗不同）
         stepB.explorerActive &&
@@ -1287,7 +1347,7 @@ async function verifyNarrowSmoke(browser, url) {
      * Step 2.8：Sheet 表面**逐字复刻**文件抽屉（App.vue 的
      * `:where(html.is-narrow) .pane--tests`）。
      *
-     * 四样一起比，缺一条就会出现「看得出是两只盒子」的那种偏差：
+     * 五样一起比，缺一条就会出现「看得出是两只盒子」的那种偏差：
      *   · 面 = 抽屉面（--bg-sidebar-solid 实底）；
      *   · 边 = **0px**（抽屉特意不写真 border，Sheet 跟着不画 —— 这就是那圈白线）；
      *   · 影 = 抽屉那条 `0 12px 28px rgba(0,0,0,.28)` 纯黑扩散影（不是 --menu-shadow：
@@ -1301,7 +1361,10 @@ async function verifyNarrowSmoke(browser, url) {
       sheet.sheetBorderWidth === '0px' &&
       sheet.sheetBorder === drawerRef.paneBorder &&
       sheet.sheetShadow === drawerRef.paneShadow &&
-      sheet.sheetRadius === drawerRef.paneRadius &&
+      // 圆角：2026-12-11 晚起抽屉右侧两角收成 15px、左侧贴工作面保持直角，而 Sheet 仍是
+      // 标准岛圆角 10px —— 两只盒子不再逐字同角，所以比的是 Sheet 自己该有的那一档
+      // （--island-radius），不再抄抽屉的 borderTopLeftRadius（那是 0px）。
+      sheet.sheetRadius === '10px' &&
       // outline 只看**样式**是不是 none：`outline: none` 会把宽度留在初始值 medium
       // （Chrome 读到 `3px none`），这时没有任何线被画出来 —— 拿宽度当判据是假失败
       sheet.sheetOutline.endsWith('none') &&
@@ -1542,8 +1605,9 @@ async function verifyNarrowSmoke(browser, url) {
           time: card.querySelector('.cd-capsule__time')?.textContent?.trim() ?? '',
           hasCapsule: !!card.querySelector('.cd-capsule'),
           hasSetup: !!card.querySelector('.cd-setup'),
-          minimize: !!card.querySelector('.cd-icon[aria-label="收起为胶囊"]'),
-          closeBtn: !!card.querySelector('.cd-icon[aria-label="关闭窗口"]'),
+          // 2026-12-11 重构：收起 / 关闭都收进「⋯」菜单
+          minimize: !!card.querySelector('[data-testid="cd-more"]'),
+          closeBtn: !!card.querySelector('[data-testid="cd-start"]'),
           resizeHandle: !!card.querySelector('.cd-resize'),
           barTop: bar ? Math.round(bar.top) : null,
           viewportW: window.innerWidth,
@@ -1585,9 +1649,10 @@ async function verifyNarrowSmoke(browser, url) {
           return Math.round(b.top + b.height / 2)
         }
         const play = card.querySelector('[data-testid="cd-play"]')
-        const fill = card.querySelector('.cd-bar__fill')
-        const winSvgs = [...card.querySelectorAll('.cd-bar__win svg')]
+        const ring = card.querySelector('.cd-ring')
+        const arc = card.querySelector('.cd-ring__arc')
         const bar = card.querySelector('.cd-bar')
+        const more = card.querySelector('[data-testid="cd-more"]')
         return {
           h: Math.round(r.height),
           w: Math.round(r.width),
@@ -1601,46 +1666,40 @@ async function verifyNarrowSmoke(browser, url) {
           borderWidth: st.borderTopWidth,
           outline: `${st.outlineWidth} ${st.outlineStyle}`,
           shadow: st.boxShadow,
-          // 四段（点 / 数字 / 会话双钮 / 窗口三钮）必须落在同一水平行
-          tops: [
-            partTop('.cd-bar__dot'),
-            partTop('.cd-bar__clock'),
-            partTop('.cd-bar__ops'),
-            partTop('.cd-bar__win'),
-          ],
-          centers: [
-            partCenter('.cd-bar__dot'),
-            partCenter('.cd-bar__clock'),
-            partCenter('.cd-bar__ops'),
-            partCenter('.cd-bar__win'),
-          ],
+          // 三段（进度环 / 数字 / 动作钮）必须落在同一水平行
+          centers: ['.cd-ring', '.cd-bar__clock', '[data-testid="cd-play"]', '[data-testid="cd-more"]'].map(
+            (sel) => partCenter(sel),
+          ),
           overflowX: card.scrollWidth - card.clientWidth,
           barOverflow: bar ? bar.scrollWidth - bar.clientWidth : -1,
           hasHead: !!card.querySelector('.cd-head'),
           hasBody: !!card.querySelector('.cd-body'),
-          hasOpsText: [...card.querySelectorAll('.cd-bar__ops button')].some(
+          hasOldProgress: !!card.querySelector('.cd-bar__progress'),
+          hasOpsText: [...card.querySelectorAll('.cd-bar__btn')].some(
             (btn) => btn.textContent.trim().length > 0,
           ),
+          btnCount: card.querySelectorAll('.cd-bar__btn').length,
+          hasMore: !!more,
+          ringSize: ring ? `${ring.getAttribute('width')}x${ring.getAttribute('height')}` : '',
+          arcOffset: arc ? parseFloat(arc.getAttribute('stroke-dashoffset')) : -1,
+          paused: bar ? bar.classList.contains('is-paused') : false,
           playLabel: play?.getAttribute('aria-label') ?? '',
-          fillPaused: fill ? fill.classList.contains('is-paused') : false,
-          // 贴底 2px 进度条
-          progressH: card.querySelector('.cd-bar__progress')
-            ? Math.round(card.querySelector('.cd-bar__progress').getBoundingClientRect().height)
-            : -1,
-          progressW: card.querySelector('.cd-bar__progress')
-            ? Math.round(card.querySelector('.cd-bar__progress').getBoundingClientRect().width)
-            : -1,
-          progressRight: card.querySelector('.cd-bar__progress')
-            ? Math.round(card.querySelector('.cd-bar__progress').getBoundingClientRect().right)
-            : -1,
-          progressBottomGap: card.querySelector('.cd-bar__progress')
-            ? Math.round(r.bottom - card.querySelector('.cd-bar__progress').getBoundingClientRect().bottom)
-            : -1,
-          winIcons: winSvgs.map((s) => `${s.getAttribute('width')}x${s.getAttribute('height')}`),
-          winStrokes: winSvgs.map((s) => s.getAttribute('stroke-width')),
           barTop: document.querySelector('.activity-bar')?.getBoundingClientRect().top ?? null,
         }
       })
+
+    /** 点开「⋯」菜单并按文案执行其中一项 */
+    const runMoreAction = async (label) => {
+      await page.evaluate(() => document.querySelector('[data-testid="cd-more"]')?.click())
+      await wait(250)
+      await page.evaluate((text) => {
+        const item = [...document.querySelectorAll('[role="menuitem"], .context-menu button')].find(
+          (el) => el.textContent.trim() === text,
+        )
+        item?.click()
+      }, label)
+      await wait(300)
+    }
 
     // ---- a) 合一浮层 → 倒计时：默认落成胶囊 ----
     // 窄屏组件入口已并入「···」的合一浮层顶部组件区（2026-12-12 全屏画布重构）。
@@ -1675,7 +1734,7 @@ async function verifyNarrowSmoke(browser, url) {
     })
 
     // ---- c) 开始倒计时 → 44px 单行横条 → 暂停 / 继续 ----
-    await page.evaluate(() => document.querySelector('.cd-primary')?.click())
+    await page.evaluate(() => document.querySelector('[data-testid="cd-start"]')?.click())
     await page.waitForFunction(() => !!document.querySelector('.cd-bar'), { timeout: 10000 })
     await wait(1100)
     const barA = await barState()
@@ -1696,13 +1755,7 @@ async function verifyNarrowSmoke(browser, url) {
     const barResumed = await barState()
 
     // 收起为胶囊
-    const minPoint = await page.evaluate(() => {
-      const el = document.querySelector('[data-testid="cd-collapse"]')
-      if (!el) return null
-      const r = el.getBoundingClientRect()
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
-    })
-    if (minPoint) await page.mouse.click(minPoint.x, minPoint.y)
+    await runMoreAction('收起为胶囊')
     await wait(600)
     const capC = await cardState()
     await wait(1300)
@@ -1723,19 +1776,10 @@ async function verifyNarrowSmoke(browser, url) {
     await page.mouse.click(pE.x, pE.y)
     await wait(850)
     const capF = await cardState()
-    await page.evaluate(() => document.querySelector('[data-testid="cd-stop"]')?.click())
+    await runMoreAction('停止倒计时')
     await wait(500)
     const afterStop = await cardState()
-    const closePoint = await page.evaluate(() => {
-      // 停止后回到设置态：关闭钮是顶栏那颗；横条态是 data-testid。两条都认。
-      const el =
-        document.querySelector('[data-testid="cd-close"]') ??
-        document.querySelector('.cd-card .cd-icon[aria-label="关闭窗口"]')
-      if (!el) return null
-      const r = el.getBoundingClientRect()
-      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }
-    })
-    if (closePoint) await page.mouse.click(closePoint.x, closePoint.y)
+    await runMoreAction('关闭窗口')
     await wait(400)
     const cdClosed = await page.evaluate(() => !document.querySelector('.cd-card'))
 
@@ -1744,7 +1788,7 @@ async function verifyNarrowSmoke(browser, url) {
     const clearsBar = (s) => !!s && s.barTop !== null && s.bottom <= s.barTop + 1
 
     record(
-      'J3. 窄屏倒计时（结构二）：纯平胶囊 120×36 / 设置卡 300×200（高度锁定）/ 运行横条 44px 单行',
+      'J3. 窄屏倒计时（结构二）：纯平胶囊 120×36 / 设置条 300×44/ 运行横条 44px 单行',
       opened &&
         !!capA &&
         capA.compact &&
@@ -1771,13 +1815,12 @@ async function verifyNarrowSmoke(browser, url) {
         capB.hasSetup &&
         capB.minimize &&
         capB.closeBtn &&
-        capB.resizeHandle &&
+        !capB.resizeHandle &&
         Math.abs(capB.w - 300) <= 2 &&
-        Math.abs(capB.h - 200) <= 2 &&
+        Math.abs(capB.h - 44) <= 2 &&
         capB.borderWidth === '0px' &&
         capB.outline.endsWith('none') &&
-        capB.bg === drawerRef.paneBg &&
-        capB.shadow.includes('0px 12px 28px') &&
+        capB.shadow.includes('0px 2px 8px') &&
         !capB.shadow.includes('inset') &&
         capB.overflowX <= 0 &&
         capB.top >= 44 &&
@@ -1796,26 +1839,23 @@ async function verifyNarrowSmoke(browser, url) {
         !barA.hasOpsText &&
         barA.borderWidth === '0px' &&
         barA.outline.endsWith('none') &&
-        barA.shadow.includes('0px 10px 26px') &&
-        barA.progressH === 2 &&
-        barA.progressBottomGap === 0 &&
-        // 进度条铺满整条横条（左右不缩进、与卡片同宽）
-        Math.abs(barA.progressW - barA.w) <= 1 &&
-        Math.abs(barA.progressRight - barA.right) <= 1 &&
-        barA.winIcons.length === 3 &&
-        barA.winIcons.every((s) => s === '13.5x13.5') &&
-        barA.winStrokes.every((s) => s === '1.6') &&
+        barA.shadow.includes('0px 2px 8px') &&
+        !barA.hasOldProgress &&
+        barA.hasMore &&
+        barA.btnCount === 2 &&
+        barA.ringSize === '20x20' &&
+        barA.arcOffset >= 0 &&
         barA.position === 'fixed' &&
         barA.barTop !== null &&
         barA.bottom <= barA.barTop &&
         // 暂停 / 继续：aria-label 互转、进度条转次级灰，高度不变
         !!barPaused &&
         barPaused.playLabel === '继续' &&
-        barPaused.fillPaused &&
+        barPaused.paused &&
         Math.abs(barPaused.h - 44) <= 2 &&
         !!barResumed &&
         barResumed.playLabel === '暂停' &&
-        !barResumed.fillPaused &&
+        !barResumed.paused &&
         // 收小后仍是胶囊，读数在走
         !!capC &&
         capC.compact &&
@@ -1831,11 +1871,10 @@ async function verifyNarrowSmoke(browser, url) {
         !!capF &&
         !capF.compact &&
         capF.hasBar &&
-        !capF.hasRing &&
         Math.abs(capF.h - 44) <= 2 &&
         !!afterStop &&
         afterStop.hasSetup &&
-        Math.abs(afterStop.h - 200) <= 2 &&
+        Math.abs(afterStop.h - 44) <= 2 &&
         cdClosed,
       {
         capA: capA && {
@@ -1860,12 +1899,11 @@ async function verifyNarrowSmoke(browser, url) {
           size: `${barA.w}x${barA.h}`,
           centers: barA.centers.join('/'),
           shell: `${barA.bg}/${barA.borderWidth}/${barA.outline}`,
-          progress: `${barA.progressH}px@贴底${barA.progressBottomGap}`,
-          win: `${barA.winIcons.join(',')}/${barA.winStrokes.join(',')}`,
+          ring: barA.ringSize,
           barTop: barA.barTop,
         },
-        pause: barPaused && { label: barPaused.playLabel, fill: barPaused.fillPaused },
-        resume: barResumed && { label: barResumed.playLabel, fill: barResumed.fillPaused },
+        pause: barPaused && { label: barPaused.playLabel, fill: barPaused.paused },
+        resume: barResumed && { label: barResumed.playLabel, fill: barResumed.paused },
         tick: `${capC?.time}→${capD?.time}`,
         drag: capE && { at: `${capE.left},${capE.top}`, compact: capE.compact },
         reopened: capF && { compact: capF.compact, h: capF.h, bar: capF.hasBar },
@@ -3093,15 +3131,24 @@ try {
         const pane = document.querySelector('.pane--tests')
         const scrim = document.querySelector('.drawer-scrim')
         const workspace = document.querySelector('.workspace')
+        const head = document.querySelector('.explorer__drawer-head')
+        const fab = document.querySelector('.explorer__fab')
         const p = pane.getBoundingClientRect()
         const w = workspace.getBoundingClientRect()
         const scrimStyle = getComputedStyle(scrim)
         return {
           position: getComputedStyle(pane).position,
           paneZ: getComputedStyle(pane).zIndex,
-          // width: min(86%, 420px) —— 390 宽下应当是 86%（335px）
+          // width: min(78%, 420px) —— 390 宽下应当是 78%（304px）
           widthRatio: +(p.width / w.width).toFixed(3),
           leftInset: Math.round(p.left - w.left),
+          // 2026-12-12（贴边）：上 / 下 / 靠外侧三条边全部 0 —— 抽屉不再浮在留白里
+          topInset: Math.round(p.top - w.top),
+          bottomInset: Math.round(w.bottom - p.bottom),
+          // 贴边之后内容从抽屉内部再让一道（padding-block = --workspace-pad 8）：
+          // 顶栏离抽屉上沿 8，悬浮胶囊离下沿 20（8 内衬 + 它自己的 12）
+          contentInsetTop: head ? Math.round(head.getBoundingClientRect().top - p.top) : null,
+          fabClearance: fab ? Math.round(p.bottom - fab.getBoundingClientRect().bottom) : null,
           scrimDisplay: scrimStyle.display,
           scrimZ: scrimStyle.zIndex,
           scrimCoversWorkspace: Math.round(scrim.getBoundingClientRect().width) === Math.round(w.width),
@@ -3149,9 +3196,13 @@ try {
           !collapsed.horizontalScroll &&
           drawer.position === 'absolute' &&
           drawer.paneZ === '30' &&
-          drawer.widthRatio >= 0.8 &&
-          drawer.widthRatio <= 0.9 &&
-          drawer.leftInset === 8 &&
+          drawer.widthRatio >= 0.76 &&
+          drawer.widthRatio <= 0.8 &&
+          drawer.leftInset === 0 &&
+          drawer.topInset === 0 &&
+          drawer.bottomInset === 0 &&
+          drawer.contentInsetTop === 8 &&
+          drawer.fabClearance >= 16 &&
           drawer.scrimDisplay === 'block' &&
           drawer.scrimZ === '29' &&
           drawer.scrimCoversWorkspace &&

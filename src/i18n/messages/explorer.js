@@ -22,7 +22,7 @@ export default {
 
       /** 树顶部「查找文件」搜索栏（快捷键 / 右键菜单打开） */
       search: {
-        placeholder: '按文件名或题目链接查找',
+        placeholder: '搜索文件...',
         noResults: '没有匹配的文件',
       },
 
@@ -155,7 +155,7 @@ export default {
       emptyTree: 'No files yet — create one above',
 
       search: {
-        placeholder: 'Search by file name or problem URL',
+        placeholder: 'Search files...',
         noResults: 'No matching files',
       },
 

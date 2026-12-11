@@ -2330,6 +2330,104 @@ html.is-narrow .monaco-editor .margin-view-overlays .current-line,
   border: none;
 }
 
+/* -------------------------------------------------- 窄屏：自动补全菜单收窄
+   Monaco 的建议框默认约 430px，窄屏上占满整行宽度。宽度由 Monaco 内联写死（还会记住用户拖拽值），
+   所以只能用 !important 的 max-width 封顶：列表项靠自身省略号截断，不会溢出。
+   详情面板（下方那块 `std::cout` 文档）同宽，跟着收。 */
+html.is-narrow .monaco-editor .suggest-widget,
+html.is-narrow .monaco-editor .suggest-details {
+  max-width: min(260px, calc(100vw - 48px)) !important;
+}
+
+html.is-narrow .monaco-editor .suggest-widget .monaco-list {
+  max-width: 100% !important;
+}
+
+/* -------------------------------------------------- 自动补全菜单：扁平化（全端）
+   与上面的 hover 气泡同一套口径：在 `.suggest-widget` 自己身上重定义 Monaco 的 token，
+   取值全走站内调色板，九套主题自动跟随。
+   - 外框：--bg-raised 底 + --border-soft 描边 + 4px 圆角 + 轻阴影；
+   - 选中行：灰色悬停底（--bg-hover）+ 正文色，不再是饱和蓝块；
+   - 匹配字符：只着 --accent-text，不加粗；
+   - 图标：统一单色 --text-dim，选中行 --text。 */
+.monaco-editor .suggest-widget {
+  --vscode-editorSuggestWidget-background: var(--bg-raised);
+  --vscode-editorSuggestWidget-border: var(--border-soft);
+  --vscode-editorSuggestWidget-foreground: var(--text);
+  --vscode-editorSuggestWidget-selectedForeground: var(--text);
+  --vscode-editorSuggestWidget-selectedBackground: var(--bg-hover);
+  --vscode-editorSuggestWidget-highlightForeground: var(--accent-text);
+  --vscode-editorSuggestWidget-focusHighlightForeground: var(--accent-text);
+  --vscode-quickInputList-focusBackground: var(--bg-hover);
+  --vscode-quickInputList-focusForeground: var(--text);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .monaco-highlighted-label .highlight {
+  font-weight: normal;
+  color: var(--accent-text);
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row .suggest-icon::before {
+  color: var(--text-dim);
+}
+
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row.focused .suggest-icon::before {
+  color: var(--text);
+}
+
+/* 详情面板（Read More 展开的那块）：Monaco 把它做成与列表**并列**的独立浮层
+   （`.suggest-details`，不在 `.suggest-widget` 里面），所以 token 要在它自己身上再赋一遍，
+   外观与列表同一口径：--bg-raised 底 + --border-soft 描边 + 4px 圆角 + 轻阴影。
+   - 文字走次级色，类型签名（.type）用正文色且不再半透明；
+   - 关闭钮（✕）与列表行尾的 readMore 图标都是单色 --text-dim，悬停才提亮，无底无框。 */
+.monaco-editor .suggest-details {
+  --vscode-editorSuggestWidget-background: var(--bg-raised);
+  --vscode-editorSuggestWidget-border: var(--border-soft);
+  --vscode-editorSuggestWidget-foreground: var(--text-dim);
+  border-radius: 4px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  overflow: hidden;
+}
+
+.monaco-editor .suggest-details > .monaco-scrollable-element > .body > .header > .type {
+  color: var(--text);
+  opacity: 1;
+}
+
+.monaco-editor .suggest-details a {
+  color: var(--accent-text);
+}
+
+.monaco-editor .suggest-details code {
+  background-color: var(--bg-hover);
+}
+
+.monaco-editor .suggest-details > .monaco-scrollable-element > .body > .header > .codicon-close,
+.monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .readMore::before {
+  /* readMore 的盒子本身没跑（Monaco 内联 set 成 height = suggestLineHeight，和行等高），
+     跑的是字形：codicon 的 14px 行盒是**贴顶**排的，行高 21px 时上留白 4.5 / 下留白 7，
+     箭头看着就偏在上半部。撑满 + flex 居中，把偏差从 1.25px 收到 0.5px 以内。 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--text-dim);
+}
+
+:where(html.is-hoverable) .monaco-editor .suggest-details > .monaco-scrollable-element > .body > .header > .codicon-close:hover,
+:where(html.is-hoverable) .monaco-editor .suggest-widget .monaco-list .monaco-list-row > .contents > .main > .right > .readMore:hover::before {
+  color: var(--text);
+}
+
+/* 窄屏：详情收紧字号，高度封顶，别把正文挡光 */
+html.is-narrow .monaco-editor .suggest-details {
+  font-size: 12px;
+  max-height: 120px;
+}
+
 /* -------------------------------------------------- Monaco 控件提示条：不许折行
 
    唯一目的是几何，不是好看 —— **折行会把提示顶到它自己要说明的那颗按钮身上**
