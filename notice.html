@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml" />
+    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#10B981" />
     <link rel="stylesheet" href="/src/styles/guide.css" />
     <link rel="canonical" href="https://www.998244353.best/notice.html" />
     <!-- 语言版本：x-default 指本页（站点的主要受众）。notice.en.html 里有对称的三行，改一处要同步另一处。 -->
@@ -12,13 +13,13 @@
     <link rel="alternate" hreflang="x-default" href="https://www.998244353.best/notice.html">
     <meta
       name="description"
-      content="unnamed 的完整第三方开源组件清单：运行时分发依赖、本地沙箱工具链、界面素材、浏览器扩展、构建期工具与外部评测服务的版本、许可证与落点。"
+      content="松果（Acorn）的完整第三方开源组件清单：运行时分发依赖、本地沙箱工具链、界面素材、浏览器扩展、构建期工具与外部评测服务的版本、许可证与落点。"
     />
-    <title>unnamed 第三方开源组件与许可（完整清单）</title>
+    <title>松果 Acorn 第三方开源组件与许可（完整清单）</title>
     <!--
       本文件由 scripts/render-notice.mjs 从根目录的 NOTICE.md 生成，请勿手改。
       改完 NOTICE.md 后跑：npm run notice
-      generated-from-NOTICE.md sha256:bf233754aacb
+      generated-from-NOTICE.md sha256:6942f239236a
     -->
     <script>
       try {
@@ -40,8 +41,8 @@
     <div class="page">
       <header class="page__top">
         <a class="brand" href="/">
-          <span class="brand__mark" aria-hidden="true">&lt;/&gt;</span>
-          <span class="brand__name">unnamed</span>
+          <img class="brand__logo" src="/favicon.svg?v=3" alt="" width="24" height="24" />
+          <span class="brand__name">松果 Acorn</span>
         </a>
         <div class="page__top-actions">
           <!-- lang 属性让屏幕阅读器用该语言读这颗链接本身，与它指向的页面一致 -->
@@ -54,7 +55,7 @@
         <!-- 同步义务：本页是第三方组件清单的「中文完整版」，与 notice.en.html（英文完整版）逐条对应 ——
            两页的正文各自由对应语言的源文件生成，语言相关的外壳文案在 scripts/render-notice.mjs 的 PAGES 表里。 -->
         <h1>第三方开源组件致谢（NOTICE）</h1>
-        <p>本站（unnamed，仓库 <code>wasm-oj-frontend</code>）自己写的只有界面、交互与判题逻辑；能跑起来靠的是一批开源项目。 这份文件是<strong>第三方组件的唯一清单</strong>，目的有两个：<strong>致谢</strong>，以及在分发时<strong>保留各项目要求的版权与许可声明</strong>。</p>
+        <p>本站（松果 Acorn，仓库 <code>wasm-oj-frontend</code>）自己写的只有界面、交互与判题逻辑；能跑起来靠的是一批开源项目。 这份文件是<strong>第三方组件的唯一清单</strong>，目的有两个：<strong>致谢</strong>，以及在分发时<strong>保留各项目要求的版权与许可声明</strong>。</p>
         <p>面向用户的精简版在 <code>guide.html</code> 的「致谢与开源许可」一节，<strong>完整版（就是本文件）会自动生成成站点上的 <code>notice.html</code></strong>（<code>npm run notice</code>，那一页从 <code>guide.html</code> 链接过去）；<strong>以本文件为准</strong>。</p>
         <p>英文版是 <code>NOTICE.en.md</code> → <code>notice.en.html</code>（同样从 <code>guide.en.html</code> 链接过去）。<strong>两份源文件之间没有自动同步</strong>：章节与表格行逐条对应，改一份就要手改另一份。</p>
         <h2>维护约定</h2>
@@ -176,7 +177,7 @@ cat public/md/assets.json</code></pre>
       </main>
 
       <footer class="page__foot">
-        <a class="cta" href="/">打开 unnamed</a>
+        <a class="cta" href="/">打开松果</a>
         <p>本页由仓库根目录的 NOTICE.md 生成，以该文件为准。</p>
         <p>面向用户的精简版在使用指南的「致谢与开源许可」一节。</p>
       </footer>

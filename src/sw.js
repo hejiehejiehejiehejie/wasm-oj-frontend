@@ -1,4 +1,4 @@
-/* unnamed 的 Service Worker —— **源码模板**，构建产物是同路径的 dist/sw.js。
+/* Acorn（松果）的 Service Worker —— **源码模板**，构建产物是同路径的 dist/sw.js。
 
    目标：装完外壳即可离线打开，所以 install 阶段只预缓存「构建产物 + 静态资源」。
    **语言工具链不预缓存**（C++ 约 38MB / CPython 24MB）：用户用哪个语言才拉哪个。

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "unnamed",
-  "short_name": "unnamed",
-  "description": "unnamed：Monaco 编辑器 + 本地 WASM 沙箱，可离线编译运行 C++",
+  "name": "松果 Acorn",
+  "short_name": "松果",
+  "description": "松果（Acorn）：Monaco 编辑器 + 本地 WASM 沙箱，可离线编译运行 C++ 与 Python",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/",

@@ -11,7 +11,7 @@ export default {
   'zh-CN': {
     tests: {
       panel: {
-        ariaLabel: 'unnamed 评测面板',
+        ariaLabel: '松果评测面板',
         addCase: '添加样例',
         /** 页脚「添加样例」的原生 title（2026-10-24 凌晨加快捷键）：动作名 + 绑定表里的组合键，
             口径与 `runAllTip` 同一套。2026-11-24 用户要求文案减字（测试样例 → 样例）。 */
@@ -407,7 +407,7 @@ export default {
   en: {
     tests: {
       panel: {
-        ariaLabel: 'unnamed judge panel',
+        ariaLabel: 'Acorn judge panel',
         addCase: 'Add sample',
         addCaseTip: 'Add sample ({key})',
         runAll: 'Run all test cases',

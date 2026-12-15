@@ -403,6 +403,7 @@ const EMPTY_KEYMAP = [
   { action: 'open-settings', labelKey: 'app.emptyKeymapOpenSettings' },
 ]
 
+
 /**
  * 板上的行：动作名 + 拆好的键帽数组。
  *
@@ -1475,61 +1476,23 @@ defineExpose({
         @test-connection="emit('test-connection')"
       />
 
-      <!-- 空编辑区（2026-11-17 五改：双层线框 + 独立键帽）。一枚 72px 的窗口线框（顶栏三点 +
-           里面一个 < / >）压住整片留白，下面是三行「动作 —— 独立键帽」，没有引导线、没有句子。
-           键位读运行时绑定并拆成一颗颗键帽、整行可点（点它 = 按那个键，与全局快捷键同一条出口），
-           逐条理由见样式表那一节 -->
+      <!-- 空编辑区（2026-11-17 五改：双层线框 + 独立键帽；2026-12-15 顶部图形换成 Acorn 剪影）。
+           一枚 72px 的 Acorn 单色剪影压住整片留白，下面是三行「动作 —— 独立键帽」，
+           没有引导线、没有句子。键位读运行时绑定并拆成一颗颗键帽、整行可点
+           （点它 = 按那个键，与全局快捷键同一条出口），逐条理由见样式表那一节 -->
       <div
         v-if="!activeNode && !viewActive"
         class="editor-pane__empty"
         :class="{ 'is-drop-active': dropActive }"
       >
         <div class="editor-pane__empty-panel">
-          <!-- 线框图形：外框 / 顶栏分割线 / 三个圆点 / 里面一对尖括号与一道斜杠。
-               每一笔自带一个类，颜色全在样式表里由 --text 溶出来 —— 这里只留几何
-               （线宽、线帽、坐标），不然十套主题、还有浅色底会一起坏掉 -->
+          <!-- Acorn 剪影：几何与 public/safari-pinned-tab.svg 同源（迷你版 6 个切面），
+               先几何合并成一条路径、再沿果帽与果身交界切出镂空缝 —— 单条 <path>
+               没有分片描边，十套主题与浅色底下都不会露出接缝；填充走 currentColor，
+               墨色全在样式表里由 --text 溶出来，拖入态只是把同一档墨色提亮 -->
           <div class="editor-pane__emblem" aria-hidden="true">
-            <svg class="editor-pane__emblem-svg" viewBox="0 0 64 64" fill="none">
-              <rect
-                class="editor-pane__emblem-frame"
-                x="6"
-                y="10"
-                width="52"
-                height="44"
-                rx="6"
-                stroke-width="1.5"
-              />
-              <line
-                class="editor-pane__emblem-frame"
-                x1="6"
-                y1="20"
-                x2="58"
-                y2="20"
-                stroke-width="1.5"
-              />
-              <circle class="editor-pane__emblem-dot" cx="13" cy="15" r="1.2" />
-              <circle class="editor-pane__emblem-dot" cx="18" cy="15" r="1.2" />
-              <circle class="editor-pane__emblem-dot" cx="23" cy="15" r="1.2" />
-              <path
-                class="editor-pane__emblem-code"
-                d="M25 32L19 37L25 42"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                class="editor-pane__emblem-code"
-                d="M39 32L45 37L39 42"
-                stroke-width="1.75"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-              />
-              <path
-                class="editor-pane__emblem-slash"
-                d="M34 30L30 44"
-                stroke-width="1.5"
-                stroke-linecap="round"
-              />
+            <svg class="editor-pane__emblem-svg" viewBox="0 0 128 128" fill="none">
+              <path fill="currentColor" d="M82.00 11L72.00 17L67.15 28.31L41.00 30L27.00 42L24.00 53L28.16 57.86L43.93 57.2L44.28 57.22L63.28 60.22L63.59 60.3L83.55 67.28L99.41 71.88L103.00 62L97.00 45L76.63 31.15L78.00 25L88.00 18Z M27.00 84L33.00 98L50.00 115L72.00 108L84.00 98L92.00 76L95.51 74.5L82.41 70.7L62.56 63.75L43.90 60.81L29.83 61.39Z" />
             </svg>
           </div>
 
@@ -2235,19 +2198,19 @@ defineExpose({
 
    2026-11-17 五改：**双层线框 + 独立键帽**。四改那版是「< / > 水印 + 三行带引导线」，
    引导线一多就像一张表，空地被看了一眼就该被忘掉，不该被当成一张表来读。
-   这一版按用户给的 EmptyEditorState 重排：
+    这一版按用户给的 EmptyEditorState 重排（顶部图形 2026-12-15 换成 Acorn 剪影）：
 
-     ┌──────────────┐      ← 72px 窗口线框：外框 + 顶栏分割线 + 三个点 + 里面一个 < / >
-     │  ● ● ●       │
-     │     </>      │
+     ┌──────────────┐      ← 72px Acorn 单色剪影：果帽与果身之间一道透明镂空缝
+     │   ◆ 松果 ◆   │
+     │              │
      └──────────────┘
      新建文件                ⌘  ⌥  N    ← 三个独立键帽，中间没有 "+" 也没有引导线
      显示 / 隐藏侧边栏       ⌘  B
      切换侧栏面板            ⌘  ⇧  E
 
-   1. 线框图形：四段线条**各自一档明度**（外框最暗 → 圆点 → 斜杠 → 尖括号最亮）。
-      所以它读起来是「一张窗户的画」，不是一枚实心图标 —— 空态要的是「这里将来会有东西」
-      的暗示，不是一枚要人盯着的徽章；
+   1. 顶部剪影：实心单色，不再分四档明度 —— 只保留一档低墨色（--text 22%），
+      像压在纸面上的水印；它由迷你版 6 个切面几何合并为一条路径，再沿果帽与果身
+      交界切出镂空缝，小尺寸与纯色下依然一眼是几何橡果。几何与 public/safari-pinned-tab.svg 同源；
    2. 键帽各自独立：一个键一颗，之间只留 5px。比 `⌘ + ⌥ + N` 一串带加号更像「键盘上的键」，
       也不必在文案里管加号两边该不该有空格；
    3. 整行是一个 `<button>`，悬停铺一层极淡的底（与资源管理器行同一套语言）。
@@ -2261,7 +2224,7 @@ defineExpose({
 
    与前几版一样的两条硬约束（不是审美分歧）：
    - 颜色全走变量 + color-mix，不写死十六进制：这里有十套主题、还有浅色底（lint:css 会拦）。
-     线框也不例外 —— 模板里 SVG 的每一笔都有自己的类，颜色全在下面几条规则里；
+     剪影也不例外 —— 图形只用 currentColor，墨色在下面 `.editor-pane__emblem` 一条规则里定；
    - 容器 pointer-events: none —— 空编辑区同时是整页拖入的落点、也是右键闸门的判据
      （见 useEditorMenu「没有 model 就不弹菜单」那条）。让容器吃指针会把这两件事一起弄坏，
      所以只有每一行与「关闭窗格」按钮各自放行。 */
@@ -2272,6 +2235,10 @@ defineExpose({
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  /* 自己当尺寸容器：剪影与行距按窗格短边（cqmin）缩放，分屏窄窗、手机竖屏、
+     矮横屏都能跟着收，不再钉死在 72px。放在空态层而不是 .editor-pane ——
+     后者挂 container-type 会让 Monaco 的 fixed 弹层错位（见状态栏那条注释） */
+  container-type: size;
   /* 4vh：几何正中在视觉上偏低，人眼习惯的重心略高于中线。用 vh 而不是固定 px ——
      窗口很矮时它跟着一起收，不会把这块板顶出画面 */
   padding-bottom: 4vh;
@@ -2289,65 +2256,51 @@ defineExpose({
   max-width: 100%;
 }
 
-/* 顶部线框：72px，与下面那组行留 24px 呼吸 */
+/* 顶部 Acorn 剪影：72px，与下面那组行留 24px 呼吸。
+   深色主题下是刻进面板的黑色凹槽（黑填充 + 下沿 1px 冷白反光，压印手感）；
+   浅色主题退回低墨色水印（--text 22%）。SVG 只用 currentColor，明暗两支
+   都只改这一条规则，不再给每一笔单独配色 */
 .editor-pane__emblem {
   display: flex;
   margin-bottom: 24px;
+  margin-bottom: clamp(16px, 3.2cqmin, 26px);
+  color: color-mix(in srgb, black 92%, var(--bg-editor) 8%);
+  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--text) 9%, transparent));
   transform-origin: center;
-  transition: transform 0.2s ease;
+  transition:
+    transform 0.2s ease,
+    color 0.2s ease,
+    filter 0.2s ease;
+}
+
+:root[data-scheme='light'] .editor-pane__emblem {
+  color: color-mix(in srgb, var(--text) 22%, transparent);
+  filter: none;
 }
 
 .editor-pane__emblem-svg {
   display: block;
   width: 72px;
   height: 72px;
+  /* 短边 11.5cqmin：桌面窗格（短边 ~880）封顶 92px，常规窗口（~600）≈ 69px，
+     分屏 / 手机 / 矮横屏收到下限 58px；上限 92px 与整块 310px 板宽保持比例。
+     下限从 44 提到 58：44 在手机与矮横屏上明显偏小，58 保住镂空缝与果帽细节 */
+  width: clamp(58px, 11.5cqmin, 92px);
+  height: clamp(58px, 11.5cqmin, 92px);
 }
 
-/* 四段线条四档明度，全部由 --text 溶进透明现算（十套主题不必各写一份）。
-   浅色底上同一套百分比读作「加一层灰」，不会像写死 #28282b 那样变成一块墨。
-   线宽 / 线帽写在模板的属性里（那是几何，不是主题），这里只管颜色。 */
-.editor-pane__emblem-frame {
-  stroke: color-mix(in srgb, var(--text) 18%, transparent);
-  transition: stroke 0.2s ease;
-}
-
-.editor-pane__emblem-dot {
-  fill: color-mix(in srgb, var(--text) 24%, transparent);
-  transition: fill 0.2s ease;
-}
-
-.editor-pane__emblem-slash {
-  stroke: color-mix(in srgb, var(--text) 26%, transparent);
-  transition: stroke 0.2s ease;
-}
-
-/* 尖括号最亮：整张画的重心在它身上，外框只是给它一个「窗口」的语境 */
-.editor-pane__emblem-code {
-  stroke: color-mix(in srgb, var(--text) 34%, transparent);
-  transition: stroke 0.2s ease;
-}
-
-/* 拖入态：线框微微放大、四段一起提亮。这是空态唯一的拖拽反馈 ——
+/* 拖入态：剪影微微放大、墨色提亮。这是空态唯一的拖拽反馈 ——
    板上刻意不加「拖到这里」的字样：整页都是落点（见 usePageDrop 文件头），
    在编辑区里写反而把能拖的范围说小了 */
 .editor-pane__empty.is-drop-active .editor-pane__emblem {
   transform: scale(1.04);
+  color: color-mix(in srgb, black 78%, var(--text) 22%);
+  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--text) 18%, transparent));
 }
 
-.editor-pane__empty.is-drop-active .editor-pane__emblem-frame {
-  stroke: color-mix(in srgb, var(--text) 28%, transparent);
-}
-
-.editor-pane__empty.is-drop-active .editor-pane__emblem-dot {
-  fill: color-mix(in srgb, var(--text) 38%, transparent);
-}
-
-.editor-pane__empty.is-drop-active .editor-pane__emblem-slash {
-  stroke: color-mix(in srgb, var(--text) 40%, transparent);
-}
-
-.editor-pane__empty.is-drop-active .editor-pane__emblem-code {
-  stroke: color-mix(in srgb, var(--text) 52%, transparent);
+:root[data-scheme='light'] .editor-pane__empty.is-drop-active .editor-pane__emblem {
+  color: color-mix(in srgb, var(--text) 40%, transparent);
+  filter: none;
 }
 
 /* 行间只留 2px：每行自己有 7px 的内边距，行距靠它撑；再给 gap 就散了 */

@@ -47,16 +47,11 @@ html body {
   color: var(--text);
 }
 
-.brand__mark {
-  display: grid;
-  place-items: center;
+.brand__logo {
+  display: block;
   width: 24px;
   height: 24px;
-  border-radius: 6px;
-  font-family: var(--mono-font);
-  font-size: 10px;
-  color: var(--text-on-accent);
-  background: linear-gradient(180deg, var(--accent-strong), var(--accent-deep));
+  flex: none;
 }
 
 .brand__name {
@@ -85,7 +80,7 @@ html body {
 }
 
 /* 页头右侧：语言切换链接 + 主按钮。
-   语言链接做成低调的文字链，避免和「打开 unnamed」这颗主按钮抢注意力。 */
+   语言链接做成低调的文字链，避免和「打开松果」这颗主按钮抢注意力。 */
 .page__top-actions {
   display: flex;
   align-items: center;

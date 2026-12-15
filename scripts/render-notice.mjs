@@ -40,13 +40,14 @@ const PAGES = [
     lang: 'zh-CN',
     sourceName: 'NOTICE.md',
     targetName: 'notice.html',
-    title: 'unnamed 第三方开源组件与许可（完整清单）',
+    brandName: '松果 Acorn',
+    title: '松果 Acorn 第三方开源组件与许可（完整清单）',
     description:
-      'unnamed 的完整第三方开源组件清单：运行时分发依赖、本地沙箱工具链、界面素材、浏览器扩展、构建期工具与外部评测服务的版本、许可证与落点。',
+      '松果（Acorn）的完整第三方开源组件清单：运行时分发依赖、本地沙箱工具链、界面素材、浏览器扩展、构建期工具与外部评测服务的版本、许可证与落点。',
     // 另一语言版本的入口（与 guide 一样做成低调的文字链）
     langLink: { href: '/notice.en.html', hreflang: 'en', lang: 'en', label: 'English' },
     back: { href: '/guide.html', label: '返回使用指南' },
-    footCta: { href: '/', label: '打开 unnamed' },
+    footCta: { href: '/', label: '打开松果' },
     footLines: ['本页由仓库根目录的 NOTICE.md 生成，以该文件为准。', '面向用户的精简版在使用指南的「致谢与开源许可」一节。'],
     generatedComment: [
       '本文件由 scripts/render-notice.mjs 从根目录的 NOTICE.md 生成，请勿手改。',
@@ -59,12 +60,13 @@ const PAGES = [
     lang: 'en',
     sourceName: 'NOTICE.en.md',
     targetName: 'notice.en.html',
-    title: 'unnamed — third-party open-source components and licences (complete list)',
+    brandName: 'Acorn',
+    title: 'Acorn — third-party open-source components and licences (complete list)',
     description:
-      'The complete list of third-party open-source components used by unnamed: runtime dependencies, the local sandbox toolchain, UI assets, the browser extension, build-time tools and external judging services, with versions, licences and where they land.',
+      'The complete list of third-party open-source components used by Acorn: runtime dependencies, the local sandbox toolchain, UI assets, the browser extension, build-time tools and external judging services, with versions, licences and where they land.',
     langLink: { href: '/notice.html', hreflang: 'zh-CN', lang: 'zh-CN', label: '简体中文' },
     back: { href: '/guide.en.html', label: 'Back to the guide' },
-    footCta: { href: '/', label: 'Open unnamed' },
+    footCta: { href: '/', label: 'Open Acorn' },
     footLines: [
       'Generated from NOTICE.en.md in the repository root; that file is the one that counts.',
       'The short version for users is the "Acknowledgements and open-source licences" section of the guide.',
@@ -264,7 +266,8 @@ function renderPage(body, hash, page) {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml" />
+    <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#10B981" />
     <link rel="stylesheet" href="/src/styles/guide.css" />
     <link rel="canonical" href="${SITE}/${page.targetName}" />
     <!-- 语言版本：${page.alternateComment} -->
@@ -300,8 +303,8 @@ function renderPage(body, hash, page) {
     <div class="page">
       <header class="page__top">
         <a class="brand" href="/">
-          <span class="brand__mark" aria-hidden="true">&lt;/&gt;</span>
-          <span class="brand__name">unnamed</span>
+          <img class="brand__logo" src="/favicon.svg?v=3" alt="" width="24" height="24" />
+          <span class="brand__name">${page.brandName}</span>
         </a>
         <div class="page__top-actions">
           <!-- lang 属性让屏幕阅读器用该语言读这颗链接本身，与它指向的页面一致 -->

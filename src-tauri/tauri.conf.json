@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "unnamed",
+  "productName": "Acorn",
   "version": "0.1.0",
   "identifier": "best.998244353.unnamed",
   "build": {
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "unnamed",
+        "title": "Acorn",
         "width": 1280,
         "height": 820,
         "minWidth": 960,

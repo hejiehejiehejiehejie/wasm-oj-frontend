@@ -1,6 +1,6 @@
 # Third-party open-source notices (NOTICE)
 
-This site (unnamed, repository `wasm-oj-frontend`) wrote only the interface, the interaction and the judging logic itself; what actually makes it run is a batch of open-source projects.
+This site (Acorn, repository `wasm-oj-frontend`) wrote only the interface, the interaction and the judging logic itself; what actually makes it run is a batch of open-source projects.
 This file is the **single list of third-party components**, for two purposes: **giving credit**, and **keeping the copyright and licence notices each project requires** when the site is distributed.
 
 The short, user-facing version is the "Acknowledgements and open-source licences" section of `guide.en.html` — **the complete version (this file) is generated into `notice.en.html` on the site** (`npm run notice`), and that page is linked from the guide; **this file is the one that counts**.
