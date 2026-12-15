@@ -1,68 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none" role="img" aria-label="Acorn">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="11 11 78 78" fill="none" role="img" aria-label="Acorn">
   <style>
     .f {
-      stroke-width: 0.45;
+      stroke-width: 0.35;
       stroke-linejoin: round;
     }
-    /* 浅色标签栏自动压实高光与饱和度，防止冰川青与黄芯在白底发飘 */
+
+    /* 默认（深色标签栏）：提亮果帽半档并偏清冷钢蓝，8 块大面砍掉微尺寸碎棱线 */
+    .s1 { fill: #A3B4C9; stroke: #A3B4C9; }
+    .s2 { fill: #6B7C96; stroke: #6B7C96; }
+    .c1 { fill: #8A9AB2; stroke: #8A9AB2; }
+    .c2 { fill: #6B7C96; stroke: #6B7C96; }
+    .c3 { fill: #4E5F7A; stroke: #4E5F7A; }
+    .y1 { fill: #FEF08A; stroke: #FEF08A; }
+    .y2 { fill: #FACC15; stroke: #FACC15; }
+    .y3 { fill: #D99B06; stroke: #D99B06; }
+
+    /* 浅色标签栏：果帽整体压深一档（600/700/800），黄身收成琥珀阶，白底上不发飘 */
     @media (prefers-color-scheme: light) {
-      .st1 { stop-color: #38BDF8; }
-      .st2 { stop-color: #2563EB; }
-      .cl1 { stop-color: #38BDF8; }
-      .cl2 { stop-color: #0EA5E9; }
-      .cr1 { stop-color: #2563EB; }
-      .cr2 { stop-color: #1D4ED8; }
-      .co1 { stop-color: #FDE047; }
-      .co2 { stop-color: #FACC15; }
-      .bl1 { stop-color: #22C55E; }
-      .bl2 { stop-color: #059669; }
-      .br1 { stop-color: #0D946B; }
-      .br2 { stop-color: #047857; }
+      .s1 { fill: #475569; stroke: #475569; }
+      .s2 { fill: #334155; stroke: #334155; }
+      .c1 { fill: #475569; stroke: #475569; }
+      .c2 { fill: #334155; stroke: #334155; }
+      .c3 { fill: #1E293B; stroke: #1E293B; }
+      .y1 { fill: #FACC15; stroke: #FACC15; }
+      .y2 { fill: #D9A006; stroke: #D9A006; }
+      .y3 { fill: #A97400; stroke: #A97400; }
     }
   </style>
 
-  <defs>
-    
-    <linearGradient id="stem" x1="8" y1="-58" x2="0" y2="-34" gradientUnits="userSpaceOnUse">
-      <stop class="st1" offset="0%" stop-color="#67E8F9" />
-      <stop class="st2" offset="100%" stop-color="#3B82F6" />
-    </linearGradient>
-    <linearGradient id="cap-l" x1="-48" y1="-34" x2="0" y2="4" gradientUnits="userSpaceOnUse">
-      <stop class="cl1" offset="0%" stop-color="#7CE4FF" />
-      <stop class="cl2" offset="100%" stop-color="#22B8F8" />
-    </linearGradient>
-    <linearGradient id="cap-r" x1="0" y1="-34" x2="50" y2="4" gradientUnits="userSpaceOnUse">
-      <stop class="cr1" offset="0%" stop-color="#3B82F6" />
-      <stop class="cr2" offset="100%" stop-color="#2563EB" />
-    </linearGradient>
-    <linearGradient id="core" x1="0" y1="4" x2="0" y2="35" gradientUnits="userSpaceOnUse">
-      <stop class="co1" offset="0%" stop-color="#FEF08A" />
-      <stop class="co2" offset="100%" stop-color="#FDE047" />
-    </linearGradient>
-    <linearGradient id="body-l" x1="-40" y1="4" x2="0" y2="61" gradientUnits="userSpaceOnUse">
-      <stop class="bl1" offset="0%" stop-color="#4ADE80" />
-      <stop class="bl2" offset="100%" stop-color="#10B981" />
-    </linearGradient>
-    <linearGradient id="body-r" x1="40" y1="4" x2="0" y2="61" gradientUnits="userSpaceOnUse">
-      <stop class="br1" offset="0%" stop-color="#14B88A" />
-      <stop class="br2" offset="100%" stop-color="#0E9F72" />
-    </linearGradient>
-  </defs>
+  <!-- 果柄：2 块稍加粗的斜块 -->
+  <polygon class="f s1" points="50.8,25.6 54.4,16.4 61.5,12.6 55.8,24.6" fill="#A3B4C9" stroke="#A3B4C9" />
+  <polygon class="f s2" points="55.8,24.6 61.5,12.6 65.6,17.6 59.3,21.8 58.4,27.0" fill="#6B7C96" stroke="#6B7C96" />
 
-  
-  <g transform="translate(63.5 62) scale(1.073) rotate(14)">
-    
-    <polygon class="f" points="-5,-34 -2,-52 9,-59 15,-50 6,-44 5,-34" fill="url(#stem)" stroke="url(#stem)" />
+  <!-- 果帽：3 块大面（左亮钢蓝 / 中顶过渡 / 右深蓝灰） -->
+  <polygon class="f c1" points="22,42.8 23.5,34.8 33.2,26 43,25.2 40.5,47.24 34.8,46.2 23.8,45.2" fill="#8A9AB2" stroke="#8A9AB2" />
+  <polygon class="f c2" points="43,25.2 51.5,25 55,24.5 58,26.8 57,38 49,48.8 40.5,47.24" fill="#6B7C96" stroke="#6B7C96" />
+  <polygon class="f c3" points="58,26.8 73.8,36.8 78,48.8 75.5,56.8 73,57.8 62.8,53.6 49,48.8 57,38" fill="#4E5F7A" stroke="#4E5F7A" />
 
-    
-    <polygon class="f" points="-48,4 -51,-3 -43,-22 -22,-34 0,-36 0,4" fill="url(#cap-l)" stroke="url(#cap-l)" />
-    <polygon class="f" points="0,-36 22,-34 43,-22 51,-3 48,4 0,4" fill="url(#cap-r)" stroke="url(#cap-r)" />
-
-    
-    <polygon class="f" points="-26,4 26,4 0,35" fill="url(#core)" stroke="url(#core)" />
-
-    
-    <polygon class="f" points="-41,4 -26,4 0,35 0,61 -27,47 -40,27" fill="url(#body-l)" stroke="url(#body-l)" />
-    <polygon class="f" points="26,4 41,4 40,27 27,47 0,61 0,35" fill="url(#body-r)" stroke="url(#body-r)" />
-  </g>
+  <!-- 果身：3 块大面（左上亮黄 / 正中主黄 / 右下暖金收尖） -->
+  <polygon class="f y1" points="25.5,47.4 34.8,48.2 48,51.6 39.5,87.5 27.8,75.5 23.3,65.2" fill="#FEF08A" stroke="#FEF08A" />
+  <polygon class="f y2" points="48,51.6 61.8,55.4 56,73 39.5,87.5" fill="#FACC15" stroke="#FACC15" />
+  <polygon class="f y3" points="61.8,55.4 70.6,59 64.2,75.5 55.8,82 39.5,87.5 56,73" fill="#D99B06" stroke="#D99B06" />
 </svg>
