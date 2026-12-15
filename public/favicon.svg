@@ -1,58 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 0 126 126" width="128" height="128" fill="none" role="img" aria-label="Acorn Favicon">
-  <defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="16.5 17 94 94" width="128" height="128" fill="none" role="img" aria-label="Acorn Logo">
+  <style>
+    .acorn-facet {
+      stroke-width: 0.35;
+      stroke-linejoin: round;
+    }
+  </style>
+
+  <!-- 完整版精细切面（40 块）：裁到外接正方形画幅，橡果高度约占 98%，标签页 16px 槽位也撑满 -->
+  <g class="acorn-full">
     
-    <linearGradient id="stem-l" x1="68" y1="26" x2="82" y2="4" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#249AF5" />
-      <stop offset="100%" stop-color="#7CE4FF" />
-    </linearGradient>
-    <linearGradient id="stem-r" x1="74" y1="28" x2="88" y2="10" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1D4ED8" />
-      <stop offset="100%" stop-color="#3B82F6" />
-    </linearGradient>
+    <polygon class="acorn-facet" points="76,18 70,24 74,28" fill="#38BDF8" stroke="#38BDF8" />
+    <polygon class="acorn-facet" points="70,24 65,34 69,34 74,28" fill="#249AF5" stroke="#249AF5" />
+    <polygon class="acorn-facet" points="76,18 81,24 74,28" fill="#2563EB" stroke="#2563EB" />
+    <polygon class="acorn-facet" points="74,28 73,37 69,34" fill="#1D4ED8" stroke="#1D4ED8" />
 
     
-    <linearGradient id="cap-hi" x1="40" y1="28" x2="64" y2="48" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#E6FBFF" />
-      <stop offset="100%" stop-color="#7CE4FF" />
-    </linearGradient>
-    <linearGradient id="cap-l" x1="20" y1="36" x2="62" y2="62" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#38BDF8" />
-      <stop offset="100%" stop-color="#1EA8F6" />
-    </linearGradient>
-    <linearGradient id="cap-r" x1="60" y1="30" x2="106" y2="74" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#3B82F6" />
-      <stop offset="100%" stop-color="#1E40AF" />
-    </linearGradient>
+    <polygon class="acorn-facet" points="31,47 43,36 38,49" fill="#7CE4FF" stroke="#7CE4FF" />
+    <polygon class="acorn-facet" points="28,57 31,47 38,49" fill="#26B9FA" stroke="#26B9FA" />
+    <polygon class="acorn-facet" points="33,63 28,57 38,49" fill="#3882F6" stroke="#3882F6" />
+    <polygon class="acorn-facet" points="33,63 38,49 45,62" fill="#3B82F6" stroke="#3B82F6" />
+    <polygon class="acorn-facet" points="43,36 69,34 67,45" fill="#3598F7" stroke="#3598F7" />
+    <polygon class="acorn-facet" points="43,36 67,45 54,52" fill="#D6F8FF" stroke="#D6F8FF" />
+    <polygon class="acorn-facet" points="43,36 54,52 38,49" fill="#72EBFF" stroke="#72EBFF" />
+    <polygon class="acorn-facet" points="38,49 54,52 45,62" fill="#38BDF8" stroke="#38BDF8" />
+    <polygon class="acorn-facet" points="45,62 54,52 62,65" fill="#56E0C8" stroke="#56E0C8" />
+    <polygon class="acorn-facet" points="54,52 67,45 76,58" fill="#22C3F8" stroke="#22C3F8" />
+    <polygon class="acorn-facet" points="54,52 76,58 62,65" fill="#2EC4D6" stroke="#2EC4D6" />
+    <polygon class="acorn-facet" points="62,65 76,58 79,71" fill="#199AD8" stroke="#199AD8" />
+    <polygon class="acorn-facet" points="69,34 84,42 67,45" fill="#3B82F6" stroke="#3B82F6" />
+    <polygon class="acorn-facet" points="67,45 84,42 76,58" fill="#2F7CF6" stroke="#2F7CF6" />
+    <polygon class="acorn-facet" points="84,42 94,50 89,61" fill="#1D5CE0" stroke="#1D5CE0" />
+    <polygon class="acorn-facet" points="84,42 89,61 76,58" fill="#2563EB" stroke="#2563EB" />
+    <polygon class="acorn-facet" points="94,50 99,65 89,61" fill="#1D4ED8" stroke="#1D4ED8" />
+    <polygon class="acorn-facet" points="89,61 99,65 96,74" fill="#2155D8" stroke="#2155D8" />
+    <polygon class="acorn-facet" points="76,58 89,61 79,71" fill="#1E40AF" stroke="#1E40AF" />
+    <polygon class="acorn-facet" points="79,71 89,61 96,74" fill="#232B9E" stroke="#232B9E" />
 
     
-    <linearGradient id="core" x1="44" y1="60" x2="78" y2="84" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#FEF08A" />
-      <stop offset="55%" stop-color="#FDE047" />
-      <stop offset="100%" stop-color="#A3E635" />
-    </linearGradient>
-    <linearGradient id="body-l" x1="26" y1="58" x2="54" y2="122" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#4ADE80" />
-      <stop offset="100%" stop-color="#0FA977" />
-    </linearGradient>
-    <linearGradient id="body-r" x1="94" y1="72" x2="54" y2="122" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="100%" stop-color="#066E53" />
-    </linearGradient>
-  </defs>
-
-  <g stroke-width="0.4" stroke-linejoin="round">
-    
-    <polygon points="79,3 69,14 66,27 72,27 76,16 83,8" fill="url(#stem-l)" stroke="url(#stem-l)" />
-    <polygon points="83,8 76,16 72,27 78,29 82,19 88,12" fill="url(#stem-r)" stroke="url(#stem-r)" />
+    <polygon class="acorn-facet" points="33,63 45,62 35,64" fill="#15806E" stroke="#15806E" />
+    <polygon class="acorn-facet" points="79,71 96,74 90,76" fill="#1C1F26" stroke="#1C1F26" />
 
     
-    <polygon points="36,30 72,27 52,47" fill="url(#cap-hi)" stroke="url(#cap-hi)" />
-    <polygon points="17,45 36,30 52,47 64,62 42,59 26,57 21,56" fill="url(#cap-l)" stroke="url(#cap-l)" />
-    <polygon points="72,27 101,44 111,66 104,75 98,73 85,69 64,62 52,47" fill="url(#cap-r)" stroke="url(#cap-r)" />
-
-    
-    <polygon points="42,59 64,62 85,69 57,89" fill="url(#core)" stroke="url(#core)" />
-    <polygon points="26,57 42,59 57,89 51,124 33,103 23,82" fill="url(#body-l)" stroke="url(#body-l)" />
-    <polygon points="57,89 85,69 98,73 88,101 72,115 51,124" fill="url(#body-r)" stroke="url(#body-r)" />
+    <polygon class="acorn-facet" points="35,64 45,62 32,85" fill="#30CE85" stroke="#30CE85" />
+    <polygon class="acorn-facet" points="45,62 44,91 32,85" fill="#7CF092" stroke="#7CF092" />
+    <polygon class="acorn-facet" points="45,62 59,82 44,91" fill="#E8FD8E" stroke="#E8FD8E" />
+    <polygon class="acorn-facet" points="45,62 62,65 59,82" fill="#FDE047" stroke="#FDE047" />
+    <polygon class="acorn-facet" points="62,65 79,71 59,82" fill="#9EE647" stroke="#9EE647" />
+    <polygon class="acorn-facet" points="44,91 59,82 69,96" fill="#10B981" stroke="#10B981" />
+    <polygon class="acorn-facet" points="59,82 79,71 69,96" fill="#0CA371" stroke="#0CA371" />
+    <polygon class="acorn-facet" points="79,71 90,76 82,96" fill="#0F5950" stroke="#0F5950" />
+    <polygon class="acorn-facet" points="79,71 82,96 69,96" fill="#0B7C5E" stroke="#0B7C5E" />
+    <polygon class="acorn-facet" points="32,85 44,91 38,95" fill="#10B981" stroke="#10B981" />
+    <polygon class="acorn-facet" points="38,95 44,91 52,110" fill="#0DA574" stroke="#0DA574" />
+    <polygon class="acorn-facet" points="44,91 69,96 52,110" fill="#0E986B" stroke="#0E986B" />
+    <polygon class="acorn-facet" points="52,110 69,96 72,104" fill="#113B44" stroke="#113B44" />
+    <polygon class="acorn-facet" points="69,96 82,96 72,104" fill="#0D5654" stroke="#0D5654" />
+  
   </g>
 </svg>
