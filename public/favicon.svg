@@ -15,16 +15,16 @@
     .y2 { fill: #FACC15; stroke: #FACC15; }
     .y3 { fill: #D99B06; stroke: #D99B06; }
 
-    /* 浅色标签栏：果帽整体压深一档（600/700/800），黄身收成琥珀阶，白底上不发飘 */
+    /* 浅色标签栏：果帽改饱和钢蓝并拉开三档（L 42%/27%/13%），黄身收成高饱和金阶 */
     @media (prefers-color-scheme: light) {
-      .s1 { fill: #475569; stroke: #475569; }
-      .s2 { fill: #334155; stroke: #334155; }
-      .c1 { fill: #475569; stroke: #475569; }
-      .c2 { fill: #334155; stroke: #334155; }
-      .c3 { fill: #1E293B; stroke: #1E293B; }
-      .y1 { fill: #FACC15; stroke: #FACC15; }
-      .y2 { fill: #D9A006; stroke: #D9A006; }
-      .y3 { fill: #A97400; stroke: #A97400; }
+      .s1 { fill: #4F6889; stroke: #4F6889; }
+      .s2 { fill: #2C415E; stroke: #2C415E; }
+      .c1 { fill: #4F6889; stroke: #4F6889; }
+      .c2 { fill: #2C415E; stroke: #2C415E; }
+      .c3 { fill: #101D30; stroke: #101D30; }
+      .y1 { fill: #F0B40A; stroke: #F0B40A; }
+      .y2 { fill: #D18B05; stroke: #D18B05; }
+      .y3 { fill: #9C6102; stroke: #9C6102; }
     }
   </style>
 
