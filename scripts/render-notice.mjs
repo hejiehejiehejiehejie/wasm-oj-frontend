@@ -266,7 +266,7 @@ function renderPage(body, hash, page) {
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <link rel="icon" href="/favicon.svg?v=3" type="image/svg+xml" />
+    <link rel="icon" href="/favicon.svg?v=6" type="image/svg+xml" />
     <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#10B981" />
     <link rel="stylesheet" href="/src/styles/guide.css" />
     <link rel="canonical" href="${SITE}/${page.targetName}" />
@@ -303,7 +303,7 @@ function renderPage(body, hash, page) {
     <div class="page">
       <header class="page__top">
         <a class="brand" href="/">
-          <img class="brand__logo" src="/favicon.svg?v=3" alt="" width="24" height="24" />
+          <img class="brand__logo" src="/favicon.svg?v=6" alt="" width="24" height="24" />
           <span class="brand__name">${page.brandName}</span>
         </a>
         <div class="page__top-actions">

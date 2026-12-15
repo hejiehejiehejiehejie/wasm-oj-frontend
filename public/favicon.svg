@@ -69,7 +69,8 @@
   </g>
 
   
-  <g class="acorn-mini">
+  <!-- 小尺寸极简版（<= 32px）：撑满 98% 高度，消除标签页双重留白 -->
+  <g class="acorn-mini" transform="translate(-13.5, -13) scale(1.21)">
     
     <polygon class="acorn-facet" points="66,31 72,17 82,11 88,18 78,25 76,34" fill="#3B82F6" stroke="#3B82F6" />
     
