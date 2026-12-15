@@ -1486,13 +1486,64 @@ defineExpose({
         :class="{ 'is-drop-active': dropActive }"
       >
         <div class="editor-pane__empty-panel">
-          <!-- Acorn 剪影：几何与 public/safari-pinned-tab.svg 同源（迷你版 6 个切面），
-               先几何合并成一条路径、再沿果帽与果身交界切出镂空缝 —— 单条 <path>
-               没有分片描边，十套主题与浅色底下都不会露出接缝；填充走 currentColor，
-               墨色全在样式表里由 --text 溶出来，拖入态只是把同一档墨色提亮 -->
+          <!-- 空态 Acorn：完整版 40 个切面归并出的 23 块半透明分面（源自 gemini-svg (3).svg），
+               viewBox 14 14 100 100。深/浅两套透明度各自成组（低透明度叠出体积），
+               填充与描边都走 currentColor，由 .editor-pane__emblem-ink--* 按 data-scheme 切换，
+               拖入态只放大并微提亮度 -->
           <div class="editor-pane__emblem" aria-hidden="true">
-            <svg class="editor-pane__emblem-svg" viewBox="0 0 128 128" fill="none">
-              <path fill="currentColor" d="M82.00 11L72.00 17L67.15 28.31L41.00 30L27.00 42L24.00 53L28.16 57.86L43.93 57.2L44.28 57.22L63.28 60.22L63.59 60.3L83.55 67.28L99.41 71.88L103.00 62L97.00 45L76.63 31.15L78.00 25L88.00 18Z M27.00 84L33.00 98L50.00 115L72.00 108L84.00 98L92.00 76L95.51 74.5L82.41 70.7L62.56 63.75L43.90 60.81L29.83 61.39Z" />
+            <svg class="editor-pane__emblem-svg" viewBox="14 14 100 100" fill="none">
+              <g class="editor-pane__emblem-ink editor-pane__emblem-ink--dark" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linejoin="round">
+                  <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.04" stroke-opacity="0.04" />
+                  <polygon points="43,36 67,45 54,52" fill-opacity="0.11" stroke-opacity="0.11" />
+                  <polygon points="31,47 43,36 54,52" fill-opacity="0.07" stroke-opacity="0.07" />
+                  <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.05" stroke-opacity="0.05" />
+                  <polygon points="45,62 54,52 62,65" fill-opacity="0.07" stroke-opacity="0.07" />
+                  <polygon points="43,36 69,34 67,45" fill-opacity="0.05" stroke-opacity="0.05" />
+                  <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.06" stroke-opacity="0.06" />
+                  <polygon points="62,65 76,58 79,71" fill-opacity="0.04" stroke-opacity="0.04" />
+                  <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.05" stroke-opacity="0.05" />
+                  <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.035" stroke-opacity="0.035" />
+                  <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.025" stroke-opacity="0.025" />
+                  <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.02" stroke-opacity="0.02" />
+                  <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.055" stroke-opacity="0.055" />
+                  <polygon points="45,62 62,65 59,82" fill-opacity="0.10" stroke-opacity="0.10" />
+                  <polygon points="62,65 79,71 59,82" fill-opacity="0.075" stroke-opacity="0.075" />
+                  <polygon points="45,62 59,82 44,91" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="44,91 59,82 69,96" fill-opacity="0.05" stroke-opacity="0.05" />
+                  <polygon points="59,82 79,71 69,96" fill-opacity="0.04" stroke-opacity="0.04" />
+                  <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.025" stroke-opacity="0.025" />
+                  <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.04" stroke-opacity="0.04" />
+                  <polygon points="44,91 69,96 52,110" fill-opacity="0.035" stroke-opacity="0.035" />
+                  <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.02" stroke-opacity="0.02" />
+                </g>
+                <!-- 浅色主题：透明度阶梯反向映射（亮面更浅 0.03–0.04、过渡 0.06–0.08、暗面更实 0.11–0.13），
+                     光线仍从左上打向右下，纯白底上右侧轮廓自然立住；填充色见 --emblem-ink（#0F172A） -->
+                <g class="editor-pane__emblem-ink editor-pane__emblem-ink--light" fill="currentColor" stroke="currentColor" stroke-width="0.2" stroke-linejoin="round">
+                  <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.03" stroke-opacity="0.03" />
+                  <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.12" stroke-opacity="0.12" />
+                  <polygon points="43,36 67,45 54,52" fill-opacity="0.03" stroke-opacity="0.03" />
+                  <polygon points="31,47 43,36 54,52" fill-opacity="0.07" stroke-opacity="0.07" />
+                  <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="45,62 54,52 62,65" fill-opacity="0.07" stroke-opacity="0.07" />
+                  <polygon points="43,36 69,34 67,45" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.07" stroke-opacity="0.07" />
+                  <polygon points="62,65 76,58 79,71" fill-opacity="0.12" stroke-opacity="0.12" />
+                  <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.12" stroke-opacity="0.12" />
+                  <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.13" stroke-opacity="0.13" />
+                  <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.13" stroke-opacity="0.13" />
+                  <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="45,62 62,65 59,82" fill-opacity="0.035" stroke-opacity="0.035" />
+                  <polygon points="62,65 79,71 59,82" fill-opacity="0.06" stroke-opacity="0.06" />
+                  <polygon points="45,62 59,82 44,91" fill-opacity="0.04" stroke-opacity="0.04" />
+                  <polygon points="44,91 59,82 69,96" fill-opacity="0.08" stroke-opacity="0.08" />
+                  <polygon points="59,82 79,71 69,96" fill-opacity="0.11" stroke-opacity="0.11" />
+                  <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.13" stroke-opacity="0.13" />
+                  <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.11" stroke-opacity="0.11" />
+                  <polygon points="44,91 69,96 52,110" fill-opacity="0.12" stroke-opacity="0.12" />
+                  <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.13" stroke-opacity="0.13" />
+                </g>
             </svg>
           </div>
 
@@ -2200,7 +2251,7 @@ defineExpose({
    引导线一多就像一张表，空地被看了一眼就该被忘掉，不该被当成一张表来读。
     这一版按用户给的 EmptyEditorState 重排（顶部图形 2026-12-15 换成 Acorn 剪影）：
 
-     ┌──────────────┐      ← 72px Acorn 单色剪影：果帽与果身之间一道透明镂空缝
+     ┌──────────────┐      ← 72px Acorn 多切面半透明水印（23 块低透明度分面）
      │   ◆ 松果 ◆   │
      │              │
      └──────────────┘
@@ -2208,9 +2259,9 @@ defineExpose({
      显示 / 隐藏侧边栏       ⌘  B
      切换侧栏面板            ⌘  ⇧  E
 
-   1. 顶部剪影：实心单色，不再分四档明度 —— 只保留一档低墨色（--text 22%），
-      像压在纸面上的水印；它由迷你版 6 个切面几何合并为一条路径，再沿果帽与果身
-      交界切出镂空缝，小尺寸与纯色下依然一眼是几何橡果。几何与 public/safari-pinned-tab.svg 同源；
+   1. 顶部水印：23 块切面各自带 0.02–0.11 的极低不透明度，叠出 Acorn 的体积轮廓；
+      填充/描边走 currentColor（--text），深浅主题由同一条规则自动适配，
+      不再写死颜色也不再分页签明暗两支；
    2. 键帽各自独立：一个键一颗，之间只留 5px。比 `⌘ + ⌥ + N` 一串带加号更像「键盘上的键」，
       也不必在文案里管加号两边该不该有空格；
    3. 整行是一个 `<button>`，悬停铺一层极淡的底（与资源管理器行同一套语言）。
@@ -2239,68 +2290,72 @@ defineExpose({
      矮横屏都能跟着收，不再钉死在 72px。放在空态层而不是 .editor-pane ——
      后者挂 container-type 会让 Monaco 的 fixed 弹层错位（见状态栏那条注释） */
   container-type: size;
-  /* 4vh：几何正中在视觉上偏低，人眼习惯的重心略高于中线。用 vh 而不是固定 px ——
-     窗口很矮时它跟着一起收，不会把这块板顶出画面 */
-  padding-bottom: 4vh;
+  /* 7vh：flex 居中再减去底部内边距的一半 → 视觉重心上移约 3.5%（光学居中，
+     人眼习惯的视觉中心略高于几何中线）。用 vh 而不是固定 px —— 窗口很矮时
+     它跟着一起收，不会把这块板顶出画面 */
+  padding-bottom: 7vh;
   color: var(--text-faint);
   pointer-events: none;
 }
 
-/* 整块：宽度写死 310px（过 pxtorem 是 19.375rem，跟着界面缩放走）。行要对得齐，
-   宽度就不能跟着窗格涨；分屏后窄窗格里它只是被 max-width 压窄，不会散架 */
+/* 整块：宽度收紧到 252px（过 pxtorem 是 15.75rem，跟着界面缩放走）。行要对得齐，
+   宽度就不能跟着窗格涨；252 落在 240–260 区间，左侧动作名到右侧键帽不再拉得太开，
+   两列读作一组快捷键；分屏后窄窗格里它只是被 max-width 压窄，不会散架 */
 .editor-pane__empty-panel {
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 310px;
+  width: 252px;
   max-width: 100%;
 }
 
-/* 顶部 Acorn 剪影：72px，与下面那组行留 24px 呼吸。
-   深色主题下是刻进面板的黑色凹槽（黑填充 + 下沿 1px 冷白反光，压印手感）；
-   浅色主题退回低墨色水印（--text 22%）。SVG 只用 currentColor，明暗两支
-   都只改这一条规则，不再给每一笔单独配色 */
+/* 顶部 Acorn 水印：96px，与下面那组行留 34px 呼吸。
+   图形由 23 块低透明度切面组成，每块的 fill-opacity / stroke-opacity 已在模板里写死；
+   容器只提供 currentColor（--text）—— 深色主题是浮在暗面上的微光水印，浅色主题是浅灰压印，
+   不再按 data-scheme 分写两支。尺寸按窗格短边（cqmin）缩放，见下一条 SVG 规则 */
 .editor-pane__emblem {
   display: flex;
-  margin-bottom: 24px;
-  margin-bottom: clamp(16px, 3.2cqmin, 26px);
-  color: color-mix(in srgb, black 92%, var(--bg-editor) 8%);
-  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--text) 9%, transparent));
+  margin-bottom: 34px;
+  margin-bottom: clamp(20px, 4cqmin, 34px);
+  color: var(--emblem-ink, var(--text));
+  filter: brightness(0.92);
   transform-origin: center;
   transition:
     transform 0.2s ease,
-    color 0.2s ease,
     filter 0.2s ease;
 }
 
-:root[data-scheme='light'] .editor-pane__emblem {
-  color: color-mix(in srgb, var(--text) 22%, transparent);
-  filter: none;
+/* 深色读微光水印（原透明度 0.02–0.11），浅色读反向阶梯（0.03–0.13 + #0F172A）。
+   两套分面都在 DOM 里，只按 data-scheme 显隐一组 —— 不靠滤镜反转，线条粗细与体积方向各自可控 */
+.editor-pane__emblem-ink--light {
+  display: none;
+}
+
+:root[data-scheme='light'] .editor-pane__emblem-ink--dark {
+  display: none;
+}
+
+:root[data-scheme='light'] .editor-pane__emblem-ink--light {
+  display: inline;
 }
 
 .editor-pane__emblem-svg {
   display: block;
-  width: 72px;
-  height: 72px;
-  /* 短边 11.5cqmin：桌面窗格（短边 ~880）封顶 92px，常规窗口（~600）≈ 69px，
-     分屏 / 手机 / 矮横屏收到下限 58px；上限 92px 与整块 310px 板宽保持比例。
-     下限从 44 提到 58：44 在手机与矮横屏上明显偏小，58 保住镂空缝与果帽细节 */
-  width: clamp(58px, 11.5cqmin, 92px);
-  height: clamp(58px, 11.5cqmin, 92px);
+  width: 96px;
+  height: 96px;
+  /* 短边 12.5cqmin：桌面窗格（短边 ≥768）落到 96px 上限，常规窗口（~600）≈ 75px，
+     分屏 / 手机 / 矮横屏收到下限 58px；上限 96px 与 252px 板宽保持比例。
+     clamp 保住窄窗与矮横屏不溢出，同时大屏读作完整 96×96 水印 */
+  width: clamp(58px, 12.5cqmin, 96px);
+  height: clamp(58px, 12.5cqmin, 96px);
 }
 
-/* 拖入态：剪影微微放大、墨色提亮。这是空态唯一的拖拽反馈 ——
+/* 拖入态：水印微微放大、亮度提一档。这是空态唯一的拖拽反馈 ——
    板上刻意不加「拖到这里」的字样：整页都是落点（见 usePageDrop 文件头），
    在编辑区里写反而把能拖的范围说小了 */
 .editor-pane__empty.is-drop-active .editor-pane__emblem {
   transform: scale(1.04);
-  color: color-mix(in srgb, black 78%, var(--text) 22%);
-  filter: drop-shadow(0 1px 0 color-mix(in srgb, var(--text) 18%, transparent));
-}
-
-:root[data-scheme='light'] .editor-pane__empty.is-drop-active .editor-pane__emblem {
-  color: color-mix(in srgb, var(--text) 40%, transparent);
-  filter: none;
+  filter: brightness(1.25);
 }
 
 /* 行间只留 2px：每行自己有 7px 的内边距，行距靠它撑；再给 gap 就散了 */
@@ -2315,8 +2370,8 @@ defineExpose({
    容器整体 none（见文件头），不在这里放行就点不动。
    padding 左右 12px 让悬停那块底比文字宽一点（像资源管理器的行），底色只在悬停时出现，
    平时它就是一排字。
-   color 定在 34%：这一档在深色底上≈#525252、浅色底上≈#a8a8a8，两边都是「读得出来但不抢眼」；
-   悬停才提到 62%，与键帽一起亮。 */
+   color 定在 45%（深色约 rgba(226,232,240,0.45)）：比键帽（30%）亮一档，
+   动作名是这一行先被读到的层级，同时仍低于正文不抢眼；悬停才提到 62%，与键帽一起亮。 */
 .editor-pane__keymap-row {
   pointer-events: auto;
   display: flex;
@@ -2327,7 +2382,7 @@ defineExpose({
   border: 0;
   border-radius: 6px;
   background: none;
-  color: color-mix(in srgb, var(--text) 34%, transparent);
+  color: color-mix(in srgb, var(--text) 45%, transparent);
   font: inherit;
   font-size: 13px;
   letter-spacing: 0.02em;

@@ -438,6 +438,8 @@
   --tree-guide-strong: rgba(255, 255, 255, 0.45);
 
   --text: #d7d7da;
+  /* 空态 Acorn 水印的墨色：深色用纯白叠低透明度，浅色见 data-scheme 块（#0F172A） */
+  --emblem-ink: #ffffff;
   --text-dim: #a0a0a5;
   /* 「选中」这一档：夹在 --text-dim 与 --text 之间，只给折叠图标栏选中的那几格用。 */
   --text-active: #bcbcc1;
@@ -1019,6 +1021,7 @@
   --tree-guide-strong: rgba(0, 0, 0, 0.45);
 
   --text: #1f1f1f;
+  --emblem-ink: #0f172a;
   --text-dim: #616161;
   --text-active: #434343;
   --text-faint: #8b8b8b;
