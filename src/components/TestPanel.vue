@@ -1158,17 +1158,18 @@ button.empty__link {
 
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-one,
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all {
+  box-sizing: border-box;
   height: 36px;
   min-height: 36px;
   padding: 0 12px;
   column-gap: 5px;
-  border: none;
   border-radius: 6px;
   font-size: 13px;
   font-weight: 500;
 }
 
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-one {
+  border: none;
   background: color-mix(in srgb, var(--text) 6%, var(--bg-panel));
   color: var(--text);
 }
@@ -1180,14 +1181,17 @@ button.empty__link {
 }
 
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all {
-  background: var(--run-green);
-  color: var(--text-on-accent);
+  background: color-mix(in srgb, var(--run-accent) 16%, transparent);
+  background-clip: padding-box;
+  border: 1px solid color-mix(in srgb, var(--run-accent) 12%, var(--border-hairline));
+  color: var(--run-fg);
 }
 
 :where(html.is-hoverable):where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all:hover:not(:disabled),
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all:active:not(:disabled) {
-  background: var(--run-green-hover);
-  color: var(--text-on-accent);
+  background: color-mix(in srgb, var(--run-accent) 24%, transparent);
+  border-color: color-mix(in srgb, var(--run-accent) 22%, var(--border-hairline));
+  color: var(--run-fg);
 }
 
 /* 提交钮：降噪为幽灵图标，30×30 热区（比 28px 运行胶囊高 2px；

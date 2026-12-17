@@ -192,9 +192,6 @@ const openTabGroups = computed(() => {
 })
 
 const hasAnyOpenTabs = computed(() => openTabGroups.value.length > 0)
-const openTabCount = computed(() =>
-  openTabGroups.value.reduce((sum, group) => sum + group.items.length, 0),
-)
 const isMultiPaneTabs = computed(() => openTabGroups.value.length > 1)
 
 function isTabPreviewing(tabId) {
@@ -1730,12 +1727,8 @@ defineExpose({
       :aria-label="t('explorer.workbench.title')"
       tabindex="-1"
     >
-      <!-- 第一段：已打开工作集（mobile 无已开页签时整块隐藏；标题 + 横向标签条，无分隔线） -->
+      <!-- 第一段：已打开工作集（mobile 无已开页签时整块隐藏；横向标签条，无标题与分隔线） -->
       <section v-if="!isMobile || hasAnyOpenTabs" class="nfw-open-section">
-        <span v-if="isMobile" class="nfw-section-title">
-          {{ t('explorer.workbench.openSection')
-          }}<span class="nfw-section-title__count">· {{ openTabCount }}</span>
-        </span>
         <div
           class="nfw-tabs"
           role="region"
@@ -2177,7 +2170,11 @@ defineExpose({
                 "
                 @click="toggleMobilePreviewExpanded"
               >
-                <AppIcon :name="mobilePreviewExpanded ? 'chevron' : 'chevron-up'" :size="isMobile ? 17 : 16" :stroke-width="2" />
+                <AppIcon
+                  :name="mobilePreviewExpanded ? 'chevrons-down' : 'chevrons-up'"
+                  :size="isMobile ? 25 : 24"
+                  :stroke-width="isMobile ? 1.36 : 1.42"
+                />
               </button>
               <button
                 type="button"
@@ -2186,7 +2183,7 @@ defineExpose({
                 :aria-label="t('explorer.workbench.hidePreview')"
                 @click="collapseMobilePreview"
               >
-                <AppIcon name="close" :size="isMobile ? 17 : 16" :stroke-width="2" />
+                <AppIcon name="close" :size="isMobile ? 25 : 24" :stroke-width="isMobile ? 1.36 : 1.42" />
               </button>
             </div>
           </header>
@@ -3088,9 +3085,6 @@ html .nfw-move__list .tree-item__row.is-selected {
   border: none;
   border-radius: 0;
   box-shadow: none;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-left: env(safe-area-inset-left, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
   box-sizing: border-box;
   touch-action: auto;
 }
@@ -3152,7 +3146,7 @@ html .nfw-move__list .tree-item__row.is-selected {
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  padding: 8px 0 9px;
+  padding: 0;
   margin-bottom: 0;
 }
 
@@ -3164,17 +3158,6 @@ html .nfw-move__list .tree-item__row.is-selected {
   letter-spacing: 0.02em;
   color: var(--text-dim);
   user-select: none;
-}
-
-.nfw-scrim.is-mobile .nfw-section-title__count {
-  margin-left: 4px;
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: normal;
-}
-
-.nfw-scrim.is-mobile .nfw-open-section > .nfw-section-title {
-  padding: 0 14px;
 }
 
 .nfw-scrim.is-coarse .nfw-header {
@@ -3320,7 +3303,7 @@ html .nfw-move__list .tree-item__row.is-selected {
 
 .nfw-scrim.is-mobile .nfw-tabs {
   min-height: 0;
-  padding: 7px 14px 0;
+  padding: 8px 14px;
   gap: 6px;
 }
 
@@ -3460,6 +3443,14 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   color: var(--text);
 }
 
+.nfw-scrim.is-mobile .nfw-preview__head {
+  box-sizing: border-box;
+  height: 38px;
+  min-height: 0;
+  padding: 6px 14px 4px;
+  overflow: visible;
+}
+
 .nfw-scrim.is-mobile .nfw-preview__actions {
   gap: 2px;
 }
@@ -3469,6 +3460,7 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   min-width: 36px;
   height: 36px;
   min-height: 36px;
+  margin-block: -4px;
   border-radius: 6px;
   color: var(--text-dim);
 }
@@ -3480,8 +3472,12 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
 }
 
 .nfw-scrim.is-mobile .nfw-preview-btn--touch svg {
-  width: 17px;
-  height: 17px;
+  width: 25px;
+  height: 25px;
+}
+
+.nfw-scrim.is-mobile .nfw-preview__body {
+  padding: 0 14px 6px;
 }
 
 .nfw-thumb-bar {

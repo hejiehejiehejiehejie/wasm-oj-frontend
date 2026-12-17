@@ -167,6 +167,16 @@ const PATHS = {
   // 通用折叠箭头（下拉、展开行）。
   chevron:        ['m6 9l6 6l6 -6'],
   'chevron-up':   ['m18 15l-6 -6l-6 6'],
+  // Lucide 的 `chevrons-up` / `chevrons-down`：纵向双折角在 24 网格占 6..18（12 单位高），
+  // 墨迹高度与 `close` 一致，避免单折角（仅 6 单位高）与同排关闭按钮高差过大。
+  'chevrons-up':  [
+    'm17 11-5-5-5 5',
+    'm17 18-5-5-5 5',
+  ],
+  'chevrons-down': [
+    'm7 6 5 5 5-5',
+    'm7 13 5 5 5-5',
+  ],
   'chevron-left': ['m15 18l-6 -6l6 -6'],
   'chevron-right': ['m9 18l6 -6l-6 -6'],
   // Lucide `undo-2` / `redo-2`：触屏编码快捷栏的撤销 / 重做

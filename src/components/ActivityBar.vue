@@ -736,7 +736,7 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 /* ------------------------------------- 手机端贴底通栏按钮（LAYOUT_SPEC §4.1）
 
    外层在 App.vue 为 3 列 Grid（1fr auto 1fr）透明落底布：
-   - --panels 居于中间列（grid-column: 2），3 枚纯图标主视图居中横排（间距 16px）；
+   - --panels 居于中间列（grid-column: 2），3 枚纯图标主视图居中横排（间距 8px）；
    - --tools 居于右侧列（grid-column: 3; justify-self: end），「···」贴右弱化排布；
    - 全部 4 枚按钮保留 48px × 44px 隐形触控热区（>= 44px × 44px），不设块状高亮。 */
 :where(html[data-layout='mobile']) .activity-bar__group--panels {
@@ -744,7 +744,7 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   justify-self: center;
   flex-direction: row;
   align-items: center;
-  gap: 16px;
+  gap: 8px;
 }
 
 :where(html[data-layout='mobile']) .activity-bar__group--tools {
