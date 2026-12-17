@@ -319,6 +319,9 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
         @pointerdown="onPanelPointerDown($event, panel)"
         @click="onPanelClick(panel.id, panel)"
       >
+        <!-- 手机端选中态的内缩胶囊底（2026-12-17「无框落底布」）：桌面 display: none，
+             由样式表按 data-layout="mobile" 显示。纯装饰，不吃指针事件。 -->
+        <span class="activity-bar__pill" aria-hidden="true"></span>
         <span class="activity-bar__icon-wrap">
           <AppIcon :name="panel.icon" v-bind="iconOptics(panel.icon)" />
           <!-- 手机端编辑器视图下后台运行/结果变更的状态小圆点（LAYOUT_SPEC §4.1） -->
@@ -388,6 +391,8 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
         :aria-expanded="Boolean(menuAnchor)"
         @click="toggleMenu"
       >
+        <!-- 手机端选中态的内缩胶囊底（同面板格，见上） -->
+        <span class="activity-bar__pill" aria-hidden="true"></span>
         <AppIcon
           class="activity-bar__gear"
           name="gear"
@@ -654,10 +659,11 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 
 /* ------------------------------------- 手机端贴底通栏按钮（LAYOUT_SPEC §4.1）
 
-   图标栏本体在 App.vue 里为外层纵向 Flex 底部的全宽 48px 贴底通栏：
-   文件 | 代码 | 评测 三格等分剩余宽度，末尾「···」固定 48px。
+   图标栏本体在 App.vue 里为外层纵向 Flex 底部的全宽 48px 贴底通栏（外壳透明、无顶线，
+   左右内边距与上方代码岛对齐）：文件 | 代码 | 评测 三格等分剩余宽度，末尾「···」固定 48px。
    - 单按钮触控热区高度 48px（>= 44px，符合 WCAG 2.5.5），不换行、不溢出；
-   - 「代码 / 评测」为互斥平级主视图，通过顶部 2px 强调条 + 柔和底色 + 600 字重指示当前视图（不仅靠颜色）；
+   - 「代码 / 评测」为互斥平级主视图，选中态改为「按钮内缩的 8px 圆角胶囊 + 600 字重」，
+     不再画顶部强调条、也不铺顶满高度的直角底块（2026-12-17「无框落底布」）；
    - 独立「组件」格整颗隐藏（--comp），组件入口并进「···」的合一底部 Sheet。 */
 :where(html[data-layout='mobile']) .activity-bar__item {
   flex: 1 1 0;
@@ -672,6 +678,28 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
+}
+
+.activity-bar__pill {
+  display: none;
+}
+
+:where(html[data-layout='mobile']) .activity-bar__pill {
+  display: block;
+  position: absolute;
+  inset: 5px 3px;
+  border-radius: 8px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 0;
+  transition: background-color 0.14s ease;
+}
+
+:where(html[data-layout='mobile']) .activity-bar__icon-wrap,
+:where(html[data-layout='mobile']) .activity-bar__label,
+:where(html[data-layout='mobile']) .activity-bar__dots {
+  position: relative;
+  z-index: 1;
 }
 
 /* 手机端不启用评测格的桌面拖拽把手与 grab 光标 */
@@ -698,13 +726,21 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   display: none;
 }
 
+:where(html.is-hoverable):where(html[data-layout='mobile']) .activity-bar__item:hover {
+  background: transparent;
+}
+
 :where(html[data-layout='mobile']) .activity-bar__item.is-active {
   min-block-size: 48px;
   block-size: 48px;
   border-radius: 0;
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  box-shadow: inset 0 2px 0 var(--accent);
+  background: transparent;
+  box-shadow: none;
   color: var(--text);
+}
+
+:where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__pill {
+  background: var(--case-chip-bg);
 }
 
 :where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__label {
@@ -712,14 +748,18 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 }
 
 :where(html[data-layout='mobile']) .activity-bar__item:active {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: transparent;
   color: var(--text);
 }
 
+:where(html[data-layout='mobile']) .activity-bar__item:active .activity-bar__pill {
+  background: var(--bg-hover);
+}
+
 @media (forced-colors: active) {
-  :where(html[data-layout='mobile']) .activity-bar__item.is-active {
-    box-shadow: none;
-    border-block-start: 2px solid Highlight;
+  :where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__pill {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
 
@@ -787,6 +827,14 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   border-radius: 999px;
   box-shadow: 0 0 0 1.5px var(--bg-sidebar-solid);
   pointer-events: none;
+}
+
+:where(html[data-layout='mobile']) .activity-bar__dot {
+  box-shadow: 0 0 0 1.5px var(--canvas-bg);
+}
+
+:where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__dot {
+  box-shadow: 0 0 0 1.5px var(--case-chip-bg);
 }
 
 .activity-bar__dot[data-tone='passed'] {

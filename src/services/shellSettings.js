@@ -228,12 +228,12 @@ export { uiScaleSingleton as uiScale }
  * - `data-layout="desktop-wide" | "desktop-narrow" | "mobile"`
  * - `data-input="fine" | "coarse"`
  *
- * 【软键盘防抖约束】设备朝向与手机横屏短边一律读取 `window.screen`（`screen.orientation` /
- * `Math.min(screen.width, screen.height) < 500`），严禁读取 `window.innerHeight`，
- * 防止平板弹出软键盘削矮视口时误判为 `mobile`。
+ * 【软键盘防抖约束】设备朝向一律读取 `window.screen`（`screen.orientation`），
+ * 严禁读取 `window.innerHeight`，防止平板弹出软键盘削矮视口时误判为 `mobile`。
+ * 不再按手机短边补判横屏：横屏手机只要逻辑宽度 ≥ 768 就按桌面宽屏处理，
+ * 与平板横屏、桌面窗口保持同一条逻辑宽度断点。
  */
 export const NARROW_BREAKPOINT = 768
-const PHONE_SHORT_SIDE_MAX = 500
 
 const coarsePointerQuery = window.matchMedia('(pointer: coarse)')
 const noHoverQuery = window.matchMedia('(hover: none)')
@@ -253,13 +253,6 @@ function isPortraitScreen() {
   return Boolean(screen) && screen.height >= screen.width
 }
 
-function isPhoneShortSide() {
-  const screen = window.screen
-  if (!screen) return false
-  const shortSide = Math.min(screen.width, screen.height)
-  return shortSide > 0 && shortSide < PHONE_SHORT_SIDE_MAX
-}
-
 function computeLayoutState() {
   const isCoarse = computeIsCoarse()
   const nextInputMode = isCoarse ? 'coarse' : 'fine'
@@ -267,7 +260,7 @@ function computeLayoutState() {
   const logicalWidth = window.innerWidth / scale
 
   let nextLayoutMode
-  if (isCoarse && (logicalWidth < NARROW_BREAKPOINT || isPortraitScreen() || isPhoneShortSide())) {
+  if (isCoarse && (logicalWidth < NARROW_BREAKPOINT || isPortraitScreen())) {
     nextLayoutMode = 'mobile'
   } else if (logicalWidth < NARROW_BREAKPOINT) {
     nextLayoutMode = 'desktop-narrow'

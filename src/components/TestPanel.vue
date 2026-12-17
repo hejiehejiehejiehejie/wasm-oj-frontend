@@ -1130,10 +1130,11 @@ button.empty__link {
 }
 
 /* 手机端全屏评测底栏（LAYOUT_SPEC §4.1）：紧贴下方 48px 贴底导航栏之上，
-   保持紧凑间距与清晰的顶部 1px 分隔线（无需预留悬浮胶囊空槽）。 */
+   保持紧凑间距；顶部不画分隔线（2026-12-17 用户要求去掉运行按钮上方那条线）——
+   连同 `.is-more-below` 的显影一起压成透明，1px 槽位保留，避免滚动时高度抖动。 */
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical {
   padding: 8px var(--pane-px, 12px);
-  border-top-color: var(--border-soft);
+  border-top-color: transparent;
 }
 
 /* 提交钮：降噪为幽灵图标，30×30 热区（比 28px 运行胶囊高 2px；

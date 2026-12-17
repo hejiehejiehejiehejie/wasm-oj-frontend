@@ -35,6 +35,7 @@ import {
   expandTestsPane,
   rememberTestsRatio,
   resetTestsRail,
+  testsPaneSide,
   testsRail,
   testsSplitInfo,
   visiblePaneRoot,
@@ -93,10 +94,19 @@ const gridEl = ref(null)
 
 const isDesktopWide = computed(() => layoutMode.value === 'desktop-wide')
 
-/** 渲染用的矩形：非 desktop-wide 模式下虚拟隐藏 tests 叶子，不改布局树真源（LAYOUT_SPEC §5.3 / §6.1） */
-const layout = computed(() =>
-  computePaneRects(visiblePaneRoot(editorPanes.root, isDesktopWide.value)),
+/**
+ * 底部横跨（desktop-wide）的评测岛已由 App 升格渲染到工作区最外层（横跨侧栏 + 编辑区全宽），
+ * 网格里不再画它、也不给它留那 35% 底行 —— 代码窗格直接铺满整块编辑区高度。
+ */
+const testsHoistedToWorkspace = computed(
+  () => isDesktopWide.value && testsPaneSide() === 'bottom' && !testsRail.floating,
 )
+
+/** 渲染用的矩形：非 desktop-wide 或评测岛已升格外置时虚拟隐藏 tests 叶子（不改布局树真源） */
+const layout = computed(() => {
+  const includeTests = isDesktopWide.value && !testsHoistedToWorkspace.value
+  return computePaneRects(visiblePaneRoot(editorPanes.root, includeTests))
+})
 
 /**
  * 是否处于分屏（两片及以上）。
@@ -875,6 +885,11 @@ function onPaneHeaderToggle(point) {
   armToggleHint('collapse', point.x, point.y)
 }
 
+/** 供 App 外置的横跨评测岛复用同一套「再点一下折叠」气泡与判定 */
+function toggleTestsCollapseAt(point) {
+  onPaneHeaderToggle(point)
+}
+
 function onSplitterDblClick(splitter) {
   resetSplitterRatio(splitter.id)
 }
@@ -917,6 +932,7 @@ defineExpose({
   exportImage: () => focusedPane()?.exportImage(),
   focus: () => focusedPane()?.focus(),
   openNode: (id) => focusedPane()?.openNode(id),
+  toggleTestsCollapseAt,
   execTouchKey: (payload) => focusedPane()?.execTouchKey?.(payload),
 })
 </script>
@@ -988,7 +1004,7 @@ defineExpose({
          左右 47% / 底部 56%，6% 中线迟滞；落在当前已停靠侧时只画极淡线框，
          文案改成「保持当前位置」—— 让「松手＝取消」读得出来。 -->
     <div
-      v-if="testsDrop"
+      v-if="testsDrop && !(isDesktopWide && testsDrop === 'bottom')"
       class="editor-grid__tests-drop"
       :class="[`is-${testsDrop}`, { 'is-current': testsDropCurrent }]"
       aria-hidden="true"

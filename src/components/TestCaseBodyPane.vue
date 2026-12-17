@@ -341,21 +341,15 @@ const fullOutputText = computed(() => {
 const hasOutput = computed(() => Boolean(outputText.value || systemDetail.value))
 
 // 「没跑过」与「跑了但没输出」必须是两种长相：前者整块 ACTUAL 不渲染（空框里写
-// 「尚未运行」既像输出为空、又白占一块地方）；后者在框里明说「输出为空」。
-// 运行中即使还没有本轮输出也留着框 —— 收掉会让卡片在点运行的一瞬间塌一截，
-// 正是 App.vue 的 resetCase 里那条「不清上一轮输出」修掉的闪烁。
+// 「尚未运行」既像输出为空、又白占一块地方）；后者在框里明说「输出为空」。运行中
+// 即使还没有本轮输出也留着框 —— 收掉会让卡片在点运行的一瞬间塌一截，正是 App.vue
+// 的 resetCase 里那条「不清上一轮输出」修掉的闪烁。
 //
-// 工作台档例外（2026-11-20 方案一）：三列必须**恒定**并排，否则没跑时只剩两列、
-// 一开跑又变成三列，正文宽度会横跳。所以 idle 也渲染第三列，只是框里写一句
-// 「运行后在此显示输出」。
-const showActual = computed(
-  () => props.workbench || props.narrowHorizontal || props.testCase.status !== 'idle',
-)
+// 判据与侧边栏评测岛一致：只看 `status !== 'idle'`。窄屏横向档也不再强制占位，
+// 没跑过时只留「输入 / 期望输出」两列，跑过之后「实际输出」才出现。
+const showActual = computed(() => props.testCase.status !== 'idle')
 const actualPlaceholder = computed(() => {
   if (props.testCase.status === 'running') return t('tests.card.running')
-  if ((props.workbench || props.narrowHorizontal) && props.testCase.status === 'idle') {
-    return t('tests.card.outputIdle')
-  }
   return t('tests.card.emptyOutput')
 })
 
@@ -507,26 +501,6 @@ const verdictTone = computed(() => actualTone.value)
 
 /** 「迷你编辑器」语言适用的三档：侧栏纵向岛、纵向停靠岛、底部横跨工作台 */
 const mini = computed(() => Boolean(props.vertical || props.bento || props.workbench || props.narrowHorizontal))
-
-/** 窄屏横向模式：无预期输出时默认降级为 2 列，点「+ 预期」可展开编辑第 3 列 */
-const revealEmptyExpected = ref(false)
-watch(
-  () => props.testCase.id,
-  () => {
-    revealEmptyExpected.value = false
-  },
-)
-const hasExpectedColumn = computed(
-  () =>
-    !props.narrowHorizontal ||
-    Boolean(props.testCase.expectedOutput) ||
-    revealEmptyExpected.value ||
-    editingExpected.value,
-)
-function openExpectedColumn() {
-  revealEmptyExpected.value = true
-  nextTick(() => expectedEl.value?.focus())
-}
 
 function lineCountOf(text) {
   return String(text ?? '').split('\n').length
@@ -1192,7 +1166,7 @@ defineExpose({ syncHeight })
       'is-stacked': workbench && stacked,
       'is-vertical': vertical || bento,
       'is-narrow-horizontal': narrowHorizontal,
-      'is-two-col': narrowHorizontal && !hasExpectedColumn,
+      'is-two-col': narrowHorizontal && !showActual,
       'is-mini': mini,
       'is-split-custom': splitTouched,
     }"
@@ -1306,7 +1280,7 @@ defineExpose({ syncHeight })
       <!-- 输出对比卡（2026-11-30）：期望与实际共用一个外框 / 圆角，中间只留 1px 竖线；
            窄栏由容器查询切上下堆叠。非纵向档退成 display:contents，不影响工作台三列网格。 -->
       <div class="compare">
-        <div v-if="hasExpectedColumn" class="field field--expected">
+        <div class="field field--expected">
           <div class="field__label">
             <label class="field__name" :for="expectedId">{{
               t('tests.card.field.expected')
@@ -1438,16 +1412,6 @@ defineExpose({ syncHeight })
         </span>
         <span class="field__name">{{ t('tests.card.field.actual') }}</span>
         <span class="field__head-right">
-          <button
-            v-if="narrowHorizontal && !hasExpectedColumn && !locked"
-            type="button"
-            class="field__add-expected"
-            :title="t('tests.pane.addExpected')"
-            @click="openExpectedColumn"
-          >
-            <AppIcon name="plus" :size="11" />
-            <span>{{ t('tests.card.field.expected') }}</span>
-          </button>
           <!-- 两个动作包一层：这一行是三段网格，动作固定落在右端 -->
           <span class="field__actions">
             <!-- 把这次跑出来的实际输出誊进期望输出框（WA 之后最常用的一步）。
@@ -1942,17 +1906,17 @@ defineExpose({ syncHeight })
   color: var(--text);
 }
 
-/* 空输出提示：用 UI 字体，与真实等宽数据划清界线；2026-11-30 再压一档 ——
-   12px + 25% 前景，避免和「程序真的打印了这几个字」混淆。 */
+/* 空输出提示：用 UI 字体 + 12px，与真实等宽数据划清界线；前景取 --text-faint
+   （此前 --io-empty 仅 25% 前景，在深 / 浅底上都淡得几乎看不见，2026-12-17 调回可读对比度）。 */
 .out.is-empty {
   font-family: var(--ui-font);
   font-size: 12px;
-  color: var(--io-empty);
+  color: var(--text-faint);
   opacity: 1;
 }
 
 .out.is-empty.is-hint {
-  color: var(--io-empty);
+  color: var(--text-faint);
   opacity: 1;
 }
 
@@ -2210,7 +2174,7 @@ defineExpose({ syncHeight })
 
 /* 「运行后在此显示输出」是引导语，不是系统结论 —— 不用鹅黄，退到空态最淡一档 */
 .card__body.is-workbench[data-status='idle'] .out.is-empty.is-hint {
-  color: var(--io-empty);
+  color: var(--text-faint);
 }
 
 .card__body.is-workbench .ionote {
@@ -2294,6 +2258,7 @@ defineExpose({ syncHeight })
   box-sizing: border-box;
 }
 
+/* 未运行过时实际输出列不渲染（showActual = status !== 'idle'），只剩输入 / 期望两列 */
 .card__body.is-narrow-horizontal.is-two-col {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
@@ -2318,11 +2283,13 @@ defineExpose({ syncHeight })
   order: 1;
 }
 
-.card__body.is-narrow-horizontal .field--actual {
+/* 期望输出固定在左、实际输出在右（与侧边栏评测岛同序），
+   与模板 DOM 顺序（输入 → 期望 → 实际）及 ACTUAL 列头「← 写入期望」的箭头方向一致。 */
+.card__body.is-narrow-horizontal .field--expected {
   order: 2;
 }
 
-.card__body.is-narrow-horizontal .field--expected {
+.card__body.is-narrow-horizontal .field--actual {
   order: 3;
 }
 
@@ -2352,28 +2319,6 @@ defineExpose({ syncHeight })
   height: 100%;
   min-height: 0;
   overflow: auto;
-}
-
-.field__add-expected {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  height: 20px;
-  padding: 0 6px;
-  border: 1px solid color-mix(in srgb, var(--border-soft) 80%, transparent);
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  font-family: var(--ui-font);
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-:where(html.is-hoverable) .field__add-expected:hover {
-  color: var(--text);
-  background: var(--bg-hover);
 }
 
 /* 容器宽度较窄时自动降级为 2 列（预期输出换行铺满）或单列纵向防挤压 */
@@ -2763,11 +2708,11 @@ defineExpose({ syncHeight })
   color: var(--text);
 }
 
-/* 空态提示不受「正文恒 --text」影响（2026-11-30）：25% 前景 + 12px，
-   和真实等宽输出明显分层，不再像程序真的打印了这几个字。 */
+/* 空态提示不受「正文恒 --text」影响：12px UI 字体 + --text-faint，
+   和真实等宽输出明显分层，同时保持可读（不再用近乎隐形的 25% 前景）。 */
 .card__body.is-mini .field--actual .out.is-empty,
 .card__body.is-mini .field--actual .out.is-empty.is-hint {
-  color: var(--io-empty);
+  color: var(--text-faint);
   opacity: 1;
 }
 

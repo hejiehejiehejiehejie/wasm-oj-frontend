@@ -756,7 +756,7 @@ function onRowContextMenu(event, row) {
 
 function onTreeContextMenu(event) {
   if (isTouch.value) return
-  if (event.target instanceof Element && event.target.closest('.nfw-row, .nfw-create-row')) return
+  if (event.target instanceof Element && event.target.closest('.tree-item__row, .create-row')) return
   event.preventDefault()
   contextMenu.value = {
     x: event.clientX,
@@ -778,17 +778,43 @@ function openActionSheet(node) {
   actionSheetNode.value = node
 }
 
+/**
+ * 文件树空白处触屏长按（2026-12-17 加）：等同于选中根文件夹（无行可高亮，
+ * 选区清空即根），再弹出只含「新建文件 / 新建文件夹 / 导入文件」等根级动作的抽屉。
+ * 只存一枚根哨兵 `{ isRoot: true }`，和行抽屉共用同一份 actionSheetNode 状态 ——
+ * 各处关抽屉只清这一个 ref，不会漏关根抽屉。
+ */
+function openRootActionSheet() {
+  contextMenu.value = null
+  highlightedId.value = null
+  selectNode('root')
+  actionSheetNode.value = { isRoot: true }
+}
+
 function closeActionSheet() {
   actionSheetNode.value = null
 }
 
+/** 抽屉头标题：行用节点名，根用「根目录」 */
+const actionSheetTitle = computed(() => {
+  if (!actionSheetNode.value) return ''
+  return actionSheetNode.value.isRoot ? t('explorer.workbench.rootTitle') : actionSheetNode.value.name
+})
+
 const actionSheetItems = computed(() => {
-  if (!actionSheetNode.value) return []
-  return buildFileMenuItems(actionSheetNode.value, {
+  const sheet = actionSheetNode.value
+  if (!sheet) return []
+  const items = buildFileMenuItems(sheet.isRoot ? null : sheet, {
     hideShortcuts: true,
     includeMoveTo: true,
     includeFindFile: false,
   })
+  // 根目录抽屉补一条「导出」：导整个工作区（行菜单的导出由 buildFileMenuItems 自己给）
+  if (sheet.isRoot) {
+    items.push({ divider: true })
+    items.push({ id: 'export', label: t('explorer.menu.export') })
+  }
+  return items
 })
 
 function focusSearch() {
@@ -813,7 +839,8 @@ function handleMenuAction(id, node) {
     onMeta: (target) => fileActions.beginEditMeta(target),
     onOpenUrl: (target) => openProblem(target),
     onToggleSolved: (target) => toggleSolved(target),
-    onExport: (target) => fileActions.requestExport(target.id, { useMultiSelection: false }),
+    onExport: (target) =>
+      fileActions.requestExport(target?.id ?? 'root', { useMultiSelection: false }),
     onRename: (target) => void startRename(target),
     onMoveTo: (target) => openMovePicker(target),
     onDelete: (target) => fileActions.requestDelete(target.id, { useMultiSelection: false }),
@@ -827,8 +854,9 @@ function onContextMenuSelect(id) {
 
 function onActionSheetSelect(item) {
   if (!item || item.divider || item.disabled) return
-  const node = actionSheetNode.value
-  handleMenuAction(item.id, node)
+  const sheet = actionSheetNode.value
+  // 根抽屉没有真实节点：传 null 让根级动作（新建 / 导入）落到工作区根
+  handleMenuAction(item.id, sheet?.isRoot ? null : sheet)
 }
 
 // ---- 移动端长按呼出 Action Sheet
@@ -881,6 +909,48 @@ function onRowPointerMove(event) {
 
 function onRowPointerUpOrCancel() {
   clearLongPressTimer()
+}
+
+// ---- 文件树空白处长按（触屏）：选中根目录并弹出根级动作抽屉
+
+let treeBlankTimer = 0
+let treeBlankStart = null
+
+function clearTreeBlankPress() {
+  if (treeBlankTimer) {
+    window.clearTimeout(treeBlankTimer)
+    treeBlankTimer = 0
+  }
+  treeBlankStart = null
+}
+
+function onTreePointerDown(event) {
+  if (!isTouch.value || event.pointerType === 'mouse') return
+  if (event.target instanceof Element && event.target.closest('.tree-item__row, .create-row, button, input')) return
+  clearTreeBlankPress()
+  treeBlankStart = { x: event.clientX, y: event.clientY }
+  treeBlankTimer = window.setTimeout(() => {
+    treeBlankTimer = 0
+    treeBlankStart = null
+    suppressNextRowClick = true
+    window.setTimeout(() => {
+      suppressNextRowClick = false
+    }, 350)
+    openRootActionSheet()
+  }, LONG_PRESS_MS)
+}
+
+function onTreeBlankPointerMove(event) {
+  if (!treeBlankTimer || !treeBlankStart) return
+  const dx = event.clientX - treeBlankStart.x
+  const dy = event.clientY - treeBlankStart.y
+  if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE) {
+    clearTreeBlankPress()
+  }
+}
+
+function onTreeBlankPointerEnd() {
+  clearTreeBlankPress()
 }
 
 // ---- 行内重命名
@@ -1060,7 +1130,7 @@ async function onRowDrop(event, row) {
 
 function onTreeDragOver(event) {
   if (!dragSourceId.value || isTouch.value || isSearching.value) return
-  if (event.target instanceof Element && event.target.closest('.nfw-row')) return
+  if (event.target instanceof Element && event.target.closest('.tree-item__row')) return
   const sourceNode = getNodeById(dragSourceId.value)
   if (!sourceNode || !canMoveNodeTo(sourceNode, '/')) {
     if (dropTargetId.value === 'root') dropTargetId.value = null
@@ -1079,7 +1149,7 @@ function onTreeDragLeave(event) {
 
 async function onTreeDrop(event) {
   if (!dragSourceId.value || isTouch.value || isSearching.value) return
-  if (event.target instanceof Element && event.target.closest('.nfw-row')) return
+  if (event.target instanceof Element && event.target.closest('.tree-item__row')) return
   const sourceNode = getNodeById(dragSourceId.value)
   dragSourceId.value = null
   dropTargetId.value = null
@@ -1568,6 +1638,7 @@ onBeforeUnmount(() => {
   stopBackActionSheet()
   stopBackMobilePreview()
   clearLongPressTimer()
+  clearTreeBlankPress()
   clearTimeout(previewTimer)
   clearTimeout(copiedTimer)
 })
@@ -1595,56 +1666,6 @@ defineExpose({
       :aria-label="t('explorer.workbench.title')"
       tabindex="-1"
     >
-      <!-- 顶部页头：固定 38px，带 1px 底部细分隔线 -->
-      <header class="nfw-header">
-        <div class="nfw-search">
-          <AppIcon name="search" :size="14" class="nfw-search__icon" />
-          <input
-            ref="searchInputRef"
-            v-model="searchQuery"
-            type="text"
-            class="nfw-search__input"
-            :placeholder="t('explorer.search.placeholder')"
-            :aria-label="t('explorer.search.placeholder')"
-            autocomplete="off"
-            spellcheck="false"
-            @focus="onSearchFocus"
-            @keydown="onSearchKeydown"
-          />
-          <button
-            v-if="searchQuery"
-            type="button"
-            class="nfw-search__clear"
-            :title="t('app.cancel')"
-            :aria-label="t('app.cancel')"
-            @click="searchQuery = ''; searchInputRef?.focus()"
-          >
-            <AppIcon name="close" :size="12" />
-          </button>
-        </div>
-
-        <div class="nfw-header__actions">
-          <button
-            type="button"
-            class="nfw-icon-btn"
-            :title="t('explorer.menu.newFile')"
-            :aria-label="t('explorer.menu.newFile')"
-            @click="startCreate('file')"
-          >
-            <AppIcon name="file-plus" :size="isTouch ? 18 : 15" />
-          </button>
-          <button
-            type="button"
-            class="nfw-icon-btn"
-            :title="t('explorer.menu.newFolder')"
-            :aria-label="t('explorer.menu.newFolder')"
-            @click="startCreate('directory')"
-          >
-            <AppIcon name="folder-plus" :size="isTouch ? 18 : 15" />
-          </button>
-        </div>
-      </header>
-
       <!-- 第一段：单行横向可滚动已打开标签胶囊条 -->
       <div
         class="nfw-tabs"
@@ -1703,6 +1724,56 @@ defineExpose({
         </span>
       </div>
 
+      <!-- 顶部页头：固定 38px，带 1px 底部细分隔线（2026-12-17 移到标签轨下方） -->
+      <header class="nfw-header">
+        <div class="nfw-search">
+          <AppIcon name="search" :size="14" class="nfw-search__icon" />
+          <input
+            ref="searchInputRef"
+            v-model="searchQuery"
+            type="text"
+            class="nfw-search__input"
+            :placeholder="t('explorer.search.placeholder')"
+            :aria-label="t('explorer.search.placeholder')"
+            autocomplete="off"
+            spellcheck="false"
+            @focus="onSearchFocus"
+            @keydown="onSearchKeydown"
+          />
+          <button
+            v-if="searchQuery"
+            type="button"
+            class="nfw-search__clear"
+            :title="t('app.cancel')"
+            :aria-label="t('app.cancel')"
+            @click="searchQuery = ''; searchInputRef?.focus()"
+          >
+            <AppIcon name="close" :size="12" />
+          </button>
+        </div>
+
+        <div class="nfw-header__actions">
+          <button
+            type="button"
+            class="nfw-icon-btn"
+            :title="t('explorer.menu.newFile')"
+            :aria-label="t('explorer.menu.newFile')"
+            @click="startCreate('file')"
+          >
+            <AppIcon name="file-plus" :size="isTouch ? 18 : 15" />
+          </button>
+          <button
+            type="button"
+            class="nfw-icon-btn"
+            :title="t('explorer.menu.newFolder')"
+            :aria-label="t('explorer.menu.newFolder')"
+            @click="startCreate('directory')"
+          >
+            <AppIcon name="folder-plus" :size="isTouch ? 18 : 15" />
+          </button>
+        </div>
+      </header>
+
       <!-- 主体容器：第二段（文件树/搜索） + 分隔条 + 第三段（只读代码预览） -->
       <div ref="bodyRef" class="nfw-body" :class="{ 'is-resizing': resizingPreview }">
         <!-- 第二段：100% 宽度文件树 / 扁平模糊搜索结果 -->
@@ -1714,6 +1785,10 @@ defineExpose({
           tabindex="0"
           :aria-label="t('app.sidebar.explorer')"
           @contextmenu="onTreeContextMenu"
+          @pointerdown="onTreePointerDown"
+          @pointermove="onTreeBlankPointerMove"
+          @pointerup="onTreeBlankPointerEnd"
+          @pointercancel="onTreeBlankPointerEnd"
           @dragover="onTreeDragOver"
           @dragleave="onTreeDragLeave"
           @drop="onTreeDrop"
@@ -1721,19 +1796,21 @@ defineExpose({
           <!-- 根目录行内新建 -->
           <div
             v-if="creating.active && creating.targetId === 'root'"
-            class="nfw-create-row"
+            class="create-row"
+            :class="{ 'create-row--dir': creating.type !== 'file' }"
             :style="{ '--depth': 0 }"
           >
             <AppIcon
-              :name="creating.type === 'file' ? 'file' : 'folder'"
-              :size="14"
-              class="nfw-create-row__icon"
+              v-if="creating.type === 'file'"
+              name="file"
+              :size="15"
+              class="create-row__icon"
             />
             <input
               ref="createInputRef"
               v-model="creating.value"
               type="text"
-              class="nfw-create-row__input"
+              class="create-row__input"
               :placeholder="creating.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
               @keydown="onCreateKeydown"
               @blur="onCreateBlur"
@@ -1741,7 +1818,8 @@ defineExpose({
           </div>
           <p
             v-if="creating.active && creating.targetId === 'root' && creating.error"
-            class="nfw-create-row__error"
+            class="create-row__error"
+            :style="{ '--depth': 0 }"
           >
             {{ creating.error }}
           </p>
@@ -1749,12 +1827,12 @@ defineExpose({
           <template v-if="displayRows.length">
             <template v-for="row in displayRows" :key="row.id">
               <div
-                class="nfw-row"
+                class="tree-item__row"
                 :class="{
+                  'tree-item__row--dir': row.isDir,
                   'is-selected': highlightedId === row.id,
-                  'is-dir': row.isDir,
                   'is-open-tab': !row.isDir && openTabSet.has(row.id),
-                  'is-dragging': dragSourceId === row.id,
+                  'tree-item__row--dragging': dragSourceId === row.id,
                   'is-drop-target': dropTargetId === row.id,
                   'is-renaming': renaming.id === row.id,
                 }"
@@ -1778,25 +1856,25 @@ defineExpose({
                 @mousedown.middle.prevent
                 @auxclick.middle.prevent="onRowMiddleClick(row)"
               >
-                <span v-if="!isSearching" class="nfw-row__chevron" aria-hidden="true">
+                <span v-if="row.isDir" class="tree-item__arrow" aria-hidden="true">
                   <AppIcon
-                    v-if="row.isDir"
                     :name="row.expanded ? 'chevron' : 'chevron-right'"
-                    :size="12"
+                    :size="14"
                   />
                 </span>
                 <AppIcon
-                  :name="row.isDir ? (row.expanded ? 'folder-open' : 'folder') : fileIconName(row.node.name)"
-                  :size="14"
-                  class="nfw-row__icon"
-                  :class="row.isDir ? 'is-folder' : `is-${fileIconName(row.node.name)}`"
+                  v-if="!row.isDir"
+                  :name="fileIconName(row.node.name)"
+                  :size="15"
+                  class="tree-item__icon"
+                  :class="`is-${fileIconName(row.node.name)}`"
                 />
                 <input
                   v-if="renaming.id === row.id"
                   ref="renameInputRef"
                   v-model="renaming.value"
                   type="text"
-                  class="nfw-rename-input"
+                  class="tree-item__input"
                   autocomplete="off"
                   spellcheck="false"
                   @click.stop
@@ -1805,29 +1883,18 @@ defineExpose({
                   @blur="onRenameBlur"
                 />
                 <template v-else>
-                  <span class="nfw-row__name">{{ row.node.name }}</span>
+                  <span class="tree-item__label">{{ row.node.name }}</span>
                   <AppIcon
                     v-if="!row.isDir && isSolvedNode(row.node)"
                     name="check"
                     :size="12"
-                    class="nfw-row__solved"
+                    class="tree-item__solved"
                     aria-hidden="true"
                   />
                   <span v-if="isSearching && row.parentPath !== '/'" class="nfw-row__path">
                     {{ row.parentPath }}
                   </span>
                 </template>
-
-                <button
-                  v-if="isTouch && row.isDir && renaming.id !== row.id"
-                  type="button"
-                  class="nfw-row__more-btn"
-                  :title="t('explorer.workbench.moreActions')"
-                  :aria-label="`${t('explorer.workbench.moreActions')}: ${row.node.name}`"
-                  @click.stop="openActionSheet(row.node)"
-                >
-                  <span class="nfw-dots" aria-hidden="true">···</span>
-                </button>
 
                 <div
                   v-if="!row.isDir && !isTouch && renaming.id !== row.id"
@@ -1860,29 +1927,42 @@ defineExpose({
                 </div>
               </div>
 
-              <p v-if="renaming.id === row.id && renaming.error" class="nfw-create-row__error">
+              <p
+                v-if="renaming.id === row.id && renaming.error"
+                class="tree-item__error"
+                :style="{ '--depth': isSearching ? 0 : row.depth }"
+              >
                 {{ renaming.error }}
               </p>
 
               <!-- 目录内行内新建 -->
               <template v-if="creating.active && creating.targetId === row.id">
-                <div class="nfw-create-row" :style="{ '--depth': creating.depth }">
+                <div
+                  class="create-row"
+                  :class="{ 'create-row--dir': creating.type !== 'file' }"
+                  :style="{ '--depth': creating.depth }"
+                >
                   <AppIcon
-                    :name="creating.type === 'file' ? 'file' : 'folder'"
-                    :size="14"
-                    class="nfw-create-row__icon"
+                    v-if="creating.type === 'file'"
+                    name="file"
+                    :size="15"
+                    class="create-row__icon"
                   />
                   <input
                     ref="createInputRef"
                     v-model="creating.value"
                     type="text"
-                    class="nfw-create-row__input"
+                    class="create-row__input"
                     :placeholder="creating.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
                     @keydown="onCreateKeydown"
                     @blur="onCreateBlur"
                   />
                 </div>
-                <p v-if="creating.error" class="nfw-create-row__error">
+                <p
+                  v-if="creating.error"
+                  class="create-row__error"
+                  :style="{ '--depth': creating.depth }"
+                >
                   {{ creating.error }}
                 </p>
               </template>
@@ -2084,17 +2164,21 @@ defineExpose({
           class="nfw-sheet"
           role="dialog"
           aria-modal="true"
-          :aria-label="actionSheetNode.name"
+          :aria-label="actionSheetTitle"
         >
           <header class="nfw-sheet__head">
             <AppIcon
-              :name="actionSheetNode.type === 'directory' ? 'folder' : fileIconName(actionSheetNode.name)"
+              :name="
+                actionSheetNode.isRoot || actionSheetNode.type === 'directory'
+                  ? 'folder'
+                  : fileIconName(actionSheetNode.name)
+              "
               :size="16"
               class="nfw-sheet__icon"
             />
             <div class="nfw-sheet__meta">
-              <div class="nfw-sheet__title">{{ actionSheetNode.name }}</div>
-              <div class="nfw-sheet__path">{{ actionSheetNode.path }}</div>
+              <div class="nfw-sheet__title">{{ actionSheetTitle }}</div>
+              <div class="nfw-sheet__path">{{ actionSheetNode.isRoot ? '/' : actionSheetNode.path }}</div>
             </div>
             <button
               type="button"
@@ -2142,7 +2226,7 @@ defineExpose({
           v-for="dest in moveDestinations"
           :key="dest.id"
           type="button"
-          class="nfw-row nfw-move__item"
+          class="tree-item__row nfw-move__item"
           :class="{ 'is-selected': moveSelectedId === dest.id }"
           :style="{ '--depth': dest.depth }"
           :disabled="dest.disabled"
@@ -2150,8 +2234,8 @@ defineExpose({
           :aria-selected="moveSelectedId === dest.id"
           @click="selectMoveDestination(dest)"
         >
-          <AppIcon name="folder" :size="14" class="nfw-row__icon" />
-          <span class="nfw-row__name">{{ dest.name }}</span>
+          <AppIcon name="folder" :size="15" class="tree-item__icon" />
+          <span class="tree-item__label">{{ dest.name }}</span>
           <span v-if="dest.isCurrent" class="nfw-row__path nfw-move__current">
             {{ t('explorer.workbench.moveCurrent') }}
           </span>
@@ -2177,6 +2261,8 @@ defineExpose({
     </AppDialog>
   </div>
 </template>
+
+<style scoped src="../styles/file-tree.css"></style>
 
 <style scoped>
 .nfw-scrim {
@@ -2501,47 +2587,36 @@ defineExpose({
   user-select: none;
 }
 
-.nfw-row {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 28px;
-  padding-left: calc(var(--depth, 0) * 14px + 6px);
-  padding-right: 6px;
-  border-radius: 6px;
-  font-size: 13px;
-  color: var(--text);
-  cursor: pointer;
-  user-select: none;
+/* 目录范围参考线：与宽屏 FileTreeItem 的 `.tree-item__children::before` 同一套几何与色标
+   （x 从父行箭头中心 16px 起，层间距 10px，颜色 --tree-guide）。窄屏是扁平行列表、没有
+   嵌套容器，于是让每行自画其祖先各层的竖线：共 `--depth` 条，相邻行首尾相接成连续线；
+   depth 0 的行 width 0，自然不画。 */
+.nfw-tree .tree-item__row,
+.nfw-tree .create-row {
+  position: relative;
 }
 
-:where(html.is-hoverable) .nfw-row:hover {
-  background: var(--bg-hover-soft);
+.nfw-tree .tree-item__row::before,
+.nfw-tree .create-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 16px;
+  width: calc(var(--depth, 0) * 10px);
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--tree-guide) 0 1px,
+    transparent 1px 10px
+  );
+  pointer-events: none;
 }
 
-.nfw-row.is-selected {
+/* 工作台选中态（蓝色代表当前预览 / 二次轻点的目标，见 LAYOUT_SPEC §4.2）：
+   行底用 accent-face 覆盖共用行的悬停 / 选中底色。 */
+html .nfw-tree .tree-item__row.is-selected,
+html .nfw-move__list .tree-item__row.is-selected {
   background: var(--accent-face);
-}
-
-.nfw-row__chevron {
-  flex: 0 0 14px;
-  width: 14px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-faint);
-}
-
-.nfw-row__icon {
-  flex: 0 0 auto;
-}
-
-.nfw-row__name {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .nfw-row__path {
@@ -2565,12 +2640,12 @@ defineExpose({
   transition: opacity 0.1s ease;
 }
 
-.nfw-row.is-selected .nfw-row__actions,
-.nfw-row:focus-within .nfw-row__actions {
+.tree-item__row.is-selected .nfw-row__actions,
+.tree-item__row:focus-within .nfw-row__actions {
   opacity: 1;
 }
 
-:where(html.is-hoverable) .nfw-row:hover .nfw-row__actions {
+:where(html.is-hoverable) .tree-item__row:hover .nfw-row__actions {
   opacity: 1;
 }
 
@@ -2603,64 +2678,29 @@ defineExpose({
   background: var(--accent-face-soft);
 }
 
-/* 文件类型图标着色（与 FileTreeItem / EditorTabs 共享 base.css 令牌） */
-.is-cpp {
+/* 页签图标沿用文件树的语言色标（行图标由共用 file-tree.css 的 .tree-item__icon.is-* 着色） */
+.nfw-tab__icon.is-cpp {
   color: var(--icon-cpp);
 }
 
-.is-header {
+.nfw-tab__icon.is-header {
   color: var(--icon-code);
 }
 
-.is-python {
+.nfw-tab__icon.is-python {
   color: var(--icon-python);
 }
 
-.is-markdown {
+.nfw-tab__icon.is-markdown {
   color: var(--icon-markdown);
 }
 
-.is-file,
-.is-folder {
+.nfw-tab__icon.is-file {
   color: var(--text-dim);
 }
 
-.is-codeforces {
+.nfw-tab__icon.is-codeforces {
   color: var(--icon-codeforces);
-}
-
-/* 行内新建 */
-.nfw-create-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding-left: calc(var(--depth, 0) * 14px + 24px);
-  padding-right: 8px;
-}
-
-.nfw-create-row__icon {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-}
-
-.nfw-create-row__input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  background: var(--bg-input);
-  color: var(--text);
-  font: 400 13px/20px var(--font-mono, ui-monospace, monospace);
-  outline: none;
-}
-
-.nfw-create-row__error {
-  margin: 2px 10px 4px 28px;
-  font-size: 12px;
-  color: var(--fail);
 }
 
 /* ------------------------------------------------- 分隔条与折叠开关 */
@@ -2883,8 +2923,22 @@ defineExpose({
   flex-direction: column;
   align-items: stretch;
   justify-content: stretch;
-  background: var(--bg-sidebar-solid);
+  overflow: hidden;
+  /* 手机端工作台作为岛：复用宽屏侧栏岛（.pane--tests）的岛面 / 圆角 / 外影 / 岛沿 */
+  border-radius: var(--island-radius);
+  background: var(--bg-sidebar);
+  box-shadow: var(--island-ambient, none);
   touch-action: auto;
+}
+
+.nfw-scrim.is-mobile::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: var(--island-radius);
+  box-shadow: var(--island-rim);
 }
 
 .nfw-scrim.is-mobile .nfw-card {
@@ -2971,67 +3025,29 @@ defineExpose({
 }
 
 .nfw-scrim.is-coarse .nfw-tree {
-  padding: 4px 6px max(12px, env(safe-area-inset-bottom, 0px));
+  /* 底部多留一段可滚出的空白（2026-12-17）：触屏长按空白区可呼出根目录抽屉，
+     列表再长也能向下滚出一块空白热区，不会被最后一行顶死。
+     scroll-padding-bottom 不跟着加，避免滚入视野时把行多推高 96px。 */
+  padding: 4px 6px calc(max(12px, env(safe-area-inset-bottom, 0px)) + 96px);
   scroll-padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
 }
 
 .nfw-scrim.is-mobile .nfw-tree {
-  padding: 4px 6px 12px;
+  padding: 4px 6px calc(12px + 96px);
   scroll-padding-bottom: 12px;
 }
 
-.nfw-scrim.is-coarse .nfw-row,
-.nfw-move__list .nfw-row {
-  position: relative;
-  height: var(--tree-row-h, 36px);
-  min-height: var(--tree-row-h, 36px);
-  margin: 0;
-  gap: 6px;
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-left: calc(var(--depth, 0) * 14px + 6px);
-  padding-right: 8px;
-  border-radius: 6px;
-  font-size: var(--font-size-body, 14px);
+/* 触控密度：行高 / 字号 / 输入框字号由共用 file-tree.css 按 --tree-row-h / --font-size-* 消费；
+   这里只补触屏输入框的高度与 16px 防缩放，以及粗指针下保留工作台的蓝色选中框。 */
+.nfw-scrim.is-coarse .tree-item__input,
+.nfw-scrim.is-coarse .create-row__input {
+  height: 30px;
+  font-size: max(16px, var(--font-size-input, 16px));
 }
 
-.nfw-scrim.is-coarse .nfw-row::before,
-.nfw-move__list .nfw-row::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 12px;
-  width: calc(var(--depth, 0) * 14px);
-  background-image: repeating-linear-gradient(
-    to right,
-    var(--border-faint) 0 1px,
-    transparent 1px 14px
-  );
-  pointer-events: none;
-}
-
-.nfw-scrim.is-coarse .nfw-row.is-selected,
-.nfw-move__list .nfw-row.is-selected {
+html[data-input='coarse'] .nfw-tree .tree-item__row.is-selected,
+html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-
-.nfw-scrim.is-coarse .nfw-row__actions {
-  display: none;
-}
-
-.nfw-scrim.is-coarse .nfw-create-row {
-  height: var(--tree-row-h, 36px);
-  min-height: var(--tree-row-h, 36px);
-  margin: 0;
-  padding-top: 0;
-  padding-bottom: 0;
-  padding-left: calc(var(--depth, 0) * 14px + 24px);
-}
-
-.nfw-scrim.is-coarse .nfw-create-row__input {
-  min-height: 30px;
-  font-size: var(--font-size-input, 16px);
 }
 
 .nfw-scrim.is-coarse .nfw-preview {
@@ -3115,72 +3131,21 @@ defineExpose({
   padding: 0 12px;
 }
 
-/* ------------------------------------------------- 行内重命名、已通过标记、拖拽反馈与文件夹 ··· */
+/* ------------------------------------------------- 拖拽落点反馈 */
 
-.nfw-row.is-dragging {
-  opacity: 0.45;
+.nfw-tree .tree-item__row.is-drop-target {
+  background: var(--bg-drop);
+  border-radius: 4px;
 }
 
-.nfw-row.is-drop-target {
-  background: color-mix(in srgb, var(--accent) 18%, transparent);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+:where(html.is-hoverable) .nfw-tree .tree-item__row.is-drop-target:hover {
+  background: var(--bg-drop);
+  border-radius: 4px;
 }
 
 .nfw-tree.is-drop-root {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-  border-radius: 6px;
-}
-
-.nfw-row__solved {
-  flex: 0 0 auto;
-  color: var(--ok);
-}
-
-.nfw-rename-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 22px;
-  padding: 0 6px;
-  border: 1px solid var(--accent);
+  background: var(--bg-drop-root);
   border-radius: 4px;
-  background: var(--bg-input);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-
-.nfw-scrim.is-coarse .nfw-rename-input {
-  height: 30px;
-  font-size: max(16px, var(--font-size-input, 16px));
-}
-
-.nfw-row__more-btn {
-  flex: 0 0 auto;
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-}
-
-.nfw-row__more-btn:active {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.nfw-dots {
-  font-size: 16px;
-  line-height: 1;
-  letter-spacing: 1px;
-  font-weight: 600;
 }
 
 /* ------------------------------------------------- 移动端底部 Action Sheet */
@@ -3209,6 +3174,10 @@ defineExpose({
   box-shadow: var(--shadow-float);
   padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
   overflow: hidden;
+  /* 长按文件行呼出抽屉时，指针 / 手指可能还按在屏幕上：禁止选中抽屉里的标题、路径与菜单文案 */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   animation: nfw-sheet-up 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -3309,9 +3278,8 @@ defineExpose({
 }
 
 /* ------------------------------------------------- 移动端「移动到…」目录选择器
-   目录行复用文件树的 .nfw-row（触控尺寸 / 缩进参考线的规则见上方
-   `.nfw-scrim.is-coarse .nfw-row, .nfw-move__list .nfw-row` 那几条），
-   这里只保留下拉列表容器、按钮原生样式重置与「当前目录」标记。 */
+   目录行直接复用文件树共用的 .tree-item__row / .tree-item__label 样式（见
+   styles/file-tree.css），这里只保留下拉列表容器、按钮原生样式重置与「当前目录」标记。 */
 
 .nfw-move__subtitle {
   font: 400 11.5px/16px var(--font-mono, ui-monospace, monospace);
@@ -3326,8 +3294,8 @@ defineExpose({
   overscroll-behavior: contain;
 }
 
-/* 把 <button> 还原成 .nfw-row 期望的普通行：去掉原生边框 / 底色 / 居中，字体继承文件树。
-   其余高度、内边距、缩进步长、悬停与选中底色全部来自 .nfw-row。 */
+/* 把 <button> 还原成 .tree-item__row 期望的普通行：去掉原生边框 / 底色 / 居中，字体继承文件树。
+   其余高度、内边距、缩进步长、悬停与选中底色全部来自共用 file-tree.css。 */
 .nfw-move__item {
   width: 100%;
   border: none;

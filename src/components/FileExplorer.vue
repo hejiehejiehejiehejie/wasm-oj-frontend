@@ -1382,6 +1382,15 @@ defineExpose({
   cursor: pointer;
 }
 
+/* 触屏宽屏（coarse + desktop-wide）：页头这两颗新建钮退回鼠标端的 28px。
+   `--ctrl-h` 在 coarse 下是 44px（给窄屏 / 移动端留的触控热区），但宽屏侧栏页头
+   里的面板胶囊、设置钮都是 26px 的紧凑尺寸，只有这两颗跟着 44px 会大出一截、
+   把页头撑得空荡。窄屏 / 移动端的文件面板走 NarrowFileWorkbench，不经过这里。 */
+:where(html[data-input='coarse'][data-layout='desktop-wide']) .explorer__btn {
+  min-width: 28px;
+  min-height: 28px;
+}
+
 :where(html.is-hoverable) .explorer__btn:hover {
   background: var(--bg-control-hover);
   color: var(--text);
@@ -1451,23 +1460,8 @@ defineExpose({
   height: 0;
 }
 
-/* 双套视觉密度 Token（LAYOUT_SPEC §4.4）：文件树行高与字号统一消费 CSS 变量，
-   确保 fine 鼠标端 24px 紧凑排布，coarse 触控端 30px 热区且输入框 >= 16px。 */
-.explorer__tree :deep(.tree-item__row),
-.explorer__tree :deep(.create-row) {
-  min-height: var(--tree-row-h);
-  height: var(--tree-row-h);
-}
-
-.explorer__tree :deep(.tree-item__label) {
-  font-size: var(--font-size-body);
-}
-
-.explorer__tree :deep(.tree-item__input),
-.explorer__tree :deep(.create-row__input) {
-  font-size: var(--font-size-input);
-}
-
+/* 行高、字号与输入框密度统一由共享样式 styles/file-tree.css 按 CSS Token 提供
+   （LAYOUT_SPEC §4.4）；这里不再重复覆盖。 */
 /* 焦点收进树容器（= 焦点落在「根」上，见 onTreePointerDown）时**不画焦点圈**。
    那一刻屏幕上没有任何一行是高亮的，沿整块树套一圈蓝框既是噪声、又会被读成「根这个节点
    被选中了」。容器上的焦点只是键盘作用域的记账，真正的焦点指示由行自己的选中态承担

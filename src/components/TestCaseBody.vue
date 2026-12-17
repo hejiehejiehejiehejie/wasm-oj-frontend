@@ -1253,12 +1253,12 @@ defineExpose({ syncHeight })
   color: inherit;
 }
 
-/* 空输出 / 运行中提示：UI 字体 + 低对比前景，与等宽数据清晰分层 */
+/* 空输出 / 运行中提示：UI 字体 + --text-faint 前景，与等宽数据清晰分层且可读 */
 .out.is-empty,
 .out.is-empty.is-hint {
   font-family: var(--ui-font);
   font-size: 12px;
-  color: var(--io-empty);
+  color: var(--text-faint);
   opacity: 1;
 }
 

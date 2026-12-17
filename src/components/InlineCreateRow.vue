@@ -83,48 +83,4 @@ onBeforeUnmount(() => {
   </p>
 </template>
 
-<style scoped>
-.create-row {
-  display: flex;
-  align-items: center;
-  height: 24px;
-  /* 与 FileTreeItem 的行用同一套缩进公式（--depth 是模板给的无单位层数） */
-  padding-left: calc(var(--depth, 0) * 10px + 8px);
-}
-
-.create-row__icon {
-  flex: 0 0 auto;
-  /* 与 FileTreeItem 的 .tree-item__icon 取同一组值（左侧 3px 小缝 + 右侧 2px）：
-     新建行的输入框左边缘才会跟树里的名字对齐 */
-  margin-left: 3px;
-  margin-right: 2px;
-}
-
-/* 新建文件夹那行没有图标（树里的文件夹也没有），补一道缝，让输入框落到文件夹名所在的那一列。
-   20px = 折角箭头槽 16px + 4px —— 树里文件夹名就是从这个位置起的。 */
-.create-row--dir .create-row__input {
-  margin-left: 20px;
-}
-
-.create-row__input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 22px;
-  margin-right: 8px;
-  padding: 0 6px;
-  background: var(--bg-input);
-  border: 1px solid var(--accent);
-  border-radius: 4px;
-  color: var(--text);
-  font: 400 13px/20px var(--font-mono, ui-monospace, monospace);
-}
-
-.create-row__error {
-  margin: 2px 8px 2px 0;
-  /* 对齐输入框左侧（文件行的图标 15px + 5px 间距；文件夹行是同宽的一道缝）；28px = 8px 基准 + 20px */
-  padding-left: calc(var(--depth, 0) * 10px + 28px);
-  color: var(--danger-text);
-  font-size: 11px;
-  line-height: 16px;
-}
-</style>
+<style scoped src="../styles/file-tree.css"></style>

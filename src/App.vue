@@ -70,20 +70,30 @@ import { markSolvedBySubmission } from './services/solvedIndex.js'
 import { modelManager } from './services/monaco/modelManager.js'
 import {
   PANES_STORAGE_KEY,
+  TESTS_COLLAPSE_PX,
+  TESTS_EXPAND_PX,
+  TESTS_RAIL_PX,
   closeEmptyPane,
   closeTestsPane,
   collapseTestsPane,
   editorLeaves,
   enablePanesPersistence,
+  expandTestsPane,
   fileTabs,
   focusedLeaf,
   hasTestsPane,
   leaves,
   openTestsPane,
   paneOf,
+  rememberTestsRatio,
+  resetRatio,
+  resetTestsRail,
   restorePanes,
+  setRatio,
   splitPane,
+  testsPaneSide,
   testsRail,
+  testsSplitInfo,
 } from './services/editorPanes.js'
 import {
   MD_VIEW_SHORTCUT,
@@ -116,7 +126,14 @@ import { editorSettings, updateEditorSettings } from './services/editorSettings.
 import './services/ambientSettings.js'
 import { isFullscreen } from './composables/useSystemStatus.js'
 import { testsGuideLayout } from './services/testsGuide.js'
-import { testsPaneDragSource, testsPaneDragging } from './services/testsPaneDrag.js'
+import {
+  beginTestsPaneDrag,
+  testsDrop,
+  testsDropCurrent,
+  testsDropLabel,
+  testsPaneDragSource,
+  testsPaneDragging,
+} from './services/testsPaneDrag.js'
 import {
   MIN_NARROW_TESTS_HEIGHT,
   flipPanelPosition,
@@ -418,14 +435,173 @@ const running = ref(false)
  * 落在卡的内部，读起来仍是「一张大卡里画了几条分割线」。
  * 判据取自布局真源（editorPanes 的叶子数），不另存一份状态。
  */
-const paneSplit = computed(
-  () => (layoutMode.value === 'desktop-wide' ? leaves().length : editorLeaves().length) > 1,
-)
+const paneSplit = computed(() => {
+  if (layoutMode.value !== 'desktop-wide') return editorLeaves().length > 1
+  // 底部横跨的评测岛已提升到 .workspace 外层（见 wideBottomTests），编辑网格里只剩代码窗格：
+  // 此时「编辑区是否分屏」只数代码叶子，别把评测叶算进去（否则单窗格会被误套 is-split）。
+  return (wideBottomTests.value ? editorLeaves().length : leaves().length) > 1
+})
 /**
  * 评测样例是否已移出为编辑区窗格（单活：此时侧栏那页只显示占位，不再挂第二份 TestPanel）。
  * 真源仍是布局树，这里只是让模板与 runAll 读得到同一个响应式结论。
  */
 const testsPaneOpen = computed(() => hasTestsPane())
+
+/* ------------------------------------------------- 底部横跨评测岛升格到工作区最外层
+   底部横跨态（testsPaneSide() === 'bottom'）的评测岛不再画在编辑网格最下方一格：
+   那一格只够到编辑区宽度，侧栏还会一路顶到底。现在改为 .workspace 的绝对定位子项，
+   贴工作区底部、横跨侧栏与编辑区全宽；同时 .workspace 用 padding-bottom 让出同高的
+   内容区，上方所有岛自然收缩到它上方。布局树一个字段都不动（比例、折叠、换边与存档
+   全照旧），只是渲染位置从 EditorPaneGrid 挪到这里。 */
+const wideBottomTests = computed(
+  () =>
+    layoutMode.value === 'desktop-wide' &&
+    testsPaneOpen.value &&
+    !testsRail.floating &&
+    testsPaneSide() === 'bottom',
+)
+
+const wideBottomInfo = computed(() => {
+  if (!wideBottomTests.value) return null
+  const info = testsSplitInfo()
+  return info && info.axis === 'y' ? info : null
+})
+
+/** 评测岛占可分配高度的比例（0–1；布局树里 ratio 始终是 a 支占比） */
+const wideBottomShare = computed(() => {
+  const info = wideBottomInfo.value
+  if (!info) return 0
+  return Math.min(0.98, Math.max(0.02, info.testsIsA ? info.ratio : 1 - info.ratio))
+})
+
+/** 工作区实测尺寸（只供横跨评测岛的像素高度与拖拽换算用） */
+const wideBottomMetrics = ref({ height: 0, padTop: 0, gap: 6 })
+const wideBottomHeightPx = computed(() => {
+  if (!wideBottomTests.value) return 0
+  const { height, padTop, gap } = wideBottomMetrics.value
+  const avail = height - padTop * 2 - gap
+  if (!(avail > 0)) return 0
+  return avail * wideBottomShare.value
+})
+
+/** 工作区能分给「上方岛 + 缝 + 横跨评测岛」的净高（不含上下留白与一道 island-gap） */
+function wideBottomAvailable() {
+  const { height, padTop, gap } = wideBottomMetrics.value
+  return Math.max(1, height - padTop * 2 - gap)
+}
+
+function syncWideBottomMetrics() {
+  const surface = workspace.value
+  if (!surface) return
+  const rect = surface.getBoundingClientRect()
+  const style = getComputedStyle(surface)
+  const padTop = Number.parseFloat(style.paddingTop) || 0
+  // --island-gap 会被 pxtorem 转成 rem，computed 值未必是 px：按单位还原
+  const rawGap = style.getPropertyValue('--island-gap').trim()
+  let gap = 6
+  const gapNumber = Number.parseFloat(rawGap)
+  if (Number.isFinite(gapNumber)) {
+    gap = rawGap.endsWith('rem')
+      ? gapNumber * (Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16)
+      : gapNumber
+  }
+  const next = { height: rect.height, padTop, gap }
+  const prev = wideBottomMetrics.value
+  if (prev.height !== next.height || prev.padTop !== next.padTop || prev.gap !== next.gap) {
+    wideBottomMetrics.value = next
+  }
+}
+
+/** 横跨评测岛上沿的分割条：拖动调整高度，向下拖到阈值收回浮岛（与网格内旧分割条同口径） */
+const wideTestsResizing = ref(false)
+
+function beginWideTestsResize(event) {
+  if (event.button !== 0) return
+  if (!wideBottomInfo.value) return
+  const surface = workspace.value
+  if (!surface) return
+  event.preventDefault()
+  syncWideBottomMetrics()
+  const metrics = wideBottomMetrics.value
+  const avail = wideBottomAvailable()
+  const contentTop = surface.getBoundingClientRect().top + metrics.padTop
+  const pointerId = event.pointerId
+  rememberTestsRatio()
+  wideTestsResizing.value = true
+  document.body.style.cursor = 'row-resize'
+  document.body.style.userSelect = 'none'
+
+  const move = (moveEvent) => {
+    if (moveEvent.pointerId !== pointerId) return
+    if (moveEvent.buttons === 0) {
+      stop(moveEvent)
+      return
+    }
+    const topShare = Math.min(1, Math.max(0, (moveEvent.clientY - contentTop - metrics.gap / 2) / avail))
+    const bottomShare = 1 - topShare
+    const bottomPx = bottomShare * avail
+    const collapsePx = Math.max(
+      TESTS_RAIL_PX + 8,
+      Math.min(TESTS_COLLAPSE_PX, avail * 0.35),
+    )
+    const expandPx = Math.max(collapsePx + 24, Math.min(TESTS_EXPAND_PX, avail * 0.5))
+    const info = testsSplitInfo()
+    if (testsRail.collapsed) {
+      if (bottomPx < expandPx) return
+      // 折叠时 tests 叶已摘掉；按根 split 重新展开，新叶在 b 支（底部）
+      expandTestsPane({ ratio: topShare })
+      return
+    }
+    if (!info || info.axis !== 'y') return
+    if (bottomPx <= collapsePx) {
+      collapseTestsPane()
+      return
+    }
+    const ratio = info.testsIsA ? bottomShare : topShare
+    setRatio(info.splitId, ratio)
+  }
+
+  const stop = (upEvent) => {
+    if (upEvent?.pointerId != null && upEvent.pointerId !== pointerId) return
+    wideTestsResizing.value = false
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
+    window.removeEventListener('pointermove', move)
+    window.removeEventListener('pointerup', stop)
+    window.removeEventListener('pointercancel', stop)
+    window.removeEventListener('blur', stop)
+    nextTick(() => syncWideBottomMetrics())
+  }
+  window.addEventListener('pointermove', move)
+  window.addEventListener('pointerup', stop)
+  window.addEventListener('pointercancel', stop)
+  window.addEventListener('blur', stop)
+}
+
+function resetWideTestsSplitter() {
+  const info = testsSplitInfo()
+  if (!info) return
+  resetTestsRail()
+  resetRatio(info.splitId)
+}
+
+/** 拖拽评测岛时的「底部横跨」落点预览（铺满全宽，与升格后的落点形状一致） */
+const wideTestsDropPreview = computed(
+  () => layoutMode.value === 'desktop-wide' && testsDrop.value === 'bottom',
+)
+const wideTestsDropHeight = computed(() => {
+  if (wideBottomTests.value) return wideBottomHeightPx.value
+  return wideBottomAvailable() * 0.35
+})
+
+/** 横跨评测岛页头「再点一下折叠」：气泡与判定仍复用 EditorPaneGrid 那一套 */
+function onWideBottomToggleCollapse(point) {
+  editorPane.value?.toggleTestsCollapseAt(point)
+}
+
+function onWideBottomDragStart(event) {
+  beginTestsPaneDrag(event, 'island')
+}
 const editorPaneStyle = computed(() => ({
   order: panelPosition.value === 'right' ? 1 : 3,
   // 像素直连拖拽期间：编辑器只负责填满剩余空间（面板宽由 tests 的像素 flex-basis 定死），
@@ -533,6 +709,9 @@ const narrowTestsStyle = computed(() => {
   }
 })
 
+/** 电脑窄屏底部评测面板与上方编辑区之间那道缝里的拖拽手柄（与其它岛间 .ide-splitter 同款） */
+const narrowTestsResizing = ref(false)
+
 function beginNarrowTestsResize(event) {
   if (!isDesktopNarrow.value || event.button !== 0) return
   const surface = workspace.value
@@ -542,6 +721,9 @@ function beginNarrowTestsResize(event) {
   const startY = event.clientY
   const startHeight = narrowTestsHeight.value
   const pointerId = event.pointerId
+  narrowTestsResizing.value = true
+  document.body.style.cursor = 'row-resize'
+  document.body.style.userSelect = 'none'
 
   const move = (moveEvent) => {
     if (moveEvent.pointerId !== pointerId) return
@@ -557,6 +739,9 @@ function beginNarrowTestsResize(event) {
   }
   const stop = (upEvent) => {
     if (upEvent?.pointerId != null && upEvent.pointerId !== pointerId) return
+    narrowTestsResizing.value = false
+    document.body.style.cursor = ''
+    document.body.style.userSelect = ''
     window.removeEventListener('pointermove', move)
     window.removeEventListener('pointerup', stop)
     window.removeEventListener('pointercancel', stop)
@@ -990,7 +1175,17 @@ function scheduleReclamp() {
 }
 
 // 缩放一变，派生的面板最低宽度就变；nextTick 是为了让 --ui-scale 与新一轮排版都已生效
-watch(uiScale, () => nextTick(reclampShare))
+watch(uiScale, () =>
+  nextTick(() => {
+    syncWideBottomMetrics()
+    reclampShare()
+  }),
+)
+
+// 刚切到「底部横跨」时首帧度量一次（其余时机由 ResizeObserver 盯住工作区尺寸）
+watch(wideBottomTests, (open) => {
+  if (open) nextTick(syncWideBottomMetrics)
+})
 
 // 折叠 / 展开。折叠期间 editorShare 不动，所以展开回到的就是折叠前的宽度。
 // 三条入口共用它：键盘（toggle-panel）、程序内调用（revealTestsPanel / switchSidebarPanel）、
@@ -2806,7 +3001,11 @@ onMounted(async () => {
   // 首帧排版稳定后先收敛一次（视口很窄时连默认的 60 都可能越界），之后交给 ResizeObserver
   // 盯住视口尺寸变化（它自己也会立刻回调一次，走 debounce 那条路）。
   nextTick(reclampShare)
-  layoutObserver = new ResizeObserver(scheduleReclamp)
+  syncWideBottomMetrics()
+  layoutObserver = new ResizeObserver(() => {
+    syncWideBottomMetrics()
+    scheduleReclamp()
+  })
   if (workspace.value) layoutObserver.observe(workspace.value)
   // 侧栏那层定宽壳跟着外层宽度走（见 pinSidebarWidth）；observe 会立刻回调一次，
   // 紧接着的这次调用是为了首帧就有钉子（回调要等下一帧）
@@ -2889,8 +3088,10 @@ onBeforeUnmount(() => {
             'is-collapsed': !panelVisible,
             'is-mobile-full-stage': isMobileLayout && mobileActiveView !== 'code',
             'is-mobile-tests-open': isMobileLayout && mobileActiveView === 'tests',
+            'has-wide-tests-bottom': wideBottomTests,
           },
         ]"
+        :style="wideBottomTests ? { '--wide-tests-h': `${wideBottomHeightPx}px` } : null"
       >
       <section
         v-show="!(isMobileLayout && mobileActiveView !== 'code')"
@@ -3009,9 +3210,26 @@ onBeforeUnmount(() => {
         @run-all="runAll"
         @submit="requestSubmitConfirmation"
         @toggle-maximize="narrowTestsMaximized = !narrowTestsMaximized"
-        @resize-start="beginNarrowTestsResize"
         @close="closeNarrowTests"
       />
+
+      <!-- 电脑窄屏（desktop-narrow）底部评测面板与上方编辑区之间的缝隙：拖拽手柄直接
+           落在岛缝里，视觉与其它岛间分隔条同源（.ide-splitter：轨道 + 中心把柄、
+           悬停显影、按下点亮拉长）。 -->
+      <div
+        v-if="isDesktopNarrow && narrowTestsOpen && !narrowTestsMaximized && !mdFullscreen"
+        class="narrow-tests-splitter ide-splitter ide-splitter--y"
+        :class="{ 'is-active': narrowTestsResizing }"
+        role="separator"
+        aria-orientation="horizontal"
+        :aria-label="t('tests.pane.resizeLabel')"
+        :aria-valuenow="Math.round(narrowTestsHeight)"
+        :style="{ '--narrow-tests-h': `${narrowTestsHeight}px` }"
+        @pointerdown="beginNarrowTestsResize"
+      >
+        <span class="ide-splitter__track"></span>
+        <span class="ide-splitter__grip"></span>
+      </div>
 
       <!-- 手机端（mobile）平级独立评测主视图（LAYOUT_SPEC §4.1 / §6.1）：
            与文件、代码主视图在外层纵向 Flex 主舞台互斥切换，常驻底部 48px 贴底通栏 -->
@@ -3117,6 +3335,54 @@ onBeforeUnmount(() => {
         @select="selectSidebarPanel"
         @close-panel="closeDrawerForActivityMenu"
       />
+
+      <!-- 底部横跨态评测岛（desktop-wide）：升格为工作区最外层、横跨侧栏与编辑区全宽。
+           上方所有岛由 .workspace 的 padding-bottom 让出同高内容区，天然收缩到它上方；
+           分隔条同样横贯全宽，拖动改高度（向下拖到阈值收回浮岛）。 -->
+      <!-- 拖拽底部落点预览：与横跨岛同宽同底，替代网格里那条只覆盖编辑区宽度的旧预览
+           （从左侧/右侧岛拖到底部时，横跨岛此时还没打开，所以它在 v-if 外面） -->
+      <div
+        v-if="wideTestsDropPreview"
+        class="wide-tests-drop"
+        :class="{ 'is-current': testsDropCurrent }"
+        :style="{ height: `${wideTestsDropHeight}px` }"
+        aria-hidden="true"
+      >
+        <span class="wide-tests-drop__label">{{ testsDropLabel }}</span>
+      </div>
+      <template v-if="wideBottomTests">
+        <div
+          class="wide-tests-splitter ide-splitter ide-splitter--y"
+          :class="{ 'is-active': wideTestsResizing }"
+          role="separator"
+          aria-orientation="horizontal"
+          :aria-valuenow="Math.round(wideBottomShare * 100)"
+          @pointerdown="beginWideTestsResize"
+          @dblclick="resetWideTestsSplitter"
+        >
+          <span class="ide-splitter__track"></span>
+          <span class="ide-splitter__grip"></span>
+        </div>
+        <div class="wide-span-tests">
+          <TestsPane
+            mode="docked"
+            :cases="testCases"
+            :running="running"
+            :elapsed="elapsed"
+            :run-blocked="runBlockedReason"
+            :notice="emptyNotice"
+            :show-submit="showSubmit"
+            :submitting="submitting"
+            @add="addCase"
+            @remove="removeCase"
+            @run-one="runOne"
+            @run-all="runAll"
+            @submit="requestSubmitConfirmation"
+            @drag-start="onWideBottomDragStart"
+            @toggle-collapse="onWideBottomToggleCollapse"
+          />
+        </div>
+      </template>
       </main>
 
       <!-- 电脑窄屏（desktop-narrow）底部 28px 全局状态条（LAYOUT_SPEC §3.1）：
@@ -3470,7 +3736,8 @@ html[data-ambient='off'] .app {
      沿革：2026-11-18（悬浮岛）留白 6 → 8；同日 05:39 缝曾 4 → 8，06:54 用户「8px 间隔有些宽了」
      又退回 4（本注释此前一直停在「4 → 8」，与实际不符，2026-11-29 一并订正）；
      地面也从 --bg-editor 换成 --bg-ground（更暗一档）—— 岛要浮起来，脚下的地必须先沉下去。 */
-  padding: var(--workspace-pad);
+  --workspace-bottom-pad: var(--workspace-pad);
+  padding: var(--workspace-pad) var(--workspace-pad) var(--workspace-bottom-pad) var(--workspace-pad);
   /* 底色与两层广角微光已上移到 .app（2026-12-02）：状态栏透明沉浸后，光要从屏幕
      最上沿铺起才盖得住图标背后那一截；这里保持透明，露出 .app 那一层，避免同一张
      渐变在两块盒子里各画一遍、在 .workspace 上沿重新接出一道边。 */
@@ -3504,6 +3771,89 @@ html[data-ambient='off'] .app {
    显式写了 `border: none`（2026-11-18「去线框化」方案二：--island-rim 归零，全站无框，
    岛与地的分界只靠色阶）。留着它只是兜底，别据此认为「面板有 1px 线」——
    量对比度、量缝宽时一律以实测为准（2026-11-29 审查踩过这个坑）。 */
+/* 底部横跨评测岛（desktop-wide）：整座岛贴工作区底部、横跨侧栏与编辑区全宽。
+   padding-bottom 由 --wide-tests-h（像素，App 脚本实时量）加一道 island-gap 组成，
+   flex 行里的编辑器 / 侧栏 / 分隔条 / 活动栏全被收进上方内容区，自然停在评测岛上方。 */
+.workspace.has-wide-tests-bottom {
+  padding-bottom: calc(var(--workspace-pad) + var(--wide-tests-h, 0px) + var(--island-gap));
+}
+
+.wide-span-tests {
+  position: absolute;
+  left: var(--workspace-pad);
+  right: var(--workspace-pad);
+  bottom: var(--workspace-pad);
+  height: var(--wide-tests-h, 0px);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: var(--island-radius);
+  background: var(--bg-panel);
+  box-shadow: var(--island-ambient, none);
+}
+
+.wide-span-tests :deep(.tests-pane) {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wide-span-tests::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  border-radius: var(--island-radius);
+  box-shadow: var(--island-rim);
+}
+
+.wide-tests-drop {
+  position: absolute;
+  left: var(--workspace-pad);
+  right: var(--workspace-pad);
+  bottom: var(--workspace-pad);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  border-radius: var(--island-radius);
+  background: var(--bg-drop-root);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-text) 28%, transparent);
+}
+
+.wide-tests-drop.is-current {
+  background: none;
+  box-shadow: none;
+}
+
+.wide-tests-drop__label {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.wide-tests-drop.is-current .wide-tests-drop__label {
+  color: var(--text-dim);
+}
+
+.wide-tests-splitter {
+  position: absolute;
+  left: var(--workspace-pad);
+  right: var(--workspace-pad);
+  bottom: calc(
+    var(--workspace-pad) + var(--wide-tests-h, 0px) + var(--island-gap) / 2 - var(--splitter-hit) / 2
+  );
+  height: var(--splitter-hit);
+  cursor: row-resize;
+}
+
 .pane {
   min-width: 0;
   display: flex;
@@ -3843,11 +4193,9 @@ html[data-ambient='off'] .app {
   padding-bottom: 0;
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-full-stage,
-:where(html[data-layout='mobile']) .workspace.is-mobile-tests-open {
-  --workspace-pad: 0px;
-  padding: 0;
-}
+/* 手机端文件 / 评测主视图：主舞台保留与代码视图一致的 --workspace-pad 外留白，
+   视图自身按岛包装（见下方 .mobile-files-stage / .mobile-tests-fullscreen），
+   底栏仍通过负外边距铺满全宽。 */
 
 /* 电脑窄屏：纵向堆叠（代码编辑区在上，独立底部评测面板在下，再下方为 28px NarrowStatusBar） */
 :where(html[data-layout='desktop-narrow']) .workspace,
@@ -3855,6 +4203,9 @@ html[data-ambient='off'] .app {
 :where(html[data-layout='desktop-narrow']) .workspace.is-fold-bottom.is-right {
   flex-direction: column;
   gap: var(--island-gap);
+  /* 底部状态条改为透明极简页脚后，工作区底留白收到一道 island-gap；
+     叠加页脚自身 2px 上内边距后，最下方岛屿与页脚控件的净呼吸仍为 8px（与四周 --workspace-pad 同值）。 */
+  --workspace-bottom-pad: var(--island-gap);
 }
 
 :where(html[data-layout='desktop-narrow']) .workspace .pane--editor {
@@ -3869,6 +4220,20 @@ html[data-ambient='off'] .app {
   width: 100%;
   max-height: 75%;
   min-height: 140px;
+}
+
+/* 窄屏评测岛与上方编辑区的岛缝手柄：绝对定位在 flex gap 的中线（不占排版、不额外多一道缝）。
+   位置 = 工作区底部留白 + 评测岛高度 + 半道 island-gap；热区厚度走 --splitter-hit，
+   视觉层的轨道与中心把柄由 base.css 的 .ide-splitter 统一提供。 */
+.narrow-tests-splitter {
+  position: absolute;
+  left: var(--workspace-pad);
+  right: var(--workspace-pad);
+  bottom: calc(
+    var(--workspace-bottom-pad, var(--island-gap)) + var(--narrow-tests-h, 0px) + var(--island-gap) / 2 - var(--splitter-hit) / 2
+  );
+  height: var(--splitter-hit);
+  cursor: row-resize;
 }
 
 .narrow-tests-dock.is-maximized {
@@ -3887,6 +4252,8 @@ html[data-ambient='off'] .app {
   min-height: 0;
   width: 100%;
   height: auto;
+  /* 岛与下方 48px 贴底通栏之间留一道主岛缝 */
+  margin-bottom: var(--island-gap);
 }
 
 :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .workspace .splitter {
@@ -3895,7 +4262,10 @@ html[data-ambient='off'] .app {
 
 /* ---- 手机端全站统一 48px 贴底通栏（LAYOUT_SPEC §4.1）----
    位于外层纵向 Flex 文档流底部（flex-shrink: 0），内容高度 48px + env(safe-area-inset-bottom)，
-   顶部 1px 细分隔线，全宽贴底，4 个入口（文件 / 代码 / 评测 / ···）等宽平分。 */
+   全宽贴底，4 个入口（文件 / 代码 / 评测 / ···）等宽平分。
+   2026-12-17「无框落底布」：外壳不再铺 --bg-sidebar-solid、不再画贯穿全宽的 1px 顶线，
+   背景透明直接落在 .app 的深色画布上（含底部安全区）；左右内边距补回 --workspace-pad，
+   让首 / 末两颗入口的盒子与上方代码岛左右边沿对齐。选中态的内缩圆角胶囊见 ActivityBar。 */
 :where(html[data-layout='mobile']) .workspace :deep(.activity-bar) {
   position: static;
   order: 2 !important;
@@ -3911,12 +4281,12 @@ html[data-ambient='off'] .app {
   margin: 0 calc(-1 * var(--workspace-pad));
   min-block-size: calc(48px + env(safe-area-inset-bottom, 0px));
   block-size: auto;
-  padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  padding: 0 calc(var(--workspace-pad) + env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px)
+    calc(var(--workspace-pad) + env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   border-radius: 0;
   border: none;
-  border-top: 1px solid var(--border-soft);
-  background: var(--bg-sidebar-solid);
+  background: transparent;
   z-index: 35;
 }
 

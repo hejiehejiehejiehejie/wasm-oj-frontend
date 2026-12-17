@@ -233,11 +233,13 @@ export function dispatchFileMenuAction(id, node, handlers) {
   else if (id === 'new-folder') handlers.onNewFolder?.(node)
   else if (id === 'import-file') void handlers.onImportFile?.(node)
   else if (id === 'import-folder') void handlers.onImportFolder?.(node)
+  // 根目录导出（触屏文件树空白处长按的根动作抽屉）：node 为 null 时导出整个工作区，
+  // 不能落在下面的 `!node` 守卫之后被一并吞掉。
+  else if (id === 'export') handlers.onExport?.(node)
   else if (!node) return
   else if (id === 'meta') handlers.onMeta?.(node)
   else if (id === 'open-url') handlers.onOpenUrl?.(node)
   else if (id === 'toggle-solved') handlers.onToggleSolved?.(node)
-  else if (id === 'export') handlers.onExport?.(node)
   else if (id === 'rename') handlers.onRename?.(node)
   else if (id === 'move-to') handlers.onMoveTo?.(node)
   else if (id === 'delete') handlers.onDelete?.(node)
@@ -402,9 +404,16 @@ export function useFileNodeActions({
   }
 
   // ---- 导出
+  /**
+   * @param {string|null} id 目标节点 id；`'root'` / 空值 = 导出整个工作区（触屏根抽屉）
+   */
   function requestExport(id, options) {
-    const nodes = selectionFor(id, options)
-    if (!nodes.length) return
+    const rootExport = !id || id === 'root'
+    const nodes = rootExport ? [...workspace.tree] : selectionFor(id, options)
+    if (!nodes.length) {
+      if (rootExport) onNotice(t('explorer.transfer.exportEmpty'))
+      return
+    }
     if (CAN_EXPORT_TO_DISK) {
       pendingExport.value = nodes
       return

@@ -1,6 +1,7 @@
 <script setup>
 /**
- * NarrowStatusBar —— 电脑窄屏（desktop-narrow）底部 28px 全局状态条（LAYOUT_SPEC §3.1）。
+ * NarrowStatusBar —— 电脑窄屏（desktop-narrow）底部全局状态条（LAYOUT_SPEC §3.1）。
+ * 排版占位 28px，视觉内容区 34px（见样式表 .narrow-status-bar 的负上边距）。
  *
  * 横跨整个应用宽度、位于所有编辑区分屏容器最下方：
  * - 左侧（全局入口）：[文件抽屉开关] / [组件] / [设置]，后两项直接复用桌面端的
@@ -279,17 +280,24 @@ const verdictSummary = computed(() => {
 .narrow-status-bar {
   position: relative;
   z-index: 35;
-  flex: 0 0 28px;
-  height: 28px;
+  /* 视觉内容区 34px（24px 控件 + 上下各 5px），排版仍只占 28px：负上边距正好吃掉
+     工作区底部那道 --island-gap 的呼吸（desktop-narrow 的 --workspace-bottom-pad 同值），
+     控件到上方岛与到屏幕底边的净距因此同为 5px —— 视觉上整条在底部上下居中。
+     改 --island-gap 时两边一起跟着走，别把 28 / 34 写死。 */
+  flex: 0 0 auto;
+  height: 34px;
+  margin-top: calc(-1 * var(--island-gap));
   width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 8px;
+  /* 与上下岛屿同源的左右留白：悬停胶囊左 / 右缘直接对齐上方代码岛与评测岛的边沿 */
+  padding: 5px var(--workspace-pad);
   box-sizing: border-box;
-  border-top: 1px solid var(--border-divider);
-  background: var(--bg-panel);
+  /* 无外框、无分隔线：直接透出 .app 的深色底布（方案一 · 极简页脚） */
+  border-top: none;
+  background: transparent;
   color: var(--text-dim);
   font-size: 12px;
   line-height: 1;
@@ -299,18 +307,19 @@ const verdictSummary = computed(() => {
 .narrow-status-bar__group {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
 }
 
+/* 幽灵态内层控件：无底色、无边框，悬停 / 激活的轻量底色与圆角对齐上方样例页签 */
 .nsb-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 7px;
+  gap: 5px;
+  height: 24px;
+  padding: 0 8px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-dim);
   font: inherit;
@@ -322,7 +331,7 @@ const verdictSummary = computed(() => {
 }
 
 :where(html.is-hoverable) .nsb-btn:not(:disabled):hover {
-  background: var(--bg-hover);
+  background: var(--icon-hover-bg);
   color: var(--text);
 }
 
@@ -341,13 +350,14 @@ const verdictSummary = computed(() => {
   font-weight: 500;
 }
 
+/* [运行] 对齐评测页脚「运行全部」的绿色语汇：幽灵态只留 --run-fg 文字与图标，悬停浮出 --run-bg 柔底 */
 .nsb-btn--run {
-  color: var(--ok);
+  color: var(--run-fg);
 }
 
 :where(html.is-hoverable) .nsb-btn--run:not(:disabled):hover {
-  background: var(--ok-face);
-  color: var(--ok);
+  background: var(--run-bg);
+  color: var(--run-fg);
 }
 
 .nsb-btn--run.is-running {
@@ -355,8 +365,11 @@ const verdictSummary = computed(() => {
   color: var(--warn);
 }
 
+/* 评测摘要：常驻一枚中性轻量小圆角徽章（与样例选中胶囊同一套 --case-chip-bg 底色与 6px 圆角），
+   激活 / 悬停仍由上方 .nsb-btn 的通用态接管 */
 .nsb-summary {
   gap: 5px;
+  background: color-mix(in srgb, var(--case-chip-bg) 78%, transparent);
 }
 
 .nsb-summary__dot {

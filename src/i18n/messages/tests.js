@@ -232,7 +232,6 @@ export default {
         inputPlaceholder: '输入',
         expectedPlaceholder: '期望输出',
         /** 工作台里 ACTUAL 还没跑过时框内的引导语（跑过但为空仍用 emptyOutput） */
-        outputIdle: '运行后在此显示输出',
 
         /** 输入 / 期望框右键菜单（2026-11-19 加）：没选中任何内容时两个动作都作用于全部内容 */
         copy: '复制',
@@ -355,7 +354,6 @@ export default {
         maximize: '最大化评测面板',
         restore: '还原评测面板高度',
         resizeLabel: '拖拽调整评测面板高度',
-        addExpected: '添加预期输出',
       },
 
       /** 交互式新手引导（2026-11-21）：每步都要用户真做一次手势。
@@ -554,7 +552,6 @@ export default {
         },
         inputPlaceholder: 'input',
         expectedPlaceholder: 'Expected output',
-        outputIdle: 'Run to see the output here',
 
         /** Same as zh-CN: right-click menu on the input / expected boxes */
         copy: 'Copy',
@@ -629,7 +626,6 @@ export default {
         maximize: 'Maximize tests panel',
         restore: 'Restore tests panel height',
         resizeLabel: 'Drag to resize tests panel height',
-        addExpected: 'Add expected output',
       },
 
       /** see zh-CN: interactive tests island tour */

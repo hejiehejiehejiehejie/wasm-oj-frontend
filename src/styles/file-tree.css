@@ -1,0 +1,290 @@
+/**
+ * 文件树行与行内新建的共用样式。
+ *
+ * 唯一来源：FileTreeItem（宽屏递归树）、NarrowFileWorkbench（窄屏 / 触屏扁平列表）与
+ * InlineCreateRow 都通过 `<style scoped src="../styles/file-tree.css"></style>` 引用，
+ * 行几何（行高 / 缩进步长 / 箭头槽 / 图标间距）、状态底色与输入框样式只在这里维护。
+ *
+ * scoped 引用：各组件模板里的同名 class 会拿到各自的 data-v 属性，互不污染；
+ * 颜色一律读 base.css 的变量，不在本文件写死色值。
+ */
+
+.tree-item__row {
+  display: flex;
+  align-items: center;
+  height: var(--tree-row-h, 24px);
+  min-height: var(--tree-row-h, 24px);
+  /* 高亮态的圆角（2026-11-18 加）：行底色（悬停 / 选中 / 失焦 / 长按）不再顶满树容器，
+     容器两侧各有 4px 内边距（见 FileExplorer 的 .explorer__tree）—— 浅色下高亮色与
+     岛外地面只差 7 阶，方角高亮贴着岛沿会被读成「高亮延续到地面里」。圆角 4px 与
+     .explorer__tree.is-drop-root 的落点底同档。透明底时圆角不可见，无副作用。 */
+  border-radius: 4px;
+  /* 缩进步长走 px（--depth 是模板给的无单位层数），与宽屏树保持同一套几何 */
+  padding-left: calc(var(--depth, 0) * 10px + 8px);
+  padding-right: 8px;
+  color: var(--text);
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  white-space: nowrap;
+  /* 触屏的关键：声明 pan-y 把纵向留给浏览器滚列表，横向留给我们的拖拽。不能用 none——
+     那样子指在行上滑动就再也滚不动树了。而「长按起手后不让它滚」得靠非被动 touchmove
+     拦（touch-action 在手势开始时就读定了，中途改无效），见 useTreeDrag.js 的注释。 */
+  touch-action: pan-y;
+  /* 底色过渡：悬停、选中、取消选中都是同一支笔在同一行上加/减一层底，走同一条曲线
+     就不会有「跳一下」的观感。只过渡背景色 —— 行的布局（高度、缩进）绝不参与动画。 */
+  transition: background-color 150ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+/* 悬停用比选中（--bg-hover）淡一档的底色，否则鼠标划过别的行时看不出哪一行才是选中的。
+   下面 --active 的两条要留在 :hover 之后：同为 (0,2,0) 特异性，靠源序压回来，
+   不然悬停选中的那一行会把它「淡成」悬停色。 */
+:where(html.is-hoverable) .tree-item__row:hover {
+  background: var(--bg-hover-soft);
+}
+
+/* 选中行分两档（2026-11-18 加，用户要求对齐 VS Code：「点过 / 右键过的那一行高光重，
+   焦点离开资源管理器就变浅」）：
+   - `--active`：资源管理器**是**当前活动区域 —— 刚点过 / 刚右键过的那一行，高光最重；
+   - `--active-idle`：选中还在，但指针已经去了编辑区 / 别处（判据见 FileExplorer 的 treeActive）。
+     同一支色往宿主面（侧栏岛面 --bg-panel，2026-11-18 岛改版后修正锚点——旧值掺 --bg-ground，
+     深色 midnight 下算出 ≈#262628，离悬停只 3 阶；掺岛面 ≈#2a2a2c 才落回设计档）上退到 70%，
+     夹在「悬停」与「选中」之间 —— 深色那套的落点：悬停 --bg-hover-soft、失焦选中、选中
+     --bg-hover（三个台阶各差 7~8 阶）；浅色那一支见下面按岛面掺黑的两条。
+   ⚠️ 两档类**同时**挂在同一行上（选中 + 面板不在活动态），所以 idle 这两条必须排在 active
+   之后：两处特异性都是 (0,2,0)，靠源序决定谁赢。 */
+.tree-item__row--active,
+:where(html.is-hoverable) .tree-item__row--active:hover {
+  background: var(--bg-hover);
+}
+
+.tree-item__row--active-idle,
+:where(html.is-hoverable) .tree-item__row--active-idle:hover {
+  background: color-mix(in srgb, var(--bg-hover) 70%, var(--bg-panel));
+}
+
+/* 浅色方案专用（2026-11-12 加，2026-11-18 晚换锚）：宿主面与通用的悬停 / 选中档差量太小
+   —— 用户报「资源管理器里选中的文件、以及指针停在文件上的高亮，颜色都太浅了」，实机上
+   确实几乎看不出选中了哪一行。深色那对相对面板是 +7 / +21，浅色这一支按同样的相对关系
+   拉开才读得出。
+   用 color-mix 掺黑而不是写死灰度：paper / leaf / mist 也走 light scheme，各有自己的暖 / 绿 /
+   蓝岛面，掺黑能保留色相，写死 #d8d8d8 会让它们变灰。
+   ⚠️ **不动** base.css 的 --bg-hover / --bg-hover-soft：那两支还被按钮、面板标题等处共用，
+   这里只覆盖文件树的这几条状态色。
+   ⚠️ `:root[data-scheme='light']:where(html.is-hoverable)` 中间**不能有空格**：这些选择器
+   共用一条「第一个复合选择器是 html 自己」的约定，一旦空格隔开，`:where(html.is-hoverable)`
+   就成了 `:root` 的后代 —— 而 <html> 永远不是自己的后代，整条规则永不命中。 */
+:root[data-scheme='light']:where(html.is-hoverable) .tree-item__row:hover {
+  background: color-mix(in srgb, var(--bg-panel) 97%, black);
+}
+
+:root[data-scheme='light'] .tree-item__row--active,
+:root[data-scheme='light']:where(html.is-hoverable) .tree-item__row--active:hover {
+  background: color-mix(in srgb, var(--bg-panel) 93%, black);
+}
+
+/* 浅色下的「失焦选中」：岛面掺 5% 黑（253 → 240，−13 阶）—— 悬停是 −8、选中是 −18，
+   它正好夹在中间（与深色那套的三个台阶同构）。同样必须排在选中那条之后。 */
+:root[data-scheme='light'] .tree-item__row--active-idle,
+:root[data-scheme='light']:where(html.is-hoverable) .tree-item__row--active-idle:hover {
+  background: color-mix(in srgb, var(--bg-panel) 95%, black);
+}
+
+/* 触屏长按的两条同色（进度条终点 / 就绪底色）：它们原本取 --bg-hover，浅色下会比上面新的
+   悬停色还浅，长按走到一半会「回亮」一下。终点与选中同色（同样是岛面掺 7% 黑）。
+   特异性 (0,4,0) 压得住 (0,2,0) 的那两条。 */
+:root[data-scheme='light'] .tree-item__row.tree-item__row--pressing,
+:root[data-scheme='light'] .tree-item__row.tree-item__row--armed {
+  background: color-mix(in srgb, var(--bg-panel) 93%, black);
+}
+
+/* 正在被拖的那一行 */
+.tree-item__row--dragging {
+  opacity: 0.5;
+  cursor: grabbing;
+}
+
+/* ---------------------------------------------------------------- 触屏长按（2026-10-10 加）
+   触屏上借不到 hover，而从按住到「能拖」中间隔着 450ms 的等待 —— 这一段不给反馈，
+   手感就是「按了没反应」。所以拆成两段提示（两个 id 都只在 pointerType !== 'mouse' 时置位，
+   鼠标路径完全不受影响）：
+
+   - `--pressing`「还在等」：整行底色当作进度条，从透明线性走到 --bg-hover，
+     到点那一刻刚好走完（时长必须与 useTreeDrag.js 的 LONG_PRESS_MS 一致）。
+   - `--armed`「已经到点」：跳一下（放大回弹），就绪底色一直留到松手或真的开始拖。
+     这一刻菜单已经弹出来了（2026-10-11 改，以前要等抬手才弹），此后的分叉看指头怎么走：
+     「就此移动 = 收掉菜单改判拖走」「原地抬手 = 菜单留着接着点」。动画本身不区分这两条，
+     只负责说「长按已经成功」。
+
+   两条都写成「元素 + 类」的双类 (0,2,0)：单类 (0,1,0) 压不过上面那两条 :hover / --active:hover；
+   而触屏浏览器常常在按下时就补一个 :hover，写成单类的话进度条一上来就被悬停色顶掉、根本出不来。 */
+.tree-item__row.tree-item__row--pressing {
+  background: var(--bg-hover);
+  /* 线性（不加缓动）：进度条要走得均匀，到头才是「正好可以松手」的那一瞬。 */
+  transition: background-color 450ms linear;
+}
+
+.tree-item__row.tree-item__row--armed {
+  /* 跳一下时行会短暂溢出，压在上下相邻两行之上，免得被它们切断 */
+  position: relative;
+  z-index: 2;
+  background: var(--bg-hover);
+  /* 「跳一下」：只动 transform，行不位移也不留形变，播完自己回到原样。 */
+  animation: tree-press-pop 220ms cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+
+@keyframes tree-press-pop {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.04);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+/* 打不开的文件（本机文件夹里的二进制 / 超大文件）：图标与名字调暗一档，说明「这一行点了也看不
+   了」，但行本身照旧可选中 / 可改名 / 可删。 */
+.tree-item__row--muted .tree-item__icon,
+.tree-item__row--muted .tree-item__label {
+  opacity: 0.45;
+}
+
+.tree-item__arrow {
+  flex: 0 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+}
+
+.tree-item__icon {
+  flex: 0 0 auto;
+  /* 文件行没有折角箭头槽，图标会直接贴到文件夹那条范围线上，左侧先收一道 3px 的小缝；
+     同时把图标与名字之间的缝从 5px 收到 2px —— 两者相加仍是 20px，名字列跟文件夹名
+     （槽 16px + 4px）保持同列。 */
+  margin-left: 3px;
+  margin-right: 2px;
+}
+
+/* 文件夹没有图标，名字直接跟在折角箭头后：补一点缝，别贴住箭头图形
+   （箭头的槽宽固定 16px，箭头图标 14px 居中，两边各留 1px） */
+.tree-item__row--dir .tree-item__label {
+  margin-left: 4px;
+}
+
+/* 语言标志沿用 VS Code（Seti）的配色：三类字标各用各自的蓝，跟设置里的「本地运行环境」
+   和页签栏是同一套变量。文件夹、头文件与通用文件仍是单色，不参与「这是哪种语言」的表达。 */
+.tree-item__icon.is-cpp {
+  color: var(--icon-cpp);
+}
+
+.tree-item__icon.is-python {
+  color: var(--icon-python);
+}
+
+.tree-item__icon.is-markdown {
+  color: var(--icon-markdown);
+}
+
+.tree-item__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--font-size-body, 13px);
+  line-height: 20px;
+}
+
+.tree-item__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--text-dim);
+}
+
+/* 已通过的勾：与 dirty 圆点同档（都挂在名字后面），但它是状态而不是「未保存」，
+   所以用 --ok 而不是 --text-dim，也不与圆点抢位置 —— 两个都出现时勾在前、点在後 */
+.tree-item__solved {
+  flex: 0 0 auto;
+  margin-left: 6px;
+  color: var(--ok);
+}
+
+.tree-item__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-input, 13px);
+  font-weight: 400;
+  line-height: 20px;
+  outline: none;
+}
+
+.tree-item__error {
+  margin: 2px 0;
+  padding-left: calc(var(--depth, 0) * 10px + 8px);
+  color: var(--danger-text);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+/* ---------------------------------------------------------------- 内联新建行 */
+
+.create-row {
+  display: flex;
+  align-items: center;
+  height: var(--tree-row-h, 24px);
+  min-height: var(--tree-row-h, 24px);
+  /* 与 FileTreeItem 的行用同一套缩进公式（--depth 是模板给的无单位层数） */
+  padding-left: calc(var(--depth, 0) * 10px + 8px);
+}
+
+.create-row__icon {
+  flex: 0 0 auto;
+  /* 与 FileTreeItem 的 .tree-item__icon 取同一组值（左侧 3px 小缝 + 右侧 2px）：
+     新建行的输入框左边缘才会跟树里的名字对齐 */
+  margin-left: 3px;
+  margin-right: 2px;
+}
+
+/* 新建文件夹那行没有图标（树里的文件夹也没有），补一道缝，让输入框落到文件夹名所在的那一列。
+   20px = 折角箭头槽 16px + 4px —— 树里文件夹名就是从这个位置起的。 */
+.create-row--dir .create-row__input {
+  margin-left: 20px;
+}
+
+.create-row__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  margin-right: 8px;
+  padding: 0 6px;
+  background: var(--bg-input);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  color: var(--text);
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: var(--font-size-input, 13px);
+  font-weight: 400;
+  line-height: 20px;
+  outline: none;
+}
+
+.create-row__error {
+  margin: 2px 8px 2px 0;
+  /* 对齐输入框左侧（文件行的图标 15px + 5px 间距；文件夹行是同宽的一道缝）；28px = 8px 基准 + 20px */
+  padding-left: calc(var(--depth, 0) * 10px + 28px);
+  color: var(--danger-text);
+  font-size: 11px;
+  line-height: 16px;
+}
