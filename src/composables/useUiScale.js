@@ -42,12 +42,14 @@ export function px(value) {
   return value * uiScale.value
 }
 
-/** 落地一次缩放：改根字号（rem 的基准），并更新单例让 Monaco 那边跟着重排 */
+/** 落地一次缩放：改根字号（rem 的基准），并更新单例让 Monaco 那边跟着重排。
+ *  100% 默认档不硬写 `16px`，保留浏览器/系统的默认字号基准；其余档位用百分比相对缩放，
+ *  在标准 16px 环境下与原像素值逐像素等价，同时不再锁死视障用户的系统字号偏好。 */
 export function applyUiScale(scale) {
   const next = Number.isFinite(scale) && scale > 0 ? scale : DEFAULT_UI_SCALE
   uiScale.value = next
   const root = document.documentElement
-  root.style.fontSize = `${BASE_FONT_SIZE * next}px`
+  root.style.fontSize = next === 1 ? '' : `${next * 100}%`
   // 同一份倍数再落一个无单位变量：给那些「参数是物理 px、但本身是逻辑尺寸」的地方用
   // （目前只有 .pane--tests 的最低宽度，见 App.vue 与 styles/base.css）
   root.style.setProperty('--ui-scale', String(next))

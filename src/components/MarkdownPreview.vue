@@ -220,6 +220,7 @@ defineExpose({ syncScroll })
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  scroll-padding-block: 16px;
   /* 底部留白按段落间距给就够：编辑器那边 scrollBeyondLastLine 是关的（见 editorOptions.js），
      两边都滚不过正文末尾，比例同步在末尾自然对齐 */
   padding: 14px 18px 32px;
@@ -228,6 +229,27 @@ defineExpose({ syncScroll })
   line-height: 1.75;
   /* 长公式与长链接不换行，允许自己横向滚 */
   overflow-wrap: break-word;
+}
+
+.md-preview__body :deep(h1),
+.md-preview__body :deep(h2),
+.md-preview__body :deep(h3) {
+  text-wrap: balance;
+}
+
+.md-preview__body :deep(p),
+.md-preview__body :deep(li) {
+  text-wrap: pretty;
+}
+
+.md-preview__body :deep(img),
+.md-preview__body :deep(video) {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.md-preview__body :deep(a) {
+  overflow-wrap: anywhere;
 }
 
 .md-preview__gate {

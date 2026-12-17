@@ -1127,10 +1127,12 @@ defineExpose({
   background: transparent;
 }
 
-/* 每片窗格绝对定位 —— 单叶时就是 inset: 0，与改造前同一个盒模型 */
+/* 每片窗格绝对定位 —— 单叶时就是 inset: 0，与改造前同一个盒模型；
+   加上 layout/style/paint containment，隔离单窗格编辑与拖拽时的跨窗格重排 */
 .editor-grid__cell {
   position: absolute;
   overflow: hidden;
+  contain: layout style paint;
 }
 
 /* 分屏时四边各加「子缝一半」的**透明边框**：边框自己不画东西，透出来的是网格铺的地面

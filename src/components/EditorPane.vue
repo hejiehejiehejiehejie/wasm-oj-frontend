@@ -13,7 +13,7 @@
  * - 「设置」「Codeforces 抽题」是与代码文件平级的合成页签：它们显示时只是把 Monaco 藏起来
  *   （v-show，实例和 model 都留着），视图铺在同一层、同一时刻只亮一个。
  */
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { t } from '../i18n/index.js'
 import { monaco } from '../monaco-setup.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
@@ -76,12 +76,13 @@ import {
 import AppDialog from './AppDialog.vue'
 import AppIcon from './AppIcon.vue'
 import LoadingSpinner from './LoadingSpinner.vue'
-import CfCodeforcesPanel from './CfCodeforcesPanel.vue'
 import ContextMenu from './ContextMenu.vue'
-import EditorSettingsPanel from './EditorSettingsPanel.vue'
 import EditorSemanticStatus from './EditorSemanticStatus.vue'
 import EditorTabs from './EditorTabs.vue'
-import MarkdownPreview from './MarkdownPreview.vue'
+// 三大重型非首屏合成视图按需拆包：首屏不下载、不解析；首次打开后由 v-show 常驻保状态
+const CfCodeforcesPanel = defineAsyncComponent(() => import('./CfCodeforcesPanel.vue'))
+const EditorSettingsPanel = defineAsyncComponent(() => import('./EditorSettingsPanel.vue'))
+const MarkdownPreview = defineAsyncComponent(() => import('./MarkdownPreview.vue'))
 import { MD_SHORTCUTS, MD_TOOL_GROUPS, formatMarkdown, markdownStats } from '../services/mdFormat.js'
 import { watchBackLayer } from '../services/backStack.js'
 
@@ -141,6 +142,14 @@ const mdFileActive = computed(() => mdFileActiveIn(props.paneId))
 const mdViewMode = computed(() => mdViewModeIn(props.paneId))
 const mdViewSplit = computed(() => mdViewSplitIn(props.paneId))
 const mdViewPreview = computed(() => mdViewPreviewIn(props.paneId))
+
+// 一次性懒挂载门控：首次展示前不触发异步 chunk 加载，展示过一次后保持挂载并由 v-show 切换以保留状态
+const mdPreviewMounted = ref(false)
+const codeforcesMounted = ref(false)
+const settingsMounted = ref(false)
+watch(mdViewPreview, (open) => { if (open) mdPreviewMounted.value = true }, { immediate: true })
+watch(codeforcesActive, (open) => { if (open) codeforcesMounted.value = true }, { immediate: true })
+watch(settingsActive, (open) => { if (open) settingsMounted.value = true }, { immediate: true })
 
 /**
  * 本窗格是不是**焦点窗格**。
@@ -1434,6 +1443,7 @@ defineExpose({
       </div>
 
       <MarkdownPreview
+        v-if="mdPreviewMounted"
         v-show="mdViewPreview"
         ref="preview"
         class="editor-pane__preview"
@@ -1448,6 +1458,7 @@ defineExpose({
            active 必须传：子面板是常驻挂载的，只靠 v-show 它看不见「这一页没露出来」，
            赛程会连报名状态一起在整页启动时就取（扩展会为此开一个 CF 标签页）。 -->
       <CfCodeforcesPanel
+        v-if="codeforcesMounted"
         v-show="codeforcesActive"
         :active="codeforcesActive"
       />
@@ -1455,6 +1466,7 @@ defineExpose({
       <!-- 设置视图与 Monaco 同一层，靠 v-show 互斥：切来切去不重建编辑器，
            也不重挂设置组件（它的运行环境探针订阅只建立一次） -->
       <EditorSettingsPanel
+        v-if="settingsMounted"
         v-show="settingsActive"
         :settings="settings"
         :panel-position="panelPosition"

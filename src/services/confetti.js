@@ -1,4 +1,3 @@
-import confetti from 'canvas-confetti'
 import { testsPaneSide } from './editorPanes.js'
 
 /**
@@ -49,10 +48,46 @@ const CURTAIN_NARROW = [
   { delay: 180, x: 0.8 },
 ]
 
+let confettiLib = null
+let confettiLoader = null
 let fire = null
 let canvasEl = null
 /** 几把之间那几个 setTimeout 的句柄；卸载时要清掉，否则会往已摘掉的画布上放 */
 const pending = new Set()
+
+function ensureFire(el) {
+  if (!el || !confettiLib) return null
+  if (!fire || canvasEl !== el) {
+    fire = confettiLib.create(el, {
+      // 见文件头第 1、2 条：自己管尺寸，也因此不能走 worker
+      resize: false,
+      useWorker: false,
+      // 系统开了「减弱动态效果」就整个不出（库内部读 matchMedia，调用侧不用再判一次）
+      disableForReducedMotion: true,
+    })
+  }
+  return fire
+}
+
+/**
+ * 按需加载 canvas-confetti：首屏不下载、不解析，只在真正触发全部 AC 庆祝时首次拉取。
+ * @returns {Promise<typeof import('canvas-confetti').default | null>}
+ */
+function loadConfetti() {
+  if (confettiLib) return Promise.resolve(confettiLib)
+  if (!confettiLoader) {
+    confettiLoader = import('canvas-confetti')
+      .then((mod) => {
+        confettiLib = mod.default ?? mod
+        return confettiLib
+      })
+      .catch(() => null)
+      .finally(() => {
+        confettiLoader = null
+      })
+  }
+  return confettiLoader
+}
 
 /**
  * 把面板里那块 canvas 交给纸屑层。`onMounted` 挂、`onBeforeUnmount` 调 `unmountConfetti` 摘。
@@ -61,13 +96,7 @@ const pending = new Set()
 export function mountConfetti(el) {
   if (!el) return
   canvasEl = el
-  fire = confetti.create(el, {
-    // 见文件头第 1、2 条：自己管尺寸，也因此不能走 worker
-    resize: false,
-    useWorker: false,
-    // 系统开了「减弱动态效果」就整个不出（库内部读 matchMedia，调用侧不用再判一次）
-    disableForReducedMotion: true,
-  })
+  if (confettiLib) ensureFire(el)
 }
 
 export function unmountConfetti() {
@@ -112,10 +141,17 @@ function drawBurst(x, count, colors, loose = false) {
  * 一组用例全部 AC 时调一次（App.vue 的 celebrateIfAllPassed / runOne 的凑齐判断）。
  * 面板不可见时这里量到 0×0，自己跳过。
  */
-export function celebrateAllPassed() {
-  if (!fire || !canvasEl) return
+export async function celebrateAllPassed() {
+  const target = canvasEl
+  if (!target) return
 
-  const rect = canvasEl.getBoundingClientRect()
+  if (!confettiLib) {
+    const loaded = await loadConfetti()
+    if (!loaded || canvasEl !== target) return
+  }
+  if (!ensureFire(target)) return
+
+  const rect = target.getBoundingClientRect()
   if (rect.width < 1 || rect.height < 1) return
 
   const styles = getComputedStyle(document.documentElement)
@@ -125,8 +161,8 @@ export function celebrateAllPassed() {
   // 重设位图 = 顺便清空上一把还在空中的粒子。库每帧都先 clearRect 再把**所有**活着的粒子
   // 重画一遍，所以不会出现半截闪烁。
   // ⚠️ 只在这里设一次：几把里每把都设一遍的话，后一把会把前一把还在空中的粒子抹掉。
-  canvasEl.width = Math.round(rect.width)
-  canvasEl.height = Math.round(rect.height)
+  target.width = Math.round(rect.width)
+  target.height = Math.round(rect.height)
 
   const wide = rect.width >= 700
   const curtain = wide ? CURTAIN_WIDE : CURTAIN_NARROW

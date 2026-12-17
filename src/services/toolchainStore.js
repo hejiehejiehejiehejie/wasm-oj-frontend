@@ -222,8 +222,11 @@ async function openToolchainCache() {
  * 读服务端静态清单。它是构建产物，路径固定、内容随构建变，所以请求带 `no-store`。
  * @returns {Promise<{version: string, format: string, assets: Array<{key: string, file: string, compressedSize: number, uncompressedSize: number}>}>}
  */
-export async function fetchAssetList() {
-  const response = await fetch(TOOLCHAIN_ASSET_LIST_URL, { cache: 'no-store' })
+export async function fetchAssetList({ priority } = {}) {
+  const response = await fetch(TOOLCHAIN_ASSET_LIST_URL, {
+    cache: 'no-store',
+    ...(priority ? { priority } : {}),
+  })
   if (!response.ok) {
     throw new Error(`工具链清单获取失败（HTTP ${response.status}）`)
   }
@@ -395,7 +398,7 @@ export async function putAsset(url, response, { expectedSize, onProgress }) {
  *
  * @param {{ signal?: AbortSignal, onProgress?: (progress: { loaded: number, total: number, key: string }) => void }} [options]
  */
-export async function downloadToolchain({ signal, onProgress } = {}) {
+export async function downloadToolchain({ signal, onProgress, priority } = {}) {
   const startedAt = Date.now()
   // 失败现场：phase 说明卡在哪一步，key / assetLoaded 说明卡在哪一件的第几字节。
   // 这三个值只在 catch 里用得到，但必须在每一步之前更新 —— 异常一旦抛出就没有第二次机会。
@@ -407,7 +410,7 @@ export async function downloadToolchain({ signal, onProgress } = {}) {
   let total = 0
 
   try {
-    const list = await fetchAssetList()
+    const list = await fetchAssetList({ priority })
     total = list.assets.reduce((sum, asset) => sum + asset.compressedSize, 0)
 
     const assets = []
@@ -419,7 +422,11 @@ export async function downloadToolchain({ signal, onProgress } = {}) {
       assetLoaded = 0
       // no-store：这份 body 要原样进 Cache Storage，不能再让 HTTP 磁盘缓存存第二份 38MB
       phase = 'fetch'
-      const response = await fetch(currentURL, { cache: 'no-store', signal })
+      const response = await fetch(currentURL, {
+        cache: 'no-store',
+        signal,
+        ...(priority ? { priority } : {}),
+      })
       if (!response.ok) {
         throw new Error(`${asset.file} 下载失败（HTTP ${response.status}）`)
       }

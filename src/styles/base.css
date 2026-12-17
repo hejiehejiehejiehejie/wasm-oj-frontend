@@ -2096,6 +2096,25 @@ body {
   --canvas-glow-bounce: transparent;
 }
 
+/* 双套视觉密度 Token（LAYOUT_SPEC 4.4）：按输入设备主指针精度统一定义，
+   组件消费变量而非各自硬编码尺寸。
+   - fine（鼠标 / 精确指针）：高信息密度，适配桌面 IDE 紧凑排布；
+   - coarse（触控 / 粗指针）：满足 WCAG 2.5.5 44px 触控热区，输入框 >= 16px 防止 iOS Safari 聚焦自动缩放。 */
+:root,
+html[data-input='fine'] {
+  --tree-row-h: 26px;
+  --ctrl-h: 28px;
+  --font-size-body: 13px;
+  --font-size-input: 13px;
+}
+
+html[data-input='coarse'] {
+  --tree-row-h: 44px;
+  --ctrl-h: 44px;
+  --font-size-body: 14px;
+  --font-size-input: 16px;
+}
+
 /* 桌面 / 宽屏停靠态 + 微光开启：侧边栏改用纵向梯度纯 Alpha 透光（无 backdrop-filter）。
    顶部 74% 透出深色相双肩漫射；中段 84% 托住暗谷，与右侧实底编辑器岛保持视觉等高；
    底部回落 78% 承接底部对位色温回弹。
@@ -2142,32 +2161,47 @@ textarea {
   resize: none;
 }
 
-::-webkit-scrollbar {
-  width: 11px;
-  height: 11px;
+/* 标准滚动条配色（Modern Web Guidance）：Firefox / 现代浏览器原生遵循主题色且保持 auto 热区；
+   旧版 WebKit 回退收进 @supports not，避免在支持标准的内核里互相覆盖 */
+:root {
+  scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-::-webkit-scrollbar-thumb {
-  background: var(--scrollbar-thumb);
-  border: 3px solid transparent;
-  background-clip: padding-box;
-  border-radius: 6px;
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: color-mix(in srgb, var(--text) 55%, transparent);
+    --scrollbar-thumb-hover: color-mix(in srgb, var(--text) 78%, transparent);
+  }
 }
 
-:where(html.is-hoverable) ::-webkit-scrollbar-thumb:hover {
-  background: var(--scrollbar-thumb-hover);
-  border: 3px solid transparent;
-  background-clip: padding-box;
-}
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 11px;
+    height: 11px;
+  }
 
-::-webkit-scrollbar-track {
-  background: transparent;
-}
+  ::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+    border-radius: 6px;
+  }
 
-/* 横竖两条滚动条交汇的那一格（排行榜这类既能横滚又能竖滚的容器会露出来）。
-   不写它就吃浏览器默认色 —— 深色页面上是一块扎眼的白方块。跟着 track 一起透明。 */
-::-webkit-scrollbar-corner {
-  background: transparent;
+  :where(html.is-hoverable) ::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+    border: 3px solid transparent;
+    background-clip: padding-box;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  /* 横竖两条滚动条交汇的那一格（排行榜这类既能横滚又能竖滚的容器会露出来）。
+     不写它就吃浏览器默认色 —— 深色页面上是一块扎眼的白方块。跟着 track 一起透明。 */
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
 }
 
 /* 覆盖式滚动条（composables/useOverlayScrollbar.js）：不走原生滚动条，所以样式也只能
@@ -2456,8 +2490,8 @@ html.is-narrow .monaco-editor .suggest-details {
 }
 
 /* Layout swap animation, driven by the View Transitions API when available. */
-::view-transition-old,
-::view-transition-new {
+::view-transition-old(*),
+::view-transition-new(*) {
   animation-duration: 260ms;
   animation-timing-function: var(--ease-motion);
   mix-blend-mode: normal;
@@ -2472,9 +2506,13 @@ html.is-narrow .monaco-editor .suggest-details {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 /* ---------------------------------------------------------------------------

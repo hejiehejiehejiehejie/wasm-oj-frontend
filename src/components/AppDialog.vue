@@ -1,20 +1,14 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { pushBackLayer } from '../services/backStack.js'
 import AppIcon from './AppIcon.vue'
 
 /**
- * 全站自绘对话框底座（2026-11-19）。
+ * 全站对话框底座（基于原生 `<dialog>` Top Layer，按 Modern Web Guidance `dialog` 规范实现）。
  *
- * 只负责「壳」：Teleport、遮罩、玻璃卡面、焦点圈定 / 归还、Esc、点遮罩关闭、
- * 窄屏底部抽屉与入场动效。标题 / 正文 / 动作分别走 title、默认、footer 插槽，
- * 确认卡与表单卡共用同一套外壳，不再各写一份 .confirm / .meta。
- *
- * 动作按钮的样式是全局的 `.app-dialog__btn`（见 styles/base.css）：
- * 插槽内容的作用域属于调用方，scoped 样式够不到。
- *
- * ⚠️ Esc 仍绑在卡片上而不是 window：App 的全局快捷键 / 返回键栈靠
- * `event.defaultPrevented` 判断是否已被站点接管，绑在卡片上才能让
- * `.stop.prevent` 生效。焦点由这里圈住，Esc 一定落得到卡片。
+ * 负责「壳」：Top Layer 模态呈现（`showModal()`）、`::backdrop`、玻璃卡面、初始焦点与归还、
+ * 原生 Esc / 系统返回关闭、防拖拽误关的点外部关闭（`closedby` + 坐标回退）、窄屏底部抽屉与动效。
+ * 标题 / 正文 / 动作分别走 title、默认、footer 插槽；动作按钮样式在全局 `.app-dialog__btn`（styles/base.css）。
  */
 const props = defineProps({
   /** 标题；也可以用 title 插槽覆盖（两者都留空时只显示图标，不推荐） */
@@ -23,7 +17,7 @@ const props = defineProps({
   icon: { type: String, default: '' },
   /** default | warn | danger —— 只影响图标块与标题的语义色 */
   tone: { type: String, default: 'default' },
-  /** dialog | alertdialog：不可逆动作传 alertdialog */
+  /** dialog | alertdialog：不可逆动作传 alertdialog；普通 dialog 由原生 <dialog> 隐式提供 */
   role: { type: String, default: 'dialog' },
   /** sm 380 / md 460 / lg 520 */
   size: { type: String, default: 'sm' },
@@ -40,11 +34,14 @@ const props = defineProps({
 
 const emit = defineEmits(['close'])
 
-let seed = 0
-const titleId = `app-dialog-title-${(seed += 1)}-${Math.random().toString(36).slice(2, 7)}`
+const titleId = `app-dialog-title-${Math.random().toString(36).slice(2, 9)}`
 
+const dialogRef = ref(null)
 const cardRef = ref(null)
 let previousFocus = null
+let releaseBack = null
+let closedEmitted = false
+let pressedOutside = false
 
 const widthClass = computed(() => `app-dialog__card--${props.size}`)
 // 危险动作只染图标块与主按钮，标题保持正常前景色 —— 整行红字太重，
@@ -71,68 +68,84 @@ function focusInitial() {
   target?.focus()
 }
 
-/** Tab / Shift+Tab 在卡片内循环；焦点若被脚本挪出去，下一次 Tab 会拉回来 */
-function trapTab(event) {
-  const list = focusableElements()
-  if (!list.length) {
-    event.preventDefault()
-    cardRef.value?.focus()
-    return
-  }
-  const first = list[0]
-  const last = list[list.length - 1]
-  if (event.shiftKey && document.activeElement === first) {
-    event.preventDefault()
-    last.focus()
-  } else if (!event.shiftKey && document.activeElement === last) {
-    event.preventDefault()
-    first.focus()
-  } else if (!cardRef.value?.contains(document.activeElement)) {
-    event.preventDefault()
-    first.focus()
-  }
+function requestClose() {
+  if (closedEmitted) return
+  closedEmitted = true
+  releaseBack?.()
+  releaseBack = null
+  emit('close')
 }
 
-function onBackdrop(event) {
-  if (props.closeOnBackdrop && event.target === event.currentTarget) emit('close')
+function isOutsideCard(event) {
+  const card = cardRef.value
+  if (!card) return false
+  const r = card.getBoundingClientRect()
+  return event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom
 }
 
-// body 本身通常已经 overflow:hidden；这里做一层计数锁，任何入口进来都不会滚到底下的页面
-let scrollLocks = 0
-let savedOverflow = ''
+// 点击卡片外区域关闭（按下与松手均在卡片外才触发，避免在弹窗内框选文本拖出边界时误关）。
+// 因 <dialog> 承担全屏 flex 容器（兼容宽屏居中与窄屏底部抽屉），点击卡片外实为点在 <dialog> 自身，
+// 统一由坐标判定触发，在 Chrome / Firefox / Safari 行为完全一致。
+function onPointerDown(event) {
+  if (!props.closeOnBackdrop) return
+  pressedOutside = isOutsideCard(event)
+}
+
+function onPointerUp(event) {
+  if (!props.closeOnBackdrop) return
+  if (pressedOutside && isOutsideCard(event)) requestClose()
+  pressedOutside = false
+}
+
+function onCancel(event) {
+  event.preventDefault()
+  requestClose()
+}
+
+function onNativeClose() {
+  const el = dialogRef.value
+  if (el) el.returnValue = ''
+  requestClose()
+}
 
 onMounted(() => {
   previousFocus = document.activeElement
-  if (scrollLocks === 0) {
-    savedOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+  releaseBack = pushBackLayer(requestClose)
+  const el = dialogRef.value
+  if (el && !el.open) {
+    if (typeof el.showModal === 'function') el.showModal()
+    else el.setAttribute('open', '')
   }
-  scrollLocks += 1
   nextTick(focusInitial)
 })
 
 onBeforeUnmount(() => {
-  scrollLocks = Math.max(0, scrollLocks - 1)
-  if (scrollLocks === 0) document.body.style.overflow = savedOverflow
+  releaseBack?.()
+  releaseBack = null
+  const el = dialogRef.value
+  if (el?.open && typeof el.close === 'function') el.close()
   if (props.restoreFocus && previousFocus?.isConnected) previousFocus.focus()
 })
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="app-dialog" @pointerdown.self="onBackdrop" @contextmenu.prevent>
-      <div
-        ref="cardRef"
-        class="app-dialog__card"
-        :class="widthClass"
-        :role="role"
-        aria-modal="true"
-        :aria-labelledby="titleId"
-        :aria-describedby="describedby || undefined"
-        tabindex="-1"
-        @keydown.tab="trapTab"
-        @keydown.esc.stop.prevent="emit('close')"
-      >
+    <!-- 原生 <dialog> 通过 showModal() 进入浏览器 Top Layer，自动获得 inert、焦点圈定、::backdrop 与 Esc 支持；
+         仅在 alertdialog 时显式声明 role，普通 dialog 不写冗余 role="dialog" / aria-modal -->
+    <dialog
+      ref="dialogRef"
+      class="app-dialog"
+      :role="role === 'alertdialog' ? 'alertdialog' : undefined"
+      :closedby="closeOnBackdrop ? 'any' : 'closerequest'"
+      :aria-labelledby="titleId"
+      :aria-describedby="describedby || undefined"
+      @cancel="onCancel"
+      @close="onNativeClose"
+      @pointerdown="onPointerDown"
+      @pointerup="onPointerUp"
+      @contextmenu.prevent
+    >
+      <div ref="cardRef" class="app-dialog__card" :class="widthClass" tabindex="-1">
         <header class="app-dialog__head">
           <span
             v-if="icon"
@@ -143,9 +156,9 @@ onBeforeUnmount(() => {
             <AppIcon :name="icon" :size="16" />
           </span>
           <div class="app-dialog__heading">
-            <h2 :id="titleId" class="app-dialog__title" :class="titleClass">
+            <h1 :id="titleId" class="app-dialog__title" :class="titleClass">
               <slot name="title">{{ title }}</slot>
-            </h2>
+            </h1>
             <div v-if="$slots.subtitle" class="app-dialog__subtitle">
               <slot name="subtitle" />
             </div>
@@ -165,19 +178,38 @@ onBeforeUnmount(() => {
           <slot name="footer" />
         </footer>
       </div>
-    </div>
+    </dialog>
   </Teleport>
 </template>
 
 <style scoped>
+/* 不在无条件选择器上写 display，避免覆盖关闭态；仅在 [open] 态启用 flex 居中布局 */
 .app-dialog {
-  position: fixed;
-  inset: 0;
-  z-index: 130;
+  margin: 0;
+  padding: 16px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: visible;
+}
+
+.app-dialog[open] {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+}
+
+.app-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+.app-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: var(--dialog-scrim);
   backdrop-filter: blur(3px);
   animation: app-dialog-fade 120ms ease-out;
@@ -196,7 +228,13 @@ onBeforeUnmount(() => {
   backdrop-filter: var(--dialog-backdrop);
   color: var(--text);
   outline: none;
-  animation: app-dialog-pop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: app-dialog-fade 120ms ease-out;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-dialog__card {
+    animation: app-dialog-pop 160ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
 }
 
 .app-dialog__card--md {
@@ -249,6 +287,7 @@ onBeforeUnmount(() => {
   letter-spacing: -0.01em;
   color: var(--text);
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .app-dialog__title--warn {
@@ -269,6 +308,7 @@ onBeforeUnmount(() => {
   margin-top: 14px;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-padding-block: 12px;
   font-size: 12.5px;
   line-height: 1.6;
   color: var(--text-dim);
@@ -290,7 +330,7 @@ onBeforeUnmount(() => {
 
 /* 窄屏（含触屏竖屏）：底部抽屉。上圆角 + safe-area，水平方向最宽 520px，
    平板竖屏不会拉成一整条。 */
-:where(html.is-narrow) .app-dialog {
+:where(html.is-narrow) .app-dialog[open] {
   align-items: flex-end;
   padding: 0;
 }
@@ -300,7 +340,12 @@ onBeforeUnmount(() => {
   max-height: min(88dvh, 760px);
   border-radius: 12px 12px 0 0;
   padding-bottom: calc(var(--dialog-pad) + env(safe-area-inset-bottom, 0px));
-  animation-name: app-dialog-sheet;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :where(html.is-narrow) .app-dialog__card {
+    animation-name: app-dialog-sheet;
+  }
 }
 
 @keyframes app-dialog-fade {

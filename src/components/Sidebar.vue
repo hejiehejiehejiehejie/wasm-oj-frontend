@@ -510,6 +510,7 @@ defineExpose({
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  contain: layout style;
   /* 2026-12-01 路线二：侧栏底色统一由外层 .pane--tests 的 --bg-sidebar 决定，
      这里留 transparent —— 宽屏开微光时那层是 74% Alpha，内层再铺一遍实底就会
      把光完全盖住。窄屏覆盖抽屉仍由 .pane--tests 的 --bg-sidebar-solid 保证 100% 实底。 */

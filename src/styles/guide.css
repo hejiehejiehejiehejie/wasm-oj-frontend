@@ -8,6 +8,10 @@
 
 @import './base.css';
 
+html {
+  scroll-padding-top: 2rem;
+}
+
 /* 用 html body 提高优先级（0,0,2）而不是 body（0,0,1）：
    构建后 base.css 是 Vite 注入的 <link>，与本文件在 <head> 里的先后顺序不可控，
    只靠书写顺序压不住它。 */
@@ -18,6 +22,33 @@ html body {
      而且它是简写，横向也一起被锁死，这里显式放开两个轴 */
   overflow: visible;
   font-size: 14px;
+  overflow-wrap: break-word;
+}
+
+.page :where(h1, h2, h3) {
+  text-wrap: balance;
+}
+
+.page :where(p, li) {
+  text-wrap: pretty;
+}
+
+.page :where(img, video) {
+  max-inline-size: 100%;
+  block-size: auto;
+}
+
+.page :where(a, code) {
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .cta,
+  .lang-link {
+    min-block-size: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
 }
 
 .page {

@@ -274,6 +274,12 @@ const emptyText = computed(() => {
   margin-left: auto;
 }
 
+/* 屏外提交行（第 20 行起）跳过布局与绘制，首屏前 19 行不受 containment 评估开销影响 */
+.cf-list > li:nth-child(n + 20) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2.5rem;
+}
+
 /* 一条提交：列宽写死（各行独立 grid，auto 会对不齐）。
    语言列给足 152px（Codeforces 最长的 `C++23 (GCC 14-64, msys2)` 实测 146px），
    余下的宽度全给选手名那一列 —— 语言紧挨着耗时 / 内存，行尾不再出现一块空白。 */

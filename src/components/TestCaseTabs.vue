@@ -791,6 +791,30 @@ onBeforeUnmount(() => {
   // useScrollReveal 通过 onScopeDispose 自己清理 rAF / 监听器 / 定时器
   clearPress()
 })
+
+/**
+ * 标准 ARIA listbox 键盘方向键导航：ArrowDown / ArrowUp / Home / End 在样例选项间移动焦点。
+ */
+function onWorkbenchListKeyDown(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const container = event.currentTarget
+  if (!(container instanceof HTMLElement)) return
+  const options = Array.from(container.querySelectorAll('[role="option"]'))
+  if (options.length < 2) return
+  const current = event.target instanceof Element ? event.target.closest('[role="option"]') : null
+  const idx = current ? options.indexOf(current) : -1
+  if (idx < 0) return
+  event.preventDefault()
+  let nextIdx = idx
+  if (event.key === 'Home') nextIdx = 0
+  else if (event.key === 'End') nextIdx = options.length - 1
+  else if (event.key === 'ArrowDown') nextIdx = (idx + 1) % options.length
+  else if (event.key === 'ArrowUp') nextIdx = (idx - 1 + options.length) % options.length
+  const target = options[nextIdx]
+  target?.focus()
+  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 </script>
 
 <template>
@@ -1010,6 +1034,7 @@ onBeforeUnmount(() => {
         class="workbench__cases"
         role="listbox"
         :aria-label="t('tests.tabs.railLabel')"
+        @keydown="onWorkbenchListKeyDown"
       >
         <div
           v-for="(item, index) in cases"

@@ -23,6 +23,9 @@
     <link rel="mask-icon" href="/safari-pinned-tab.svg" color="#10B981" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- 首屏全站 UI 字体预加载（~71KB，每帧必用）：提前发现避免 HTML→CSS→字体 串行瀑布；
+         按 Modern Web Guidance 规范带 crossorigin 且不加 fetchpriority="high"，等宽字体仍按偏好按需加载 -->
+    <link rel="preload" href="/fonts/inter-latin-opsz-4.001.woff2" as="font" type="font/woff2" crossorigin />
     <!-- 站点主地址是带 www 的域名，apex 会 308 跳过来；canonical 用来收掉 Vercel 预览域等重复地址 -->
     <link rel="canonical" href="https://www.998244353.best/" />
     <meta
@@ -75,7 +78,7 @@
         (event) => {
           const el = event.target
           const url = el && (el.src || el.href)
-          if (!url || !/\/assets\/main-[^/]+\.(js|css)$/.test(url)) return
+          if (!url || !/\/assets\/(?:main|monaco-vendor|vue-vendor)-[^/]+\.(js|css)$/.test(url)) return
           if (document.getElementById('boot-failure')) return
           try {
             const key = `cp.boot-retry:${String(url).split('/').pop()}`

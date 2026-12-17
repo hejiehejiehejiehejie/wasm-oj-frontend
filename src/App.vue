@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppDialog from './components/AppDialog.vue'
 import AppIcon from './components/AppIcon.vue'
 import EditorPaneGrid from './components/EditorPaneGrid.vue'
@@ -10,10 +10,11 @@ import TestPanel from './components/TestPanel.vue'
 import Sidebar from './components/Sidebar.vue'
 import ActivityBar from './components/ActivityBar.vue'
 import FileExplorer from './components/FileExplorer.vue'
-import ToolchainGate from './components/ToolchainGate.vue'
 import NotificationCenter from './components/NotificationCenter.vue'
-import CountdownCard from './components/CountdownCard.vue'
-import FeedbackDialog from './components/FeedbackDialog.vue'
+// 低频/特定平台覆层组件按需拆包，避免进入首屏主包
+const ToolchainGate = defineAsyncComponent(() => import('./components/ToolchainGate.vue'))
+const CountdownCard = defineAsyncComponent(() => import('./components/CountdownCard.vue'))
+const FeedbackDialog = defineAsyncComponent(() => import('./components/FeedbackDialog.vue'))
 import { t } from './i18n/index.js'
 import { usePersistentRef } from './composables/usePersistentRef.js'
 import { uiScale } from './composables/useUiScale.js'
@@ -35,7 +36,9 @@ import { DEFAULT_CHECKER_ID, isCheckerId } from './services/checkers.js'
 import { scheduleAutoPreload } from './services/runtimePreload.js'
 import { prepareNativeToolchain } from './services/nativeToolchain.js'
 import { requestPersistence } from './services/storageQuota.js'
-import { IS_DESKTOP } from './services/platform.js'
+import { IS_ANDROID, IS_DESKTOP } from './services/platform.js'
+import { countdown } from './services/countdown.js'
+import { feedbackOpen } from './services/feedback.js'
 import { initWorkspace } from './services/vfs/migrate.js'
 import {
   activeLanguage,
@@ -114,6 +117,10 @@ import {
   setTestsPanePlacement,
   uiScalePref,
 } from './services/shellSettings.js'
+
+// 倒计时卡仅在首次打开后常驻挂载，未打开时零 chunk 开销
+const countdownMounted = ref(false)
+watch(() => countdown.open, (open) => { if (open) countdownMounted.value = true }, { immediate: true })
 
 // PWA 全屏状态细带（2026-12-02）：开关是 editorSettings 里的持久化偏好，是否全屏读
 // useSystemStatus 的模块级 MediaQueryList（display-mode: fullscreen）。
@@ -2839,15 +2846,15 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Android 端首次准备随包编译器时的等待遮罩（固定定位，不参与上面的排版） -->
-    <ToolchainGate />
+    <ToolchainGate v-if="IS_ANDROID" />
 
-    <!-- 悬浮倒计时卡：常驻挂载，显隐只看 services/countdown.js 里的 open；
+    <!-- 悬浮倒计时卡：首次打开后常驻挂载，显隐只看 services/countdown.js 里的 open；
          位置/计时跨刷新保留，入口在齿轮菜单的「倒计时」 -->
-    <CountdownCard />
+    <CountdownCard v-if="countdownMounted" />
 
     <!-- 反馈卡：入口在组件菜单底部那一行。挂在这里而不是菜单里 ——
          菜单点完就收、整棵卸载，弹窗得比它活得久一些（开关见 services/feedback.js）。 -->
-    <FeedbackDialog />
+    <FeedbackDialog v-if="feedbackOpen" />
 
     <!-- 提交确认：点页脚那颗提交 / 按 Mod+Shift+Enter 都先停在这里，点「确认提交」
          才真的发。外壳走 AppDialog，点遮罩 / Esc = 取消。

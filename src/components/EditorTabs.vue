@@ -1825,6 +1825,31 @@ function onTabEnter(el, done) {
   startGlineFollow(TAB_ANIM_MS)
   settleTabAnim(anim, done, () => el.classList.remove('is-entering'))
 }
+
+/**
+ * 标准 ARIA tablist 键盘方向键导航（Modern Web Guidance `tabs` 规范）：
+ * ArrowLeft / ArrowRight / Home / End 在可见页签之间移动焦点，不拦截输入框或修饰键。
+ */
+function onTablistKeyDown(event) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return
+  if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+  const strip = event.currentTarget
+  if (!(strip instanceof HTMLElement)) return
+  const tabs = Array.from(strip.querySelectorAll('[role="tab"]'))
+  if (tabs.length < 2) return
+  const current = event.target instanceof Element ? event.target.closest('[role="tab"]') : null
+  const idx = current ? tabs.indexOf(current) : -1
+  if (idx < 0) return
+  event.preventDefault()
+  let nextIdx = idx
+  if (event.key === 'Home') nextIdx = 0
+  else if (event.key === 'End') nextIdx = tabs.length - 1
+  else if (event.key === 'ArrowRight') nextIdx = (idx + 1) % tabs.length
+  else if (event.key === 'ArrowLeft') nextIdx = (idx - 1 + tabs.length) % tabs.length
+  const target = tabs[nextIdx]
+  target?.focus()
+  target?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
 </script>
 
 <template>
@@ -1854,6 +1879,7 @@ function onTabEnter(el, done) {
       :name="
         instantSwap || animatingGroups.size || draggingId || paneResizing ? 'tab-instant' : 'tab'
       "
+      @keydown="onTablistKeyDown"
       @leave="onTabLeave"
       @enter="onTabEnter"
     >

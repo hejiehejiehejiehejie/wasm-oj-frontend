@@ -840,6 +840,12 @@ const elapsedText = computed(() =>
   height: 0;
 }
 
+/* 大量测试样例时，首屏以下的卡片跳过离屏布局与绘制；auto 记忆展开/折叠后的真实高度防滚动跳动 */
+.cases > li:nth-child(n + 6) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 12rem;
+}
+
 /* 窄屏侧栏的卡片流：抽屉页头那条动作行已收起，首张卡直接贴着抽屉顶边显得局促，
    补一点顶部呼吸（2026-12-06 用户要求，与文件树窄屏顶部留白同值）。
    评测岛（.is-pane）自带 35px 页头，不吃这一条 —— 判据与下面几条窄屏规则同源。 */

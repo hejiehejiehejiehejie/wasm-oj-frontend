@@ -70,16 +70,22 @@
         </button>
       </div>
 
-      <div class="cf-standings__scroll">
+      <div
+        class="cf-standings__scroll"
+        role="region"
+        tabindex="0"
+        :aria-label="t('cf.contest.tabs.standings')"
+      >
         <table class="cf-table">
           <thead>
             <tr>
-              <th class="cf-table__rank">{{ t('cf.contest.standings.rank') }}</th>
-              <th class="cf-table__who">{{ t('cf.contest.standings.who') }}</th>
-              <th class="cf-table__score" :title="scoreHeaderHint">{{ scoreHeader }}</th>
+              <th scope="col" class="cf-table__rank">{{ t('cf.contest.standings.rank') }}</th>
+              <th scope="col" class="cf-table__who">{{ t('cf.contest.standings.who') }}</th>
+              <th scope="col" class="cf-table__score" :title="scoreHeaderHint">{{ scoreHeader }}</th>
               <th
                 v-for="problem in problems"
                 :key="problem.index"
+                scope="col"
                 class="cf-table__problem"
                 :title="problemTitle(problem)"
               >
@@ -609,6 +615,9 @@ watch(
 .cf-standings__scroll {
   max-height: min(62vh, 640px);
   overflow: auto;
+  contain: layout style;
+  /* 避开 32px 粘性表头与贴底表尾，防止键盘聚焦行被遮挡（WCAG 2.4.11） */
+  scroll-padding-block: 36px;
 }
 
 /* 表：无外框、无竖线，只剩行间一条 5% 的淡线；表头 / 表尾贴边（背景用窗格岛面，

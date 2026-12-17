@@ -27,9 +27,6 @@ import {
   normalizeUiScale,
   uiScale as uiScaleSingleton,
 } from '../composables/useUiScale.js'
-// 触屏判定的唯一口径住在 composable 里（它还另外导出一份给「不许程序化抢焦点」那类调用点复用），
-// 窄屏判据的**判值**走它；下面那处同款 matchMedia 只用来听 change 事件，不自己判一遍
-import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 
 /**
  * 这几个键自己读写 localStorage，**刻意不用 usePersistentRef**。
@@ -160,43 +157,47 @@ export function setTestsPanePlacement(next) {
 }
 
 /**
- * 当前是不是「窄屏」（手机 / 平板竖屏那一套形态）—— **判据的唯一副本**。
- * 两条取并集，任一成立即窄屏：
- *   ① 触摸设备 **且 设备竖屏**（读 `screen` 的朝向，不是视口的高宽比）；
- *   ② 视口宽 ≤ 600px（与设备无关的硬底线）。
- * 命中时给 `<html>` 挂 `is-narrow`，CSS 那三处就认这个类（写 `:where(html.is-narrow) …`，
- * 见 Sidebar.vue / App.vue）；同时也写进下面这个 ref 给 JS 侧读。
+ * 全局界面缩放（档位 100% / 110% / 125% / 150%，默认 100%）。
  *
- * 【为什么不再写在 CSS 的 `@media` 里】（2026-10-13）`@media` 只能看**布局视口**，
- * 而软键盘弹起时安卓会把布局视口削矮（Tauri 那个 WebView 随窗口收缩，网页层的
- * `interactive-widget` 拦不住）—— 竖屏当场翻成 landscape、`(orientation: portrait)`
- * 不成立，整个窄屏形态在打字那一瞬间全弹回宽屏。用户报的「唤出键盘之后竟然退出了窄屏模式」
- * 就是这个。实测（无头 Chrome、平板竖屏 768×1024、键盘把布局视口削到 768×700）：
- * 旧查询由 true 变 false、`.sidebar__head` 的 `display` 从 `contents` 掉回 `flex`；
- * 同一刻 `screen` 仍是 768×1024、`screen.orientation.type` 仍是 `portrait-primary`。
- * 键盘改不动的是**设备朝向**，所以 ① 改读 screen；② 读的是宽度，键盘也改不动。
+ * CSS 的 px 已被 postcss-pxtorem 转成 rem，所以这里只需要写一次根字号；物理尺寸
+ * 与拖拽数学都不受影响（三条边界见 useUiScale.js 顶部）。
  *
- * 【副作用（有意）】视口朝向与设备朝向不一致时以**设备**为准：手机上开「桌面版网站」
- * （视口 980 宽、设备仍竖屏）现在也算窄屏 —— 这本来就是 ① 想表达的那句「竖屏的触摸设备」。
- * 正常形态下两者一致，探针 8 条既有判据逐条与改前相同。
- *
- * ⚠️ 判据只剩这一份：CSS 那三处不再各写一条 `@media`，只认这个类，改判据只改这里。
- * 有两个消费方：
- * - `App.vue` 的 `measureLimits`：窄屏的折叠折点不走「中点」那条算式，改用固定的指针容差
- *   `NARROW_HINGE_PX = 30`（指针离边缘 30px 内就折叠；2026-10-13 用户第二次改口径 —— 上一版
- *   取「最窄宽度的一半」，390 档落在离边缘 94.5px 处，太远、容易误触）。宽屏保持 2026-10-11 的
- *   「折叠后图标栏 44px 与最窄宽度的中点」。判据仍是这一条，只是折算出来的线不同 —— 现取现用。
- * - 窄屏外壳本身：`App.vue` / `Sidebar.vue` / `ActivityBar.vue` 的布局分支与样式，
- *   以及 `TestsGuide.vue` 引导文案里那句「图标栏在底下」。
- *   （原先还有一个：设置里的「窄屏折叠方向」那一行 —— 2026-12-11 折叠栏固定贴底、
- *   那一行删除后它不再是消费者。）
- *
- * 底层刻意是**一个 ref**（不是每次现查）：上面那些地方是按响应式依赖缓存的计算值 /
- * 渲染结果，现查会让它们把第一帧的答案一直缓存着（旋屏后不回来）。
- * 不出这个 ref、只出函数：读的都是「此刻是不是窄屏」，没人需要它的历史值。
+ * 必须先于下方三端布局判定执行：逻辑宽度 `logicalWidth = window.innerWidth / uiScale`
+ * 依赖当前真实缩放倍数，确保首帧即按恢复后的缩放倍率落定 `data-layout`。
  */
-const NARROW_MAX_WIDTH = 600
+export const uiScalePref = ref(read(UI_SCALE_KEY, DEFAULT_UI_SCALE, normalizeUiScale))
+watch(uiScalePref, (value) => persist(UI_SCALE_KEY, value), { immediate: true })
+
+// 模块被 import 的那一刻就把缩放落到根字号上：早于首帧渲染，不会先按 100% 画一帧
+// 再跳到目标档位（这条语句连同它的注释是从 App.vue 原样搬来的）
+applyUiScale(uiScalePref.value)
+watch(uiScalePref, applyUiScale)
+
+/** 当前真实倍数（Monaco 侧要乘它）：与上面那个 ref 同一个单例，各处直接读它 */
+export { uiScaleSingleton as uiScale }
+
+/**
+ * 三端布局形态（`layoutMode`）与输入设备密度（`inputMode`）—— 全站唯一真相源（LAYOUT_SPEC 第 1 节）。
+ *
+ * 两个正交维度实时同步到 `<html>` 根节点属性：
+ * - `data-layout="desktop-wide" | "desktop-narrow" | "mobile"`
+ * - `data-input="fine" | "coarse"`
+ *
+ * 【软键盘防抖约束】设备朝向与手机横屏短边一律读取 `window.screen`（`screen.orientation` /
+ * `Math.min(screen.width, screen.height) < 500`），严禁读取 `window.innerHeight`，
+ * 防止平板弹出软键盘削矮视口时误判为 `mobile`。
+ */
+export const NARROW_BREAKPOINT = 768
+const PHONE_SHORT_SIDE_MAX = 500
+// TODO(Phase 4): 移除旧 is-narrow 兼容
 const NARROW_CLASS = 'is-narrow'
+
+const coarsePointerQuery = window.matchMedia('(pointer: coarse)')
+const noHoverQuery = window.matchMedia('(hover: none)')
+
+function computeIsCoarse() {
+  return coarsePointerQuery.matches || noHoverQuery.matches
+}
 
 // 设备是不是竖屏。优先读 ScreenOrientation（语义最直白），不认它的浏览器退回比屏幕宽高。
 // 两者描述的都是**屏幕**：键盘弹起、地址栏收放都改不动它们 —— 这一条的全部意义就在这里。
@@ -209,48 +210,66 @@ function isPortraitScreen() {
   return Boolean(screen) && screen.height >= screen.width
 }
 
-const computeNarrowLayout = () =>
-  (isTouchPointer() && isPortraitScreen()) || window.innerWidth <= NARROW_MAX_WIDTH
-
-const narrowLayout = ref(false)
-// 旋屏 / 拖窗口 / 分屏当场变。键盘那一次 resize 也会进来，但上面两条判据都读不到键盘
-// （宽度不变、screen 不变），答案不会跟着抖 —— 这正是要的效果。
-function applyNarrowLayout() {
-  narrowLayout.value = computeNarrowLayout()
-  document.documentElement.classList.toggle(NARROW_CLASS, narrowLayout.value)
+function isPhoneShortSide() {
+  const screen = window.screen
+  if (!screen) return false
+  const shortSide = Math.min(screen.width, screen.height)
+  return shortSide > 0 && shortSide < PHONE_SHORT_SIDE_MAX
 }
+
+function computeLayoutState() {
+  const isCoarse = computeIsCoarse()
+  const nextInputMode = isCoarse ? 'coarse' : 'fine'
+  const scale = Number(uiScaleSingleton.value) > 0 ? uiScaleSingleton.value : 1
+  const logicalWidth = window.innerWidth / scale
+
+  let nextLayoutMode
+  if (isCoarse && (logicalWidth < NARROW_BREAKPOINT || isPortraitScreen() || isPhoneShortSide())) {
+    nextLayoutMode = 'mobile'
+  } else if (logicalWidth < NARROW_BREAKPOINT) {
+    nextLayoutMode = 'desktop-narrow'
+  } else {
+    nextLayoutMode = 'desktop-wide'
+  }
+
+  return { layoutMode: nextLayoutMode, inputMode: nextInputMode }
+}
+
+/** @type {import('vue').Ref<'desktop-wide' | 'desktop-narrow' | 'mobile'>} */
+export const layoutMode = ref('desktop-wide')
+/** @type {import('vue').Ref<'fine' | 'coarse'>} */
+export const inputMode = ref('fine')
+
+// 旋屏 / 拖窗口 / 缩放档位变化 / 混合设备插拔键鼠当场更新。
+// 软键盘触发的 resize 不改 innerWidth 也不改 screen，答案不会跟着抖。
+function applyLayoutState() {
+  const next = computeLayoutState()
+  layoutMode.value = next.layoutMode
+  inputMode.value = next.inputMode
+
+  const root = document.documentElement
+  root.dataset.layout = next.layoutMode
+  root.dataset.input = next.inputMode
+  // TODO(Phase 4): 移除旧 is-narrow 兼容
+  root.classList.toggle(NARROW_CLASS, next.layoutMode !== 'desktop-wide')
+}
+
 // 与上面那几个偏好一样是页面生命周期的单例，不回收：监听挂在模块上，全局只有一份
-window.addEventListener('resize', applyNarrowLayout)
-window.addEventListener('orientationchange', applyNarrowLayout)
-window.screen?.orientation?.addEventListener?.('change', applyNarrowLayout)
-// 判据的三个输入要各有一条变更来源：视口宽 → resize；设备朝向 → orientationchange /
-// screen.orientation 的 change；**主指针是不是触摸 → 这条**（平板插拔键盘、接上鼠标这类
-// 场景下它真会变，只在 resize 上等会漏掉，答案就停在旧值上）。
-// 这里只用它拿 change 事件，**判值仍旧走 isTouchPointer()** —— 口径只有一份，别在这儿再判一次。
-window.matchMedia('(pointer: coarse)').addEventListener('change', applyNarrowLayout)
-// 与 applyUiScale 一样在模块加载时就落一次：早于首帧渲染，不会先按宽屏画一帧再跳到窄屏
-applyNarrowLayout()
+window.addEventListener('resize', applyLayoutState)
+window.addEventListener('orientationchange', applyLayoutState)
+window.screen?.orientation?.addEventListener?.('change', applyLayoutState)
+// 混合设备（如平板插拔外接键鼠）实时切换输入精度与布局形态
+coarsePointerQuery.addEventListener?.('change', applyLayoutState)
+noHoverQuery.addEventListener?.('change', applyLayoutState)
+// 全局界面缩放改变会直接改变 logicalWidth，需同步重算 layoutMode
+watch(uiScaleSingleton, applyLayoutState)
+// 模块加载时立即落定，早于首帧渲染
+applyLayoutState()
 
+// TODO(Phase 4): 移除旧 is-narrow 兼容
 export function isNarrowLayout() {
-  return narrowLayout.value
+  return layoutMode.value !== 'desktop-wide'
 }
-
-/**
- * 全局界面缩放（档位 100% / 110% / 125% / 150%，默认 100%）。
- *
- * CSS 的 px 已被 postcss-pxtorem 转成 rem，所以这里只需要写一次根字号；物理尺寸
- * 与拖拽数学都不受影响（三条边界见 useUiScale.js 顶部）。
- */
-export const uiScalePref = ref(read(UI_SCALE_KEY, DEFAULT_UI_SCALE, normalizeUiScale))
-watch(uiScalePref, (value) => persist(UI_SCALE_KEY, value), { immediate: true })
-
-// 模块被 import 的那一刻就把缩放落到根字号上：早于首帧渲染，不会先按 100% 画一帧
-// 再跳到目标档位（这条语句连同它的注释是从 App.vue 原样搬来的）
-applyUiScale(uiScalePref.value)
-watch(uiScalePref, applyUiScale)
-
-/** 当前真实倍数（Monaco 侧要乘它）：与上面那个 ref 同一个单例，各处直接读它 */
-export { uiScaleSingleton as uiScale }
 
 /**
  * 系统「减弱动效」。全局那条兜底（`base.css` 的 `* { animation-duration: 0.01ms }`）压的是

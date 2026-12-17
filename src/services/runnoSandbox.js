@@ -24,7 +24,6 @@
  * 4. 静态服务器会给 .gz 文件补 Content-Encoding: gzip，浏览器先替我们解掉一层，
  *    fetch 回来的是裸 tar，再 gunzip 直接失败（原因见 unpackSysroot）。
  */
-import { WASIWorkerHost } from '@runno/wasi'
 import { t } from '../i18n/index.js'
 import { deletePch, readPch, writePch } from './pchStore.js'
 import { TOOLCHAIN_CACHE } from './storageNames.js'
@@ -820,9 +819,10 @@ async function withPrepareTimeout(promise, timeoutMs) {
  */
 let toolchainDownloadPromise = null
 
-function ensureToolchainDownloaded(onStatus = () => {}, onProgress) {
+function ensureToolchainDownloaded(onStatus = () => {}, onProgress, { priority } = {}) {
   if (!toolchainDownloadPromise) {
     toolchainDownloadPromise = downloadToolchain({
+      priority,
       onProgress: (progress) => {
         // 下载阶段的进度用压缩态字节（wire 上的真实大小）；解压阶段由 worker 用
         // manifest 里的 uncompressedSize 另行播报。两条事件的 `phase` 不同，订阅者
@@ -907,9 +907,9 @@ async function explainToolchainFailure(cause) {
  *
  * @param {{ onStatus?: (stage: string, message: string) => void, onProgress?: Function }} [options]
  */
-export async function downloadToolchainAssets({ onStatus, onProgress } = {}) {
+export async function downloadToolchainAssets({ onStatus, onProgress, priority } = {}) {
   try {
-    await ensureToolchainDownloaded(onStatus, onProgress)
+    await ensureToolchainDownloaded(onStatus, onProgress, { priority })
   } catch (error) {
     throw await explainToolchainFailure(error)
   }
@@ -1178,7 +1178,20 @@ async function pushStdinInChunks(host, text, isDone) {
  * env 是给解释器这类「不带编译器、运行时自己找配置」的模块用的；
  * C++ 那条线不需要，留空即可。
  */
+/** 按需加载 @runno/wasi：仅 Python 沙箱路径需要，C++ 与首屏零开销 */
+let runnoWasiPromise = null
+function loadRunnoWasi() {
+  if (!runnoWasiPromise) {
+    runnoWasiPromise = import('@runno/wasi').catch((err) => {
+      runnoWasiPromise = null
+      throw err
+    })
+  }
+  return runnoWasiPromise
+}
+
 async function runWasi(binaryURL, { name, args, env, fs, stdin, onHost }) {
+  const { WASIWorkerHost } = await loadRunnoWasi()
   let stdout = ''
   let stderr = ''
   let done = false
@@ -1632,14 +1645,14 @@ export function runtimeAssetURLs(language) {
  */
 export async function prefetchRuntimeAssets(language = 'cpp') {
   if (language === 'cpp') {
-    if (!(await isToolchainCached())) await downloadToolchainAssets()
+    if (!(await isToolchainCached())) await downloadToolchainAssets({ priority: 'low' })
     void pruneLegacyToolchainCache()
     return true
   }
   const urls = runtimeAssetURLs(language)
   if (!urls.length) return false
   for (const url of urls) {
-    const response = await fetch(url)
+    const response = await fetch(url, { priority: 'low' })
     if (!response.ok) throw new Error(t('error.downloadFailed', { label: url, status: response.status }))
     await response.arrayBuffer()
   }
@@ -2037,12 +2050,12 @@ export function pchAssetFile() {
  * 只去重**在途**请求：settle 之后立刻清空，别让这份 18MB 常驻在一条已完成的 promise 上。
  * @returns {Promise<Uint8Array | null>} null = 没拿到（404 / 断网 / 已被标记为坏资源）
  */
-function downloadShippedPch() {
+function downloadShippedPch({ priority } = {}) {
   if (pchFetchPromise) return pchFetchPromise
   const run = (async () => {
     if (isPchAssetBad()) return null
     try {
-      const response = await fetch(PCH_URL)
+      const response = await fetch(PCH_URL, priority ? { priority } : undefined)
       if (!response.ok) return null
       const bytes = new Uint8Array(await response.arrayBuffer())
       return bytes.byteLength ? bytes : null
@@ -2068,8 +2081,8 @@ function downloadShippedPch() {
  * wasi.worker.js）。也就是说这份字节与「本机生成后写进 IndexedDB 再读回来」逐字节同源，
  * 那条路本来就在跨会话使用。
  */
-async function fetchShippedPch() {
-  const bytes = await downloadShippedPch()
+async function fetchShippedPch(options) {
+  const bytes = await downloadShippedPch(options)
   if (!bytes) return null
   pchBytes = bytes
   pchOrigin = 'shipped'
@@ -2102,7 +2115,7 @@ async function fetchShippedPch() {
  */
 export async function prefetchPch() {
   if (await loadPchBytes()) return
-  await fetchShippedPch()
+  await fetchShippedPch({ priority: 'low' })
 }
 
 /** @type {Promise<Uint8Array | null> | null} 在途的下载（单飞，见 downloadShippedPch） */

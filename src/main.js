@@ -12,6 +12,9 @@ import { countdown, installCountdown, readCountdownAutoInstall } from './service
 // 悬停能力判定：要在首帧之前把 <html> 的 is-hoverable 落定，全站 :hover 都靠它把关
 // （见 services/hoverCapability.js 文件头）。
 import './services/hoverCapability.js'
+// 三端布局形态与输入密度判定：在首帧挂载前把 <html> 的 data-layout / data-input
+// 与界面缩放根字号落定（见 services/shellSettings.js）。
+import './services/shellSettings.js'
 import { IS_WEB } from './services/platform.js'
 import './styles/base.css'
 
@@ -42,8 +45,17 @@ armBackStack()
 createApp(App).mount('#app')
 
 // 随机抽题是默认安装的组件：打开站点时若无题库就静默预取一次（失败不打扰，下次再试）。
-// 刻意放在 mount 之后：首帧渲染不该等一个 2MB 的网络请求
-void ensureCfPickerInstalled()
+// 刻意推迟到浏览器空闲期，并在省流模式下跳过，避免 2MB 后台预取与首屏 Monaco / 字体竞争带宽
+if (!navigator.connection?.saveData) {
+  const startCfPrefetch = () => {
+    void ensureCfPickerInstalled()
+  }
+  if (typeof window.requestIdleCallback === 'function') {
+    window.requestIdleCallback(startCfPrefetch, { timeout: 6000 })
+  } else {
+    window.setTimeout(startCfPrefetch, 2000)
+  }
+}
 
 // 倒计时同理（2026-10-25 起它也有了「默认安装」开关）：内置组件没有资产要下，
 // 「装」就是让入口回来。开关关掉、又确实卸过的人不该每次启动都被装回去 ——

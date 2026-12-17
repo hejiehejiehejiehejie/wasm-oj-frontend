@@ -43,7 +43,7 @@
  * 「点外部只收菜单、不触发底下业务逻辑」，两个菜单也换用了同一张（z-index 124）——
  * 三个菜单的外部点击口径自此完全一致，细节见 MenuScrim.vue 的文件头。
  */
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted } from 'vue'
 import AppIcon from './AppIcon.vue'
 import MenuScrim from './MenuScrim.vue'
 import { usePopoverLayer } from '../composables/usePopoverLayer.js'
@@ -107,6 +107,52 @@ const { root, position, ready, flipped } = usePopoverLayer({
   onDismiss: () => emit('close'),
 })
 
+let previousFocus = null
+
+function enabledButtons() {
+  if (!root.value) return []
+  return Array.from(root.value.querySelectorAll('button.context-menu__item:not(:disabled)'))
+}
+
+/**
+ * 菜单键盘导航（Modern Web Guidance `menu` 规范）：
+ * - ArrowDown / ArrowUp 在可用条目间循环移动焦点；
+ * - Home / End 跳至首项 / 末项；
+ * - Tab 离开菜单并关闭，不锁死焦点。
+ */
+function onMenuKeyDown(event) {
+  if (event.key === 'Tab') {
+    emit('close')
+    return
+  }
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  const list = enabledButtons()
+  if (!list.length) return
+  event.preventDefault()
+  const idx = list.indexOf(document.activeElement)
+  if (event.key === 'Home') {
+    list[0].focus()
+  } else if (event.key === 'End') {
+    list[list.length - 1].focus()
+  } else if (event.key === 'ArrowDown') {
+    list[idx < 0 || idx === list.length - 1 ? 0 : idx + 1].focus()
+  } else {
+    list[idx <= 0 ? list.length - 1 : idx - 1].focus()
+  }
+}
+
+onMounted(() => {
+  previousFocus = document.activeElement
+  window.addEventListener('keydown', onMenuKeyDown)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onMenuKeyDown)
+  if (root.value?.contains(document.activeElement) && previousFocus?.isConnected) {
+    previousFocus.focus()
+  }
+})
+
 function select(item) {
   if (!item || item.disabled || item.divider) return
   emit('select', item.id)
@@ -127,7 +173,7 @@ function select(item) {
       role="menu"
     >
       <template v-for="(item, index) in items" :key="item.id ?? index">
-        <div v-if="item.divider" class="context-menu__divider" role="separator"></div>
+        <hr v-if="item.divider" class="context-menu__divider" aria-hidden="true" />
         <div v-else-if="item.heading" class="context-menu__heading" role="presentation">
           <span v-if="hasChecks" class="context-menu__check" aria-hidden="true"></span>
           <span class="context-menu__label">{{ item.label }}</span>
@@ -214,11 +260,16 @@ function select(item) {
    prefers-reduced-motion 由 base.css 的全局规则统一压掉，这里不用再写一遍。 */
 .context-menu--ready {
   visibility: visible;
-  animation: context-menu-in 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  /* 独立合成层（2026-11-18 加）：多层阴影 + backdrop-filter 已经是重活，再叠一个 scale 动画时
-     首帧容易掉一帧。will-change 让浏览器在动画开始**之前**就把它提层，而不是第一帧才提。
-     只写在 --ready 上（不是容器基类）：不显形时不必占显存。 */
-  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .context-menu--ready {
+    animation: context-menu-in 0.15s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    /* 独立合成层（2026-11-18 加）：多层阴影 + backdrop-filter 已经是重活，再叠一个 scale 动画时
+       首帧容易掉一帧。will-change 让浏览器在动画开始**之前**就把它提层，而不是第一帧才提。
+       只写在 --ready 上（不是容器基类）：不显形时不必占显存。 */
+    will-change: transform, opacity;
+  }
 }
 
 @keyframes context-menu-in {
@@ -273,9 +324,11 @@ function select(item) {
   transition: background-color 0.1s ease, color 0.1s ease;
 }
 
-:where(html.is-hoverable) .context-menu__item:hover:not(:disabled) {
+:where(html.is-hoverable) .context-menu__item:hover:not(:disabled),
+.context-menu__item:focus-visible {
   background: var(--menu-hover-bg);
   color: var(--menu-hover-text);
+  outline: none;
 }
 
 /* 触屏没有悬停：按下就给同样的反馈 */
@@ -291,8 +344,9 @@ function select(item) {
   }
 }
 
-/* 悬停时快捷键也跟着提亮一档 —— 深蓝底上原本那档灰会糊掉 */
-:where(html.is-hoverable) .context-menu__item:hover:not(:disabled) .context-menu__shortcut {
+/* 悬停 / 键盘聚焦时快捷键也跟着提亮一档 —— 深蓝底上原本那档灰会糊掉 */
+:where(html.is-hoverable) .context-menu__item:hover:not(:disabled) .context-menu__shortcut,
+.context-menu__item:focus-visible .context-menu__shortcut {
   color: var(--menu-hover-muted);
 }
 
@@ -357,6 +411,7 @@ function select(item) {
 }
 
 .context-menu__divider {
+  border: none;
   height: 1px;
   /* 容器左右已有 --menu-pad-x（4px），这里收到 6px —— 视觉上仍是距边框约 10px 的那条内缩线 */
   margin: calc(6px * var(--menu-scale)) calc(6px * var(--menu-scale));

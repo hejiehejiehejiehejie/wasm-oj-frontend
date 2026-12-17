@@ -72,6 +72,8 @@ const visible = ref(false)
 // 量到尺寸之前不显形，否则会先在左上角闪一下再跳到触发元素上方
 const ready = ref(false)
 const position = ref({ left: '0px', top: '0px' })
+const supportsPopover =
+  typeof HTMLElement !== 'undefined' && Object.hasOwn(HTMLElement.prototype, 'popover')
 
 let timer = null
 let listening = false
@@ -87,6 +89,15 @@ async function place() {
   const el = bubble.value
   const anchor = trigger.value
   if (!el || !anchor) return
+  // 使用原生 Top Layer Popover（manual）：既能永远浮在原生 <dialog> Top Layer 之上，
+  // 又不会误关已打开的 auto popover 或菜单；不支持的浏览器自动退回 fixed + z-index。
+  if (supportsPopover && typeof el.showPopover === 'function') {
+    try {
+      if (!el.matches(':popover-open')) el.showPopover()
+    } catch {
+      /* 节点尚未连入文档时忽略，退回 fixed 层叠 */
+    }
+  }
   const a = anchor.getBoundingClientRect()
   const b = el.getBoundingClientRect()
   const box = appViewportBox()
@@ -123,6 +134,11 @@ async function place() {
   ready.value = true
 }
 
+function onKeyDown(event) {
+  // WCAG 1.4.13（Dismissible）：悬停或聚焦触发的提示必须允许按 Esc 立即关闭而不移动焦点
+  if (event.key === 'Escape') hide()
+}
+
 function attachWindowListeners() {
   if (listening) return
   listening = true
@@ -131,6 +147,7 @@ function attachWindowListeners() {
   window.addEventListener('resize', hide)
   window.addEventListener('blur', hide)
   window.addEventListener('pointerdown', hide, true)
+  window.addEventListener('keydown', onKeyDown, true)
 }
 
 function detachWindowListeners() {
@@ -140,6 +157,7 @@ function detachWindowListeners() {
   window.removeEventListener('resize', hide)
   window.removeEventListener('blur', hide)
   window.removeEventListener('pointerdown', hide, true)
+  window.removeEventListener('keydown', onKeyDown, true)
 }
 
 function show() {
@@ -168,6 +186,14 @@ function scheduleShow() {
 function hide() {
   clearTimer()
   if (!visible.value) return
+  const el = bubble.value
+  if (supportsPopover && el && typeof el.hidePopover === 'function') {
+    try {
+      if (el.matches(':popover-open')) el.hidePopover()
+    } catch {
+      /* 已关闭或已卸载时忽略 */
+    }
+  }
   visible.value = false
   ready.value = false
   detachWindowListeners()
@@ -200,6 +226,7 @@ onBeforeUnmount(() => {
       <div
         v-if="visible"
         ref="bubble"
+        popover="manual"
         class="app-tip"
         :class="{ 'is-ready': ready, 'app-tip--code': code }"
         :style="position"
@@ -218,6 +245,9 @@ onBeforeUnmount(() => {
 
 .app-tip {
   position: fixed;
+  inset: auto;
+  margin: 0;
+  border: none;
   z-index: 160;
   /* 气泡只是说明书，不该挡住底下的任何点击（尤其是触发元素自己） */
   pointer-events: none;
@@ -234,9 +264,15 @@ onBeforeUnmount(() => {
   box-shadow: var(--tooltip-shadow);
   backdrop-filter: var(--tooltip-backdrop);
   opacity: 0;
-  transform: translateY(2px);
-  transition: opacity 130ms var(--ease-fade), transform 140ms var(--ease-motion);
+  transition: opacity 130ms var(--ease-fade);
   overflow-wrap: break-word;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .app-tip {
+    transform: translateY(2px);
+    transition: opacity 130ms var(--ease-fade), transform 140ms var(--ease-motion);
+  }
 }
 
 .app-tip.is-ready {

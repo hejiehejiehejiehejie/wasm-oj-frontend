@@ -325,6 +325,26 @@ export default defineConfig({
         privacy: fileURLToPath(new URL('./privacy.html', import.meta.url)),
         privacyEn: fileURLToPath(new URL('./privacy.en.html', import.meta.url)),
       },
+      output: {
+        // 将稳定第三方基础库（Monaco / Vue）从业务主包 main-*.js 拆出：
+        // 1) 首屏业务包大幅瘦身，业务迭代发版时老用户与 SW 可直接复用未变哈希的 vendor 缓存；
+        // 2) 首屏依赖的 vendor 会由 Vite 输出 <link rel="modulepreload">，自动被 sw.js 的
+        //    extractShellAssetUrls 纳入原子预缓存，与现有离线/自愈机制完全一致。
+        codeSplitting: {
+          groups: [
+            {
+              name: 'monaco-vendor',
+              test: /[\\/]node_modules[\\/]monaco-editor[\\/]/,
+              priority: 20,
+            },
+            {
+              name: 'vue-vendor',
+              test: /[\\/]node_modules[\\/](?:vue|@vue)[\\/]/,
+              priority: 15,
+            },
+          ],
+        },
+      },
     },
   },
 })
