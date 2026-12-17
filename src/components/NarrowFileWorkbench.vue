@@ -1452,11 +1452,28 @@ function isEditableElement(target) {
   )
 }
 
-function scrollHighlightedIntoView() {
+function scrollHighlightedIntoView(block = 'nearest', behavior = 'auto') {
   nextTick(() => {
     const el = listRef.value?.querySelector(`[data-wb-id="${CSS.escape(highlightedId.value ?? '')}"]`)
-    el?.scrollIntoView?.({ block: 'nearest' })
+    el?.scrollIntoView?.({ block, behavior })
   })
+}
+
+function locatePreviewInTree() {
+  const node = previewFileNode.value
+  if (!node) return
+  if (searchQuery.value || mobileSearchOpen.value) {
+    clearTimeout(searchBlurTimer)
+    searchQuery.value = ''
+    mobileSearchOpen.value = false
+  }
+  if (isTouch.value && mobilePreviewExpanded.value) {
+    mobilePreviewExpanded.value = false
+  }
+  revealId(node.id)
+  highlightedId.value = node.id
+  selectNode(node.id)
+  scrollHighlightedIntoView('center', 'smooth')
 }
 
 function moveHighlight(delta) {
@@ -2128,8 +2145,15 @@ defineExpose({
             <div class="nfw-preview__path" :title="previewFileNode?.path || ''">
               <template v-if="previewFileNode">
                 <span class="nfw-preview__prefix">{{ t('explorer.workbench.previewPrefix') }}</span>
-                <span class="nfw-preview__name">{{ previewFileNode.name }}</span>
-                <span v-if="previewDirLabel" class="nfw-preview__dir">{{ previewDirLabel }}</span>
+                <button
+                  type="button"
+                  class="nfw-preview__locate"
+                  :aria-label="previewFileNode.path || previewFileNode.name"
+                  @click="locatePreviewInTree"
+                >
+                  <span class="nfw-preview__name">{{ previewFileNode.name }}</span>
+                  <span v-if="previewDirLabel" class="nfw-preview__dir">{{ previewDirLabel }}</span>
+                </button>
               </template>
               <span v-else class="nfw-preview__empty">{{ t('explorer.workbench.previewEmpty') }}</span>
             </div>
@@ -2157,7 +2181,7 @@ defineExpose({
             <div v-else-if="isTouch" class="nfw-preview__actions">
               <button
                 type="button"
-                class="nfw-preview-btn nfw-preview-btn--touch"
+                class="nfw-preview-btn nfw-preview-btn--touch nfw-preview-btn--expand"
                 :title="
                   mobilePreviewExpanded
                     ? t('explorer.workbench.halfPreview')
@@ -2172,18 +2196,18 @@ defineExpose({
               >
                 <AppIcon
                   :name="mobilePreviewExpanded ? 'chevrons-down' : 'chevrons-up'"
-                  :size="isMobile ? 25 : 24"
-                  :stroke-width="isMobile ? 1.36 : 1.42"
+                  :size="isMobile ? 18 : 17"
+                  :stroke-width="isMobile ? 1.89 : 1.9"
                 />
               </button>
               <button
                 type="button"
-                class="nfw-preview-btn nfw-preview-btn--touch"
+                class="nfw-preview-btn nfw-preview-btn--touch nfw-preview-btn--close"
                 :title="t('explorer.workbench.hidePreview')"
                 :aria-label="t('explorer.workbench.hidePreview')"
                 @click="collapseMobilePreview"
               >
-                <AppIcon name="close" :size="isMobile ? 25 : 24" :stroke-width="isMobile ? 1.36 : 1.42" />
+                <AppIcon name="close" :size="isMobile ? 16 : 15" :stroke-width="isMobile ? 2.1 : 2" />
               </button>
             </div>
           </header>
@@ -2214,38 +2238,39 @@ defineExpose({
               type="button"
               class="nfw-thumb-btn"
               :class="{ 'is-copied': copied }"
+              :title="copied ? t('explorer.workbench.copied') : t('explorer.workbench.copyAll')"
+              :aria-label="copied ? t('explorer.workbench.copied') : t('explorer.workbench.copyAll')"
               @click="copyPreviewText"
             >
-              <AppIcon :name="copied ? 'check' : 'copy'" :size="15" />
-              <span>
-                {{ copied ? t('explorer.workbench.copied') : t('explorer.workbench.copyAll') }}
-              </span>
+              <AppIcon :name="copied ? 'check' : 'copy'" :size="17" />
             </button>
             <button
               v-if="!openTabSet.has(previewFileNode.id)"
               type="button"
               class="nfw-thumb-btn"
+              :title="t('explorer.workbench.addTab')"
+              :aria-label="t('explorer.workbench.addTab')"
               @click="addBackgroundTab(previewFileNode)"
             >
-              <AppIcon name="plus" :size="15" />
-              <span>{{ t('explorer.workbench.addTab') }}</span>
+              <AppIcon name="plus" :size="17" />
             </button>
             <button
               type="button"
-              class="nfw-thumb-btn nfw-thumb-btn--more"
+              class="nfw-thumb-btn"
+              :title="t('explorer.workbench.moreActions')"
               :aria-label="t('explorer.workbench.moreActions')"
               @click="openActionSheet(previewFileNode)"
             >
-              <AppIcon name="ellipsis" :size="15" />
-              <span>{{ t('explorer.workbench.moreActions') }}</span>
+              <AppIcon name="ellipsis" :size="17" />
             </button>
             <button
               type="button"
               class="nfw-thumb-btn nfw-thumb-btn--primary"
+              :title="t('explorer.workbench.openEdit')"
+              :aria-label="t('explorer.workbench.openEdit')"
               @click="openAndClose(previewFileNode)"
             >
-              <AppIcon name="edit" :size="15" />
-              <span>{{ t('explorer.workbench.openEdit') }}</span>
+              <AppIcon name="edit" :size="17" />
             </button>
           </footer>
         </section>
@@ -2439,6 +2464,7 @@ defineExpose({
   border: 1px solid var(--border-soft);
   border-radius: 6px;
   background: var(--bg-input);
+  background-clip: padding-box;
 }
 
 .nfw-search:focus-within {
@@ -2454,8 +2480,11 @@ defineExpose({
   flex: 1 1 auto;
   min-width: 0;
   height: 100%;
+  padding: 0;
   border: none;
   background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
   color: var(--text);
   font: inherit;
   font-size: 13px;
@@ -2923,6 +2952,34 @@ html .nfw-move__list .tree-item__row.is-selected {
   white-space: nowrap;
 }
 
+.nfw-preview__locate {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 2px;
+  margin: 0 0 0 -2px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition: opacity 0.12s ease;
+}
+
+:where(html.is-hoverable) .nfw-preview__locate:hover .nfw-preview__name,
+.nfw-preview__locate:active .nfw-preview__name {
+  color: var(--accent-text);
+}
+
+.nfw-preview__locate:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 1px;
+}
+
 .nfw-preview__name {
   flex: 0 1 auto;
   min-width: 0;
@@ -3135,11 +3192,14 @@ html .nfw-move__list .tree-item__row.is-selected {
   box-shadow: var(--island-rim);
 }
 
-.nfw-scrim.is-mobile .nfw-header,
 .nfw-scrim.is-mobile .nfw-tabs,
 .nfw-scrim.is-mobile .nfw-preview__head,
 .nfw-scrim.is-mobile .nfw-thumb-bar {
   background: var(--bg-panel);
+}
+
+.nfw-scrim.is-mobile .nfw-header {
+  background: transparent;
 }
 
 .nfw-scrim.is-mobile .nfw-open-section {
@@ -3206,7 +3266,7 @@ html .nfw-move__list .tree-item__row.is-selected {
 }
 
 .nfw-scrim.is-mobile .nfw-header.is-search-open {
-  padding-bottom: 6px;
+  padding-bottom: 8px;
 }
 
 .nfw-scrim.is-mobile .nfw-header__dir {
@@ -3257,17 +3317,18 @@ html .nfw-move__list .tree-item__row.is-selected {
 
 .nfw-scrim.is-mobile .nfw-search {
   position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 6px;
+  top: 4px;
+  left: 4px;
+  right: 4px;
+  bottom: auto;
   flex: none;
   min-height: 36px;
   height: 36px;
   gap: 6px;
   padding: 0 6px 0 10px;
-  border-color: var(--border-soft);
-  border-radius: var(--menu-radius);
+  border-radius: calc(var(--island-radius) - 4px);
   background: var(--bg-input);
+  background-clip: padding-box;
   opacity: 0;
   pointer-events: none;
   transform: translateX(12px) scaleX(0.94);
@@ -3281,7 +3342,7 @@ html .nfw-move__list .tree-item__row.is-selected {
 .nfw-scrim.is-mobile .nfw-header.is-search-open .nfw-search {
   opacity: 1;
   pointer-events: auto;
-  transform: translateX(0) scaleX(1);
+  transform: none;
 }
 
 .nfw-scrim.is-mobile .nfw-search__input {
@@ -3293,6 +3354,7 @@ html .nfw-move__list .tree-item__row.is-selected {
   min-height: 30px;
   width: 30px;
   height: 30px;
+  border-radius: 4px;
 }
 
 .nfw-scrim.is-coarse .nfw-tabs {
@@ -3445,9 +3507,9 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
 
 .nfw-scrim.is-mobile .nfw-preview__head {
   box-sizing: border-box;
-  height: 38px;
+  height: 36px;
   min-height: 0;
-  padding: 6px 14px 4px;
+  padding: 8px 14px 0;
   overflow: visible;
 }
 
@@ -3471,13 +3533,18 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   color: var(--text);
 }
 
-.nfw-scrim.is-mobile .nfw-preview-btn--touch svg {
-  width: 25px;
-  height: 25px;
+.nfw-scrim.is-mobile .nfw-preview-btn--expand svg {
+  width: 18px;
+  height: 18px;
+}
+
+.nfw-scrim.is-mobile .nfw-preview-btn--close svg {
+  width: 16px;
+  height: 16px;
 }
 
 .nfw-scrim.is-mobile .nfw-preview__body {
-  padding: 0 14px 6px;
+  padding: 2px 14px 6px;
 }
 
 .nfw-thumb-bar {
@@ -3497,7 +3564,6 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
   padding: 0 10px;
   border: none;
   border-radius: 6px;
@@ -3523,11 +3589,6 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
 .nfw-thumb-btn--primary {
   background: var(--accent);
   color: var(--text-on-accent);
-}
-
-.nfw-thumb-btn--more {
-  flex: 0 0 auto;
-  padding: 0 12px;
 }
 
 /* ------------------------------------------------- 拖拽落点反馈 */
