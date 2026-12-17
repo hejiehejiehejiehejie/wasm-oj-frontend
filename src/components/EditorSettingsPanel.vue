@@ -115,10 +115,14 @@ import { fetchCloudProfile } from '../services/cloudProfile.js'
 import {
   CASE_VIEWS,
   caseView,
-  isNarrowLayout,
+  KEYMAP_PRESETS,
+  keymapPreset,
+  layoutMode,
   PANEL_POSITIONS,
   setCaseView,
+  setKeymapPreset,
 } from '../services/shellSettings.js'
+import { effectiveKeymap } from '../services/keymap.js'
 import {
   CURSOR_BLINKINGS,
   CODE_IMAGE_ACTIONS,
@@ -2991,7 +2995,7 @@ function resetSmartKeysCorpus() {
                 <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
                 <!-- 只给「窄屏与存档值不一致」的那一行用（目前只有自动换行），宽屏不渲染 -->
                 <span
-                  v-if="row.narrowHintKey && isNarrowLayout()"
+                  v-if="row.narrowHintKey && layoutMode !== 'desktop-wide'"
                   class="setting-row__hint"
                 >
                   {{ t(row.narrowHintKey) }}
@@ -3168,7 +3172,7 @@ function resetSmartKeysCorpus() {
                 <span v-if="row.hintKey" class="setting-row__hint">{{ t(row.hintKey) }}</span>
                 <!-- 只给「窄屏与存档值不一致」的那一行用（目前只有自动换行），宽屏不渲染 -->
                 <span
-                  v-if="row.narrowHintKey && isNarrowLayout()"
+                  v-if="row.narrowHintKey && layoutMode !== 'desktop-wide'"
                   class="setting-row__hint"
                 >
                   {{ t(row.narrowHintKey) }}
@@ -3368,7 +3372,38 @@ function resetSmartKeysCorpus() {
         class="setting-group"
       >
         <p class="setting-group__title">{{ t('settings.section.shortcuts') }}</p>
-        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.shortcut.groupBindings') }}</p>
+        <p class="setting-subtitle setting-subtitle--first">{{ t('settings.shortcut.groupPreset') }}</p>
+
+        <label class="setting-row setting-row--select">
+          <span class="setting-row__main">
+            <span class="setting-row__head">
+              <span class="setting-row__label">{{ t('settings.shortcut.preset.label') }}</span>
+            </span>
+            <span class="setting-row__hint">
+              {{
+                t('settings.shortcut.preset.hint', {
+                  active: t(
+                    effectiveKeymap === 'macos'
+                      ? 'settings.shortcut.preset.activeMacos'
+                      : 'settings.shortcut.preset.activeWindows',
+                  ),
+                })
+              }}
+            </span>
+          </span>
+          <span class="setting-row__control">
+            <span class="select">
+              <select :value="keymapPreset" @change="setKeymapPreset($event.target.value)">
+                <option v-for="item in KEYMAP_PRESETS" :key="item.id" :value="item.id">
+                  {{ t(item.labelKey) }}
+                </option>
+              </select>
+              <AppIcon name="chevron" :size="12" class="select__chevron" />
+            </span>
+          </span>
+        </label>
+
+        <p class="setting-subtitle">{{ t('settings.shortcut.groupBindings') }}</p>
 
         <div
           v-for="action in settingsShortcutActions"

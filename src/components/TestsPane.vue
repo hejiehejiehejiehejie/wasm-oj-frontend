@@ -61,6 +61,15 @@ const props = defineProps({
   submitting: Boolean,
   /** 悬浮迷你岛实例：只渲染折叠窄条，不挂页头 / 正文，拖拽由外壳接管 */
   floating: Boolean,
+  /**
+   * 渲染形态（LAYOUT_SPEC §6.1）：
+   * - 'docked'：desktop-wide 编辑区布局树中的评测岛（支持自由停靠与折叠窄条）
+   * - 'narrow-bottom'：desktop-narrow 底部独立面板（顶部拖拽调高 + 一键最大化 + 横向 2~3 列）
+   * - 'mobile-fullscreen'：mobile 全屏视图层（100dvh / --vvh + safe-area）
+   */
+  mode: { type: String, default: 'docked' },
+  /** narrow-bottom 形态下是否处于最大化态 */
+  maximized: Boolean,
 })
 
 const emit = defineEmits([
@@ -71,22 +80,29 @@ const emit = defineEmits([
   'submit',
   'drag-start',
   'toggle-collapse',
+  'toggle-maximize',
+  'resize-start',
+  'close',
 ])
+
+const isDocked = computed(() => props.mode === 'docked')
+const isNarrowBottom = computed(() => props.mode === 'narrow-bottom')
+const isMobileFullscreen = computed(() => props.mode === 'mobile-fullscreen')
 
 /**
  * 底部横跨态：把「提交 / 运行全部」缩成一颗 26px 的小条挪进页头，页脚整条收掉。
- * 只在**岛真的横跨整块编辑区**时成立（`testsPaneSide() === 'bottom'`）；左右停靠时
+ * 只在**岛真的横跨整块编辑区**时成立（`isDocked && testsPaneSide() === 'bottom'`）；左右停靠时
  * 页头本来就窄，动作留在页脚的通栏主条里更好用。布局树一变（拖动换边）这里自动跟着翻。
  */
-const isBottomDocked = computed(() => testsPaneSide() === 'bottom')
+const isBottomDocked = computed(() => isDocked.value && testsPaneSide() === 'bottom')
 
 /**
  * 左右停靠（纵向岛）判据：2026-11-20 方案二。
  * 与底部横跨共用同一座岛，但内部排布完全相反 —— 底部是「左侧样例轨 + 右侧三列」，
  * 纵向是「上输入 + 下期望/实际并排 + 紧凑底栏」（见 TestPanel 的 verticalDock）。
- * `testsPaneSide()` 在没有岛时返回 null，TestsPane 只在岛存在时渲染，所以这里不必再判空。
  */
 const isSideDocked = computed(() => {
+  if (!isDocked.value) return false
   const side = testsPaneSide()
   return side === 'left' || side === 'right'
 })
@@ -209,6 +225,7 @@ onBeforeUnmount(() => {
  * 双击切换停靠位就永远收不到。页签同样不乱 preventDefault（还要拿到 click）。
  */
 function onHeaderPointerDown(event) {
+  if (!isDocked.value) return
   if (event.button !== 0) return
   const kind = getTestsPaneDragStartKind(event.target)
   if (!kind) return
@@ -243,6 +260,7 @@ const dockMenuItems = computed(() => {
 })
 
 function onHeaderContextMenu(event) {
+  if (!isDocked.value) return
   if (event.defaultPrevented || isTouchPointer()) return
   // 只认「页头空白 / 标题」：页签走它自己的菜单，按钮与输入框不弹停靠菜单
   if (getTestsPaneDragStartKind(event.target)?.kind !== 'head') return
@@ -263,7 +281,7 @@ function onDockMenuSelect(id) {
  * 页签 / 按钮 / 输入框（kind !== 'head'）照常走自己的动作，不参与这个手势。
  */
 function onSectionClick(event) {
-  if (props.floating) return
+  if (!isDocked.value || props.floating) return
   if (getTestsPaneDragStartKind(event.target)?.kind !== 'head') return
   if (!event.target.closest('.tests-pane__head, .workbench__rail-head')) return
   emit('toggle-collapse', { x: event.clientX, y: event.clientY })
@@ -278,7 +296,7 @@ function onSectionClick(event) {
    窄条里只留三件事：通过个数、每条样例页签（判定码水印）、运行全部。
    展开 / 折叠都交给「改岛宽的拖拽条」（分割条，见 EditorPaneGrid 的单击切换）；
    样例页签点下去先展开、再写 pendingCaseId，让 TestCaseTabs 在可见布局上落选中。 */
-const collapsed = computed(() => props.floating || testsRail.collapsed)
+const collapsed = computed(() => isDocked.value && (props.floating || testsRail.collapsed))
 const railHorizontal = computed(() =>
   props.floating ? testsRail.edge === 'bottom' : testsPaneSide() === 'bottom',
 )
@@ -461,10 +479,24 @@ onBeforeUnmount(() => railObserver?.disconnect())
       'is-compact': compactDock,
       'is-collapsed': collapsed,
       'is-floating': floating,
+      'is-narrow-bottom': isNarrowBottom,
+      'is-maximized': isNarrowBottom && maximized,
+      'is-mobile-fullscreen': isMobileFullscreen,
     }"
     :aria-label="t('tests.pane.ariaLabel')"
     @click="onSectionClick"
   >
+    <!-- 电脑窄屏底部面板顶部拖拽调高热区（LAYOUT_SPEC §3.3） -->
+    <div
+      v-if="isNarrowBottom"
+      class="tests-pane__resizer"
+      role="separator"
+      aria-orientation="horizontal"
+      :aria-label="t('tests.pane.resizeLabel')"
+      @pointerdown="emit('resize-start', $event)"
+    >
+      <span class="tests-pane__resizer-grip" aria-hidden="true"></span>
+    </div>
     <!-- 工作台布局（方案一）没有页头：拖动把手、结论、动作全部住进左侧样例轨
          （见 TestCaseTabs 的 workbench 分支）。页头在这里整条摘掉，右侧满高分栏
          才有「从顶到底都是数据」的那一版形态。 -->
@@ -486,24 +518,33 @@ onBeforeUnmount(() => railObserver?.disconnect())
       <div id="tests-pane-tabs" class="tests-pane__tabs"></div>
       <!-- TestPanel 的 verdict + 耗时经 Teleport 投进这里（variant="pane"） -->
       <div id="tests-pane-context" class="tests-pane__context"></div>
-      <!-- 底部横跨态的动作区：提交 / 运行全部从页脚 Teleport 到这里（见 TestPanel 的
-           compactActions）。左右停靠时这一格空着，动作留在页脚。 -->
+      <!-- 底部横跨态与电脑窄屏底部面板的动作区：提交 / 运行全部从页脚 Teleport 到这里 -->
       <div id="tests-pane-actions" class="tests-pane__actions"></div>
-      <!-- 页头右端常驻的空白折叠区（2026-11-22）：页签轨与「添加测试样例」把 35px
-           页头吃满之后，「双击页头折叠」就再没有落点 —— 新手引导第 4 步实测点在中点
-           命中的是加号，岛不折叠反而多出一条样例。这一格留 24px 真空（加上 flex gap
-           约 32px），天然落在 head 档位：双击它就是双击空白页头，折叠手势到处都在。 -->
-      <span class="tests-pane__grip" aria-hidden="true"></span>
+      <!-- 电脑窄屏底部面板右上角：一键最大化 / 还原按钮（LAYOUT_SPEC §3.3） -->
+      <button
+        v-if="isNarrowBottom"
+        type="button"
+        class="tests-pane__max-btn"
+        :title="maximized ? t('tests.pane.restore') : t('tests.pane.maximize')"
+        :aria-label="maximized ? t('tests.pane.restore') : t('tests.pane.maximize')"
+        :aria-pressed="maximized"
+        @click.stop="emit('toggle-maximize')"
+      >
+        <AppIcon :name="maximized ? 'collapse' : 'expand'" :size="13" />
+      </button>
+      <!-- 页头右端常驻的空白折叠区（仅 desktop-wide 停靠态） -->
+      <span v-if="isDocked" class="tests-pane__grip" aria-hidden="true"></span>
     </header>
 
     <TestPanel
       v-if="!floating"
       v-show="!collapsed"
       variant="pane"
-      :compact-actions="isBottomDocked && !compactDock"
-      :vertical-dock="isSideDocked || compactDock"
+      :compact-actions="(isBottomDocked && !compactDock) || isNarrowBottom"
+      :vertical-dock="isSideDocked || compactDock || isMobileFullscreen"
       :workbench="workbench"
       :stacked="workbenchStacked"
+      :narrow-horizontal="isNarrowBottom"
       :cases="cases"
       :running="running"
       :elapsed="elapsed"
@@ -1402,6 +1443,98 @@ onBeforeUnmount(() => railObserver?.disconnect())
 .tests-rail__submit:active:not(:disabled),
 .tests-rail__case:active {
   transform: scale(0.94);
+}
+
+/* ------------------------------------------------------------ 电脑窄屏底部面板（LAYOUT_SPEC §3.3） */
+.tests-pane.is-narrow-bottom {
+  --pane-px: 10px;
+  --head-h: 36px;
+  border-radius: var(--radius-island, 10px);
+  box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.16);
+}
+
+.tests-pane.is-narrow-bottom .tests-pane__head {
+  cursor: default;
+  touch-action: auto;
+  padding-top: 2px;
+}
+
+.tests-pane__resizer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+.tests-pane__resizer-grip {
+  width: 32px;
+  height: 3px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-faint) 40%, transparent);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+:where(html.is-hoverable) .tests-pane__resizer:hover .tests-pane__resizer-grip,
+.tests-pane__resizer:active .tests-pane__resizer-grip {
+  width: 44px;
+  background: var(--accent);
+}
+
+.tests-pane__max-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+:where(html.is-hoverable) .tests-pane__max-btn:hover {
+  background: var(--icon-hover-bg);
+  color: var(--text);
+}
+
+.tests-pane__max-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+
+/* ------------------------------------------------------------ 手机端全屏评测视图（LAYOUT_SPEC §4.1）
+   位于外层纵向 Flex 主轴（flex: 1; min-height: 0），自然紧贴下方 48px 贴底通栏；
+   顶部直接展示样例标签轨，底部保留紧凑的 .panel__foot（状态指示、[运行]、[运行全部]）。 */
+.tests-pane.is-mobile-fullscreen {
+  --pane-px: 12px;
+  --head-h: 40px;
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  background: var(--bg-panel);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.tests-pane.is-mobile-fullscreen .tests-pane__head {
+  cursor: default;
+  touch-action: auto;
+}
+
+.tests-pane.is-mobile-fullscreen .tests-pane__tabs {
+  padding-right: 0;
 }
 
 </style>

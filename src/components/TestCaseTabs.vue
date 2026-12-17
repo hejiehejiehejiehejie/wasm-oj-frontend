@@ -62,6 +62,8 @@ const props = defineProps({
    * 动作全部收进 TestPanel 的 紧凑底栏（本组件也要把「跑当前样例」暴露出去）。
    */
   vertical: Boolean,
+  /** 电脑窄屏底部面板横向 2~3 列排布（LAYOUT_SPEC §3.3） */
+  narrowHorizontal: Boolean,
   /**
    * 工作台需要的「面板级」读数与动作（从 TestPanel 透传）。工作台与页头是两棵互斥的
    * DOM，结论 / 动作不再靠 Teleport 投递（目标节点会换人，Teleport 不会重新解析），
@@ -937,18 +939,31 @@ function onWorkbenchListKeyDown(event) {
     <div
       ref="viewportEl"
       class="case-viewport"
-      :class="{ 'is-vertical': vertical, 'is-bento': !vertical }"
+      :class="{
+        'is-vertical': vertical,
+        'is-bento': !vertical && !narrowHorizontal,
+        'is-narrow-horizontal': narrowHorizontal,
+      }"
       role="region"
       :aria-label="t('tests.tabs.panelLabel', { n: activeIndex + 1 })"
     >
-      <div ref="contentEl" class="case-scroll" :class="{ 'is-vertical': vertical, 'is-bento': !vertical }">
+      <div
+        ref="contentEl"
+        class="case-scroll"
+        :class="{
+          'is-vertical': vertical,
+          'is-bento': !vertical && !narrowHorizontal,
+          'is-narrow-horizontal': narrowHorizontal,
+        }"
+      >
         <TestCaseBody
           v-if="activeCase"
           :test-case="activeCase"
           :locked="running"
           roomy
           :vertical="vertical"
-          :bento="!vertical"
+          :bento="!vertical && !narrowHorizontal"
+          :narrow-horizontal="narrowHorizontal"
         />
       </div>
     </div>
@@ -1600,6 +1615,20 @@ function onWorkbenchListKeyDown(event) {
 
 .case-scroll.is-vertical,
 .case-scroll.is-bento {
+  height: 100%;
+  min-height: 0;
+}
+
+.case-viewport.is-narrow-horizontal {
+  box-sizing: border-box;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: tc-pane / inline-size;
+}
+
+.case-scroll.is-narrow-horizontal {
   height: 100%;
   min-height: 0;
 }

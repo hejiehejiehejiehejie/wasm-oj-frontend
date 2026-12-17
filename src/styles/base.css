@@ -2102,14 +2102,14 @@ body {
    - coarse（触控 / 粗指针）：满足 WCAG 2.5.5 44px 触控热区，输入框 >= 16px 防止 iOS Safari 聚焦自动缩放。 */
 :root,
 html[data-input='fine'] {
-  --tree-row-h: 26px;
+  --tree-row-h: 24px;
   --ctrl-h: 28px;
   --font-size-body: 13px;
   --font-size-input: 13px;
 }
 
 html[data-input='coarse'] {
-  --tree-row-h: 44px;
+  --tree-row-h: 30px;
   --ctrl-h: 44px;
   --font-size-body: 14px;
   --font-size-input: 16px;
@@ -2119,7 +2119,7 @@ html[data-input='coarse'] {
    顶部 74% 透出深色相双肩漫射；中段 84% 托住暗谷，与右侧实底编辑器岛保持视觉等高；
    底部回落 78% 承接底部对位色温回弹。
    窄屏覆盖抽屉（html.is-narrow）与折叠态不在范围内，保持 --bg-sidebar-solid 实底。 */
-html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
+html[data-ambient='on'][data-layout='desktop-wide'] .workspace:not(.is-collapsed) .pane--tests {
   --bg-sidebar: linear-gradient(
     180deg,
     color-mix(in srgb, var(--bg-sidebar-solid) 74%, transparent) 0%,
@@ -2137,7 +2137,7 @@ html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tes
     --canvas-glow-bounce: transparent;
   }
 
-  html[data-ambient='on']:not(.is-narrow) .workspace:not(.is-collapsed) .pane--tests {
+  html[data-ambient='on'][data-layout='desktop-wide'] .workspace:not(.is-collapsed) .pane--tests {
     --bg-sidebar: var(--bg-sidebar-solid);
   }
 }
@@ -2320,7 +2320,8 @@ textarea {
       `gutterIsCompact()` 与 `EditorPane.vue` 的 `gutterCompact`），那边由 `.editor-pane.is-tight`
       标出来 —— 两个选择器必须**一起**改，少一个就会「栏宽收窄了、内边距还是宽档的」
       （数字贴到正文上）。 */
-html.is-narrow .monaco-editor .margin-view-overlays .line-numbers,
+html[data-layout='desktop-narrow'] .monaco-editor .margin-view-overlays .line-numbers,
+html[data-layout='mobile'] .monaco-editor .margin-view-overlays .line-numbers,
 .editor-pane.is-tight .monaco-editor .margin-view-overlays .line-numbers {
   padding-right: calc(1.5ch - 1px);
 }
@@ -2348,35 +2349,38 @@ html.is-narrow .monaco-editor .margin-view-overlays .line-numbers,
    ⚠️ 只改颜色、不改宽度：宽度仍由 `LINE_NUMBER_GUTTER` 决定（压缩档题解那档 8px）。这一格
    必然也是横向滚动时正文被裁的位置 —— 视口左界和栏宽在 Monaco 里是同一个 `contentLeft`，
    所以别再往这里加宽度找「左内缩」，加多少，滚动时就裁多少。 */
-html.is-narrow .monaco-editor .margin,
+html[data-layout='desktop-narrow'] .monaco-editor .margin,
+html[data-layout='mobile'] .monaco-editor .margin,
 .editor-pane.is-tight .monaco-editor .margin,
 .editor-pane.is-md .monaco-editor .margin {
   background-color: transparent;
 }
 
-html.is-narrow .monaco-editor .margin .glyph-margin,
+html[data-layout='desktop-narrow'] .monaco-editor .margin .glyph-margin,
+html[data-layout='mobile'] .monaco-editor .margin .glyph-margin,
 .editor-pane.is-tight .monaco-editor .margin .glyph-margin,
 .editor-pane.is-md .monaco-editor .margin .glyph-margin {
   background-color: transparent;
 }
 
-html.is-narrow .monaco-editor .margin-view-overlays .current-line,
+html[data-layout='desktop-narrow'] .monaco-editor .margin-view-overlays .current-line,
+html[data-layout='mobile'] .monaco-editor .margin-view-overlays .current-line,
 .editor-pane.is-tight .monaco-editor .margin-view-overlays .current-line,
 .editor-pane.is-md .monaco-editor .margin-view-overlays .current-line {
   background-color: transparent;
   border: none;
 }
 
-/* -------------------------------------------------- 窄屏：自动补全菜单收窄
-   Monaco 的建议框默认约 430px，窄屏上占满整行宽度。宽度由 Monaco 内联写死（还会记住用户拖拽值），
-   所以只能用 !important 的 max-width 封顶：列表项靠自身省略号截断，不会溢出。
-   详情面板（下方那块 `std::cout` 文档）同宽，跟着收。 */
-html.is-narrow .monaco-editor .suggest-widget,
-html.is-narrow .monaco-editor .suggest-details {
+/* -------------------------------------------------- 窄屏 / 手机端：自动补全菜单收窄 */
+html[data-layout='desktop-narrow'] .monaco-editor .suggest-widget,
+html[data-layout='desktop-narrow'] .monaco-editor .suggest-details,
+html[data-layout='mobile'] .monaco-editor .suggest-widget,
+html[data-layout='mobile'] .monaco-editor .suggest-details {
   max-width: min(260px, calc(100vw - 48px)) !important;
 }
 
-html.is-narrow .monaco-editor .suggest-widget .monaco-list {
+html[data-layout='desktop-narrow'] .monaco-editor .suggest-widget .monaco-list,
+html[data-layout='mobile'] .monaco-editor .suggest-widget .monaco-list {
   max-width: 100% !important;
 }
 
@@ -2459,8 +2463,9 @@ html.is-narrow .monaco-editor .suggest-widget .monaco-list {
   color: var(--text);
 }
 
-/* 窄屏：详情收紧字号，高度封顶，别把正文挡光 */
-html.is-narrow .monaco-editor .suggest-details {
+/* 窄屏 / 手机端：详情收紧字号，高度封顶，别把正文挡光 */
+html[data-layout='desktop-narrow'] .monaco-editor .suggest-details,
+html[data-layout='mobile'] .monaco-editor .suggest-details {
   font-size: 12px;
   max-height: 120px;
 }

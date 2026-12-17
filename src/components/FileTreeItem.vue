@@ -27,7 +27,7 @@ import AppIcon from './AppIcon.vue'
 import InlineCreateRow from './InlineCreateRow.vue'
 import { t } from '../i18n/index.js'
 import { autoSaveEnabled } from '../services/autoSave.js'
-import { IS_MAC } from '../composables/useShortcutManager.js'
+import { isMacKeymap, isPrimaryModifier } from '../services/keymap.js'
 import { fileIconName } from '../services/fileIcons.js'
 import { modelManager } from '../services/monaco/modelManager.js'
 import {
@@ -203,7 +203,7 @@ function onClick(event) {
     return
   }
 
-  const withModifier = IS_MAC ? event.metaKey : event.ctrlKey
+  const withModifier = isPrimaryModifier(event)
   if (withModifier && openProblem?.(props.node)) return
   activate({ preview: true })
 }
@@ -385,7 +385,7 @@ function onKeyDown(event) {
       // macOS：⌘ + ↓ = 打开文件 / 展开折叠目录（Finder、VS Code 同一套口径）。
       // mac 上单按回车已经让给「重命名」了（全局那条捕获监听先拦走），「打开」必须有别的键；
       // Windows / Linux 不动，仍是回车打开、⌘/Ctrl+↓ 按顺序移到下一行。
-      if (IS_MAC && event.metaKey) {
+      if (isMacKeymap.value && event.metaKey) {
         event.preventDefault()
         onEnter()
         break

@@ -43,7 +43,25 @@ const APP_WINDOW_QUERIES = [
   '(display-mode: minimal-ui)',
 ]
 
-/** 层：`{ onBack }`，后进先出。数组尾部就是「最上面那一层」 */
+/**
+ * 栈层优先级常量（值越大越优先被返回键消费；同值按后进先出 LIFO）。
+ *
+ * 移动端逐层回退顺序（LAYOUT_SPEC §4.2 / §5.1 / §5.4）：
+ *   行内重命名 / 文件 Action Sheet / 移动到弹窗 / ··· Sheet / 确认弹窗（DEFAULT: 0）
+ *   → 收起工作台底部预览（WORKBENCH_PREVIEW: -10）
+ *   → 从「文件」或「评测」直接切回「代码」视图（MOBILE_VIEW: -30）
+ *
+ * 电脑窄屏（desktop-narrow）居中文件工作台浮层使用 WORKBENCH: -20。
+ */
+export const BACK_LAYER_PRIORITY = Object.freeze({
+  MOBILE_VIEW: -30,
+  MOBILE_TESTS: -30,
+  WORKBENCH: -20,
+  WORKBENCH_PREVIEW: -10,
+  DEFAULT: 0,
+})
+
+/** 层：`{ onBack, priority }`，按 priority 从高到低出栈；同 priority 后进先出 */
 const layers = []
 
 /**
@@ -103,13 +121,25 @@ function ensureSentinel() {
   pushSentinel()
 }
 
+/** 弹出当前优先级最高（同优先级最后入栈）的栈层 */
+function popTopLayer() {
+  if (layers.length === 0) return null
+  let bestIdx = layers.length - 1
+  for (let i = layers.length - 2; i >= 0; i -= 1) {
+    if (layers[i].priority > layers[bestIdx].priority) {
+      bestIdx = i
+    }
+  }
+  return layers.splice(bestIdx, 1)[0]
+}
+
 /** 收到一次返回：先关最上层，栈空则问兜底；不管走哪条，哨兵都要补回去 */
 function onPopState() {
   if (!armed) return
   try {
     // 先出栈再关：`onBack` 内部常会同步翻一个标记，而那个标记的 watch 又要来注销自己 ——
     // 先 pop 掉，注销那一下按 indexOf 找不到条目，是幂等的
-    const top = layers.pop()
+    const top = popTopLayer()
     if (top) {
       top.onBack()
       return
@@ -171,11 +201,13 @@ export function armBackStack() {
  * 表现为「按了返回什么都没发生」。
  *
  * @param {() => void} onBack 这一层被返回键关掉时做什么
+ * @param {{ priority?: number }} [options] 栈层级优先级（默认 BACK_LAYER_PRIORITY.DEFAULT）
  * @returns {() => void} 注销函数（幂等）
  */
-export function pushBackLayer(onBack) {
+export function pushBackLayer(onBack, options = {}) {
   if (!armed) return () => {}
-  const entry = { onBack }
+  const priority = typeof options?.priority === 'number' ? options.priority : BACK_LAYER_PRIORITY.DEFAULT
+  const entry = { onBack, priority }
   layers.push(entry)
   // 层可能是在 `popstate` 那一发里同步打开的（这时哨兵刚被弹掉、`finally` 还没补回来），
   // 也可能是在哨兵被外部改写之后 —— 一次幂等的兜底，正常路径下是空转
@@ -222,15 +254,16 @@ export function addBackFallback(fn, priority = 0) {
  *
  * @param {import('vue').WatchSource<boolean>} source
  * @param {() => void} onBack
+ * @param {{ priority?: number }} [options] 栈层级优先级（默认 BACK_LAYER_PRIORITY.DEFAULT）
  * @returns {() => void} 停表 + 出栈（组件卸载时调）
  */
-export function watchBackLayer(source, onBack) {
+export function watchBackLayer(source, onBack, options) {
   let release = null
   const stop = watch(
     source,
     (open) => {
       if (open && !release) {
-        release = pushBackLayer(onBack)
+        release = pushBackLayer(onBack, options)
         return
       }
       if (!open && release) {

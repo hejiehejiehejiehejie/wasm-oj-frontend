@@ -17,6 +17,7 @@
 import { computed, ref } from 'vue'
 import { t } from '../i18n/index.js'
 import { testsPaneSide } from './editorPanes.js'
+import { layoutMode } from './shellSettings.js'
 
 /** 这次手势从哪里起手：'island' | 'sidebar' | null */
 export const testsPaneDragSource = ref(null)
@@ -152,6 +153,7 @@ function suppressNextClick() {
  * @param {'island'|'sidebar'} source
  */
 export function beginTestsPaneDrag(event, source) {
+  if (layoutMode.value !== 'desktop-wide') return
   if (event.button !== 0) return
   const kind =
     source === 'island' ? getTestsPaneDragStartKind(event.target) : { kind: 'head', threshold: DRAG_SLOP }
@@ -256,28 +258,13 @@ export function consumeTestsPaneDragClick() {
 /**
  * 指针是否落在侧栏上方（展开的整座 / 折叠态活动栏 / 侧栏外沿那几像素）。
  * 浮岛自己的拖动也复用这一条 —— 落点判据只能有一份，不能两处各写一套选择器。
- *
- * 窄屏折叠态额外放宽 28px：侧栏横成屏幕顶部 / 底部的一条活动栏，而浮岛被
- * `overflow: hidden` 夹在编辑网格里（距网格边还有 FLOAT_INSET），拖到底时指针
- * 往往还差十几像素才真正压到栏上。这里把栏外一圈也算作落点，高亮与松手共用
- * 同一判据 —— 看到侧栏亮起就可以松手，不用把指针硬推到系统手势区。
+ * 仅在 desktop-wide 生效（desktop-narrow / mobile 已彻底移除拖回侧栏逻辑）。
  */
 export function isSidebarDropPoint(x, y) {
+  if (layoutMode.value !== 'desktop-wide') return false
   const hit = document.elementFromPoint(x, y)
-  if (hit?.closest?.('.sidebar, .activity-bar, .pane--tests')) {
-    return true
-  }
-  // 正被拖着的评测浮岛本身不算侧栏落点（2026-12-12 全屏画布重构）：窄屏图标栏改成
-  // 居中悬浮胶囊后，底部的浮岛与胶囊在 28px 放宽带里重叠 —— 抓着浮岛横向拖两下就会
-  // 被误判成「落回侧栏」，一松手浮岛直接消失。指针还在浮岛身上时先排除掉。
   if (hit?.closest?.('.tests-float')) return false
-  if (!document.documentElement.classList.contains('is-narrow')) return false
-  const bar = document.querySelector('.activity-bar')
-  if (!bar) return false
-  const rect = bar.getBoundingClientRect()
-  if (!rect.width || !rect.height) return false
-  const pad = 28
-  return x >= rect.left - pad && x <= rect.right + pad && y >= rect.top - pad && y <= rect.bottom + pad
+  return Boolean(hit?.closest?.('.sidebar, .activity-bar, .pane--tests'))
 }
 
 /**

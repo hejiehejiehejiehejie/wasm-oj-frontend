@@ -26,7 +26,7 @@
 import { reactive, watch } from 'vue'
 import { isViewId } from './editorViewIds.js'
 import {
-  isNarrowLayout,
+  layoutMode,
   setTestsPanePlacement,
   testsPanePlacement,
 } from './shellSettings.js'
@@ -685,12 +685,30 @@ watch(
 )
 
 /**
- * 自动停靠侧：窄屏、或代码区已经横向切成 ≥2 列 → 底部（底部通栏能让样例输入与答案并排）；
+ * 自动停靠侧（仅 desktop-wide）：代码区已经横向切成 ≥2 列 → 底部（底部通栏能让样例输入与答案并排）；
  * 其余情况右侧。用户手动切过之后由 `testsPanePlacement` 覆盖这里。
  */
 function autoTestsPaneSide() {
-  if (isNarrowLayout()) return 'bottom'
   return axisSegments(editorPanes.root, 'x') >= 2 ? 'bottom' : 'right'
+}
+
+/**
+ * 视图投影：在非 desktop-wide 模式下虚拟隐藏布局树中的 `tests` 叶子节点，
+ * 使编辑区自动铺满 100% 空间，同时**不修改** `editorPanes.root` 真源 ——
+ * 窗口拖回 desktop-wide 时无损恢复原有的停靠位置与分屏比例（LAYOUT_SPEC §5.3）。
+ * @param {any} node
+ * @param {boolean} includeTests
+ * @returns {any}
+ */
+export function visiblePaneRoot(node, includeTests = true) {
+  if (!node || includeTests) return node
+  if (isLeaf(node)) return node.content === 'tests' ? null : node
+  const a = visiblePaneRoot(node.a, false)
+  const b = visiblePaneRoot(node.b, false)
+  if (!a) return b
+  if (!b) return a
+  if (a === node.a && b === node.b) return node
+  return { ...node, a, b }
 }
 
 /**
@@ -704,6 +722,9 @@ function autoTestsPaneSide() {
  * @returns {string|null} 评测岛叶子 id；叶子数到上限时 null
  */
 export function openTestsPane() {
+  // 仅 desktop-wide 允许在编辑区布局树中插入 tests 叶子（LAYOUT_SPEC §6.1）；
+  // desktop-narrow 走独立底部面板，mobile 走独立全屏视图。
+  if (layoutMode.value !== 'desktop-wide') return null
   // 浮岛态直接「展开」：摘掉浮岛标记，下面按正常路径重建叶子
   const wasFloating = testsRail.floating
   if (wasFloating) {
@@ -721,12 +742,7 @@ export function openTestsPane() {
   }
   const side = testsPanePlacement.value ?? autoTestsPaneSide()
   if (side === 'left' || side === 'right') lastVerticalSide = side
-  const share =
-    side === 'bottom'
-      ? isNarrowLayout()
-        ? 0.5
-        : TESTS_PANE_SHARE.bottom
-      : TESTS_PANE_SHARE[side]
+  const share = TESTS_PANE_SHARE[side]
   const id = splitSpanning(side === 'bottom' ? 'y' : 'x', side === 'left' ? 'before' : 'after', {
     focus: false,
     share,

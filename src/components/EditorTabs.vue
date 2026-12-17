@@ -49,7 +49,7 @@ import ContextMenu from './ContextMenu.vue'
 import TabGroupCard from './TabGroupCard.vue'
 import { useScrollReveal } from '../composables/useScrollReveal.js'
 import { useTabDrag } from '../composables/useTabDrag.js'
-import { IS_MAC } from '../composables/useShortcutManager.js'
+import { isPrimaryModifier, primaryModLabel } from '../services/keymap.js'
 import { t } from '../i18n/index.js'
 import { autoSaveEnabled } from '../services/autoSave.js'
 import * as tabGroups from '../services/tabGroups.js'
@@ -911,7 +911,7 @@ function openTabProblem(id) {
  * @returns {boolean}
  */
 function isProblemClick(event) {
-  return IS_MAC ? event.metaKey : event.ctrlKey
+  return isPrimaryModifier(event)
 }
 
 /**
@@ -928,7 +928,7 @@ function buildTabMenuItems(item) {
     items.push({
       id: 'open-url',
       label: t('app.tabs.openUrl'),
-      shortcut: t('app.tabs.openUrlPointer', { mod: IS_MAC ? '⌘' : 'Ctrl' }),
+      shortcut: t('app.tabs.openUrlPointer', { mod: primaryModLabel.value }),
       // 「单击」画成一枚指针，与资源管理器那份菜单同一个口径（见 ContextMenu 的 shortcutIcon）
       shortcutIcon: 'pointer',
     })

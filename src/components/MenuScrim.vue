@@ -41,14 +41,11 @@
  *   同一个应用里两处「浮层压暗」必须是同一个浓度，否则开关抽屉与开关 Sheet 会各暗一层。
  *   过渡也跟抽屉一致：那张是 `display` 直切、没有过渡，这里同样不写。
  *
- * 【窄屏：全屏覆盖】（2026-12-12 收口）
- * 打开文件抽屉 / 合一浮层时，悬浮胶囊会整条隐藏（App.vue 的 v-show + ActivityBar 的
- * `is-capsule-hidden`），这一层从此不需要给图标栏让位：`inset: 0` 铺满视口，胶囊四周的
- * 代码一并压暗。压暗档的浓度与文件抽屉的 `.drawer-scrim` 完全同源（`--drawer-scrim`），
- * 两处开合是同一种观感。
- *
- * 打字态（`App.vue` 的 `.app.is-typing`）胶囊整条收起 —— 但既然胶囊已不参与遮罩的
- * 几何算式，`data-typing` 属性现在只剩诊断意义（模板上保留，样式表不再消费）。
+ * 【窄屏：让开贴底通栏】（2026-12-17 改回）
+ * 合一浮层打开时底栏不再隐藏，这一层 `inset: 0` 之外按 `data-fold-side="bottom"`
+ * 把下沿收在 48px 贴底通栏上沿（见样式表末条）：底栏保持明亮可点，压暗只落在主舞台上。
+ * 打字态（`App.vue` 的 `.app.is-typing`）底栏整条收起，`data-typing="1"` 摘掉那条让位，
+ * 遮罩回到底边铺满整屏。
  *
  * 【FileExplorer 的坐标反查】遮罩把 pointerdown 吞了之后，「用户点的是哪儿」只能按坐标
  * 反查（`FileExplorer.vue` 的 `underScrim`）；它按类名 `.menu-scrim` 认这一层 ——
@@ -69,8 +66,7 @@ const props = defineProps({
   dimmed: { type: Boolean, default: false },
   /**
    * 图标栏贴在哪条边（`'bottom'` / `'top'`）：只在 `dimmed` 时参与「把那一整条让出去」
-   * 的算式。由宿主传（它手里有 `narrowCollapseSide`），遮罩自己不读那个单例 ——
-   * 它是 Teleport 的通用件，不该知道窄屏外壳长什么样。
+   * 的算式（样式表目前只为 `bottom` 写字：手机端贴底通栏恒在下沿）。
    */
   foldSide: { type: String, default: 'bottom' },
 })
@@ -87,10 +83,8 @@ const props = defineProps({
 const mountTarget = computed(() => (props.dimmed ? '.app' : 'body'))
 
 /**
- * 软键盘此刻弹着没有 —— 只在 `dimmed` 时有意义：打字态图标栏整条收起（见 `.app.is-typing`），
- * 遮罩不必再让那条缝。这张层被 Teleport 到 body，CSS 里够不着 `.app` 的祖先链，
- * 所以判据在这里读（模块级读数，由 useMobileKeyboard 的唯一实例写入），
- * 再挂一次 `onViewportChange` 跟着收 / 弹键盘重算。
+ * 软键盘此刻弹着没有 —— 只在 `dimmed` 时有意义：打字态底栏整条收起（见 `.app.is-typing`），
+ * 遮罩不必再给它让位（样式表末条用 `:not([data-typing='1'])` 摘掉底部让位）。
  */
 const typing = ref(isKeyboardShown())
 let offViewport = null
@@ -152,8 +146,11 @@ onBeforeUnmount(() => {
      永远压得住，不需要 !important（Step 2.8 / J2b 探针实测计算值就是 34%）。 */
 }
 
-/* 窄屏：**全屏覆盖**（2026-12-12 收口）。
-   打开文件抽屉 / 合一浮层时悬浮胶囊整条隐藏（App.vue 的 v-show + ActivityBar 的
-   `is-capsule-hidden`），这一层按 `inset: 0` 铺满整屏即可 —— 不再有「让出图标栏」
-   或「胶囊提到遮罩之上」的需求，两处旧规则已删除。 */
+/* 窄屏：压暗遮罩给贴底通栏让出一条（2026-12-17 改回）。
+   浮层打开时底栏保持可见：遮罩铺到 48px 通栏上沿为止，底栏不被压暗、保持可点；
+   软键盘弹起时底栏由 `.app.is-typing` 收起，`data-typing="1"` 命中后这条让位失效，
+   遮罩回到底边铺满整屏。 */
+.menu-scrim.is-dimmed[data-fold-side='bottom']:not([data-typing='1']) {
+  bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+}
 </style>

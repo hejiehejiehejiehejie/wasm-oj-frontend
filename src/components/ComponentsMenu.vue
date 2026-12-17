@@ -41,7 +41,7 @@ import { usePopoverLayer } from '../composables/usePopoverLayer.js'
 import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
-import { isNarrowLayout, narrowCollapseSide } from '../services/shellSettings.js'
+import { layoutMode, narrowCollapseSide } from '../services/shellSettings.js'
 
 const props = defineProps({
   /** 锚点（那颗「组件」按钮）的 rect；菜单按它的位置展开 */
@@ -49,6 +49,7 @@ const props = defineProps({
   /**
    * 展开方式，与 SettingsMenu 同一套：
    * - `below-end`：挂在锚点下方、右缘对齐（侧栏页头那颗）
+   * - `above-start`：挂在锚点上方、左缘对齐（电脑窄屏底部状态条）
    * - `beside`：贴在锚点旁边往屏幕内侧展开（折叠图标栏那颗 —— 它贴着屏幕边缘）
    */
   placement: { type: String, default: 'below-end' },
@@ -65,7 +66,7 @@ const GAP = 4
  * 它的关闭五路（点外面 / Esc / 失焦 / 视口变化 / 系统返回）与遮罩全靠它，
  * 窄屏只是**不用它算出来的 left/top**（那套匣是给「贴着某个按钮的小卡」准备的）。
  */
-const narrow = computed(() => isNarrowLayout())
+const narrow = computed(() => layoutMode.value === 'mobile')
 
 /**
  * 窄屏 Sheet 让开图标栏所在的边（2026-12-11 Step 2.5）。
@@ -82,8 +83,17 @@ const foldTop = computed(() => narrowCollapseSide.value === 'top')
 
 /** 声明式定位策略（与 SettingsMenu 同一口径，上翻只在窄屏折叠态，见那边注释） */
 const policy = computed(() => {
+  if (props.placement === 'above-start') {
+    return {
+      preset: 'element-box',
+      side: 'above',
+      align: 'left',
+      anchorRect: props.anchor,
+      anchorGap: GAP,
+    }
+  }
   if (props.placement === 'beside') {
-    return isNarrowLayout()
+    return layoutMode.value === 'mobile'
       ? { preset: 'dock-bottom', anchorRect: props.anchor, anchorGap: GAP }
       : { preset: 'element-box', side: 'beside', anchorRect: props.anchor, anchorGap: GAP }
   }
@@ -164,6 +174,7 @@ watch(ready, (shown) => {
       :class="{
         'components-menu--ready': ready,
         'components-menu--flip': flipped,
+        'components-menu--start': placement === 'above-start',
         'is-narrow-sheet': narrow,
         'is-fold-top': narrow && foldTop,
       }"
@@ -236,6 +247,10 @@ watch(ready, (shown) => {
 .components-menu--flip {
   transform-origin: bottom right;
   --menu-enter-y: calc(4px * var(--menu-scale));
+}
+
+.components-menu--start.components-menu--flip {
+  transform-origin: bottom left;
 }
 
 .components-menu--ready {
@@ -357,21 +372,21 @@ watch(ready, (shown) => {
  * 竞争关系，收进 base.css 反而压不住：全局 `:where()` 是 (0,1,0)，而本文件基础类带
  * scoped 属性是 (0,2,0)）。
  * ------------------------------------------------------------------------- */
-:where(html.is-narrow) .components-menu.is-narrow-sheet {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet {
   position: fixed;
   top: auto;
   /* 左右各留 --workspace-pad：不再是「贴死屏幕边、只有上缘圆角」的面板，
      而是一块浮在编辑区之上的岛 —— 四条边都看得见，四角都是同一档圆角。 */
   right: var(--workspace-pad);
-  /* 底部落到 --workspace-pad + 底部安全区（2026-12-12 收口）：胶囊在浮层打开时整条
-     隐藏，不再让出「栏高 + 岛缝」那一段悬空。 */
-  bottom: calc(var(--workspace-pad) + env(safe-area-inset-bottom));
+  /* 浮层打开时底栏保持可见（2026-12-17 改回，与 SettingsMenu 孪生段同步）：下沿让开
+     48px 贴底通栏 + 安全区，再留一道 --workspace-pad，悬浮岛落在通栏正上方。 */
+  bottom: calc(48px + env(safe-area-inset-bottom, 0px) + var(--workspace-pad));
   left: var(--workspace-pad);
   width: auto;
   min-width: 0;
   max-width: none;
   /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕 */
-  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom, 0px) - 48px);
   /* 四周统一 12px（2026-12-11 Step 2.9）：顶栏删掉之后这里是**唯一**一层内衬，
      上下左右必须同值 —— 上一版是「横向 12 / 底部 8」加一条 40px 抬头，抬头一走，
      2px 的不对称会被读成「面板没对齐」。12 仍是文件树那条 12px 基准线。 */
@@ -418,15 +433,15 @@ watch(ready, (shown) => {
 /* 图标栏若真被翻到顶上（`narrowCollapseSide === 'top'`，当前恒为 'bottom'）：整块岛改从
    上沿落位（顶部留白 + 顶部安全区）、下沿回 auto。两档成对、互斥，不需要 !important。
    判据落在自己的类上而不是 `.workspace` 的 `is-fold-*`：Sheet 在 body 下，读不到宿主。 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet.is-fold-top {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet.is-fold-top {
   top: calc(var(--workspace-pad) + env(safe-area-inset-top));
   bottom: auto;
-  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top));
+  max-height: calc(
+    100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top) - env(safe-area-inset-bottom, 0px) - 48px
+  );
 }
 
-/* 入场：从下往上抬一小段。覆盖 `.components-menu--ready` 那条 scale(0.92) 的桌面动画
-   （那条的 origin 钉在右上角，在贴底面板上会读成「从角落弹出来」） */
-:where(html.is-narrow) .components-menu.is-narrow-sheet.components-menu--ready {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet.components-menu--ready {
   animation: components-sheet-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
@@ -437,19 +452,13 @@ watch(ready, (shown) => {
   }
 }
 
-/* 两列等宽（`minmax(0, 1fr)`：长名字不许把某一列顶宽），格距 8px —— 条目自己已经是
-   一条 42px 的扁块，格子之间不需要再靠 10px 的缝撑开视觉分组。 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__grid {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__grid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  /* 上下外边距归零（Step 2.9）：容器的 12px 已经给了四周留白，抬头那行也删了 ——
-     再留 10px 顶距，第一排扁块就会离面板上沿 22px、离下沿 12px，四周不对称。 */
   margin: 0;
 }
 
-/* 每一格是**横向的扁平快捷块**（图标 + 单行名字），不再是「大方块图标 + 下方名字」的
-   应用抽屉格：那种格子既占高，42px 的方块与 40px 的抬头也不成比例。 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__item {
   display: flex;
   flex-direction: row;
   align-items: center;
@@ -459,30 +468,25 @@ watch(ready, (shown) => {
   min-height: 42px;
   padding: 0 12px;
   border-radius: 8px;
-  /* 微弱浅底：把「这一条可点」从岛面上托出来 —— 悬浮岛里没有弹层边框帮忙分组 */
   background: var(--menu-tile-bg);
 }
 
-/* 点击反馈走站内通用的灰悬停，不用 --menu-hover-bg（那是蓝的，一整块压在悬浮岛上太响） */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:active {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__item:active {
   background: var(--bg-hover);
 }
 
-/* 触屏的 `:hover` 会由 touch 带出来并 sticky 住：桌面那套「整格变蓝 + 字转白」在手机上
-   会留下一块蓝斑。窄屏一律只保留上面的静态浅底，悬停 / 焦点不换色。 */
-:where(html.is-hoverable.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:hover,
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:focus-visible {
+:where(html.is-hoverable[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__item:hover,
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__item:focus-visible {
   background: var(--menu-tile-bg);
   outline: none;
 }
 
-:where(html.is-hoverable.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:hover .components-menu__label,
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__item:focus-visible .components-menu__label {
+:where(html.is-hoverable[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__item:hover .components-menu__label,
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__item:focus-visible .components-menu__label {
   color: var(--menu-text);
 }
 
-/* 图标位在横向条目里退成一枚 18px 的裸图标：不再有 42px 方块底色，也不再占一整列 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__tile {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__tile {
   flex: 0 0 auto;
   width: 18px;
   height: 18px;
@@ -491,36 +495,29 @@ watch(ready, (shown) => {
   color: var(--text);
 }
 
-/* AppIcon 的尺寸是 svg 的 width / height 属性（24 网格）：属性只是渲染提示，CSS 天然压过它 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__tile svg {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__tile svg {
   width: 18px;
   height: 18px;
 }
 
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__label {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__label {
   min-width: 0;
   overflow: hidden;
   font-size: 13px;
   text-overflow: ellipsis;
 }
 
-/* 抬头（现在是「组件」一行）在 Sheet 里**不画**：这块面板只有一屏两列的扁块，
-   分组名与面板本身是同一个词（窄屏又没有 Sheet 标题栏去重复它），顶一行小字只吃高度。
-   桌面那份留着，那里是下拉、靠这行小字交代分组。分组表将来真长出第二类时再按类名单独放出来。 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__section-label {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__section-label {
   display: none;
 }
 
-/* 节与节之间那条发丝线在 Sheet 里也**不画**（Step 2.9 同一条口径：这张面板上没有任何分割线）。
-   真长出第二类时两节只靠 8px 的缝分开 —— 与网格自己的 gap 同一档。 */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__section + .components-menu__section {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__section + .components-menu__section {
   margin-top: 8px;
   padding-top: 0;
   border-top: none;
 }
 
-/* 没装组件时那句话的左右内边距归零（容器的 12px 已经给了） */
-:where(html.is-narrow) .components-menu.is-narrow-sheet .components-menu__empty {
+:where(html[data-layout='mobile']) .components-menu.is-narrow-sheet .components-menu__empty {
   padding: 0;
   font-size: 13px;
 }

@@ -1,7 +1,7 @@
 import { nextTick, onBeforeUnmount, onMounted, ref, toValue, watch } from 'vue'
 
 import { pushBackLayer } from '../services/backStack.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
+import { layoutMode } from '../services/shellSettings.js'
 import { appViewportBox, onViewportChange, swallowGestureTail } from './useMobileKeyboard.js'
 
 /**
@@ -38,7 +38,7 @@ import { appViewportBox, onViewportChange, swallowGestureTail } from './useMobil
  * @property {number} [anchorGap] 与锚点之间的间距，缺省取 `ANCHOR_GAP`
  * @property {number} [offsetX] 横向微调
  * @property {number} [offsetY] 纵向微调
- * @property {'below'|'beside'} [side] `'element-box'` 的挂法，缺省 `'below'`
+ * @property {'below'|'above'|'beside'} [side] `'element-box'` 的挂法，缺省 `'below'`
  * @property {boolean} [flipY] 下方放不下时是否翻到锚点上方
  */
 
@@ -240,7 +240,7 @@ export function usePopoverLayer({
      * 只认窄屏：宽屏那条 44px 竖条照旧被遮罩盖住，点它仍是「点外部只收菜单」。
      */
     const onActivityBar = Boolean(event.target?.closest?.('.activity-bar'))
-    if (!(onActivityBar && isNarrowLayout())) swallowGestureTail()
+    if (!(onActivityBar && layoutMode.value !== 'desktop-wide')) swallowGestureTail()
     dismiss()
   }
 
@@ -377,6 +377,14 @@ export function usePopoverLayer({
         const rawX = onLeftHalf ? a.right + ag + ox : a.left - ag + ox - width
         const desiredTop = a.top + oy
         return { rawX, rawTop: desiredTop, alignBottom: false, desiredTop, hasAnchor: false }
+      }
+
+      if (p.side === 'above') {
+        const baseLeft = p.clipRect ? Math.max(a.left, p.clipRect.left) : a.left
+        const rawX = p.align === 'right' ? a.right + ox - width : baseLeft + ox
+        const desiredTop = a.top - ag + oy
+        const rawTop = desiredTop - height
+        return { rawX, rawTop, alignBottom: true, desiredTop, hasAnchor: true }
       }
 
       const baseLeft = p.clipRect ? Math.max(a.left, p.clipRect.left) : a.left

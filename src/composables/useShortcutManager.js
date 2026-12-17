@@ -24,16 +24,20 @@
  */
 import { ref, watch } from 'vue'
 import { t } from '../i18n/index.js'
+import {
+  effectiveKeymap,
+  isMacKeymap,
+  keymapSpec,
+  PLATFORM_IS_MAC,
+} from '../services/keymap.js'
 
 const STORAGE_KEY = 'cp.shortcuts'
 
 /**
- * 当前是不是 macOS（含 iPad / iPhone：外接键盘上同样没有 F2，同样按 ⌘ 当主修饰键）。
- * 除了「Mod 映射成 ⌘ 还是 Ctrl」，它还决定**文件树重命名的默认键位**（见 SHORTCUT_ACTIONS 的
- * rename-node）：mac 是 Enter，其它平台是 F2。所以这份判定只做一次、全站共用。
+ * 当前运行平台是不是 macOS（保留兼容导出；运行时快捷键与文案统一以 `services/keymap.js` 的
+ * `isMacKeymap` 为准，支持在设置中于 跟随系统 / macOS / Windows 间动态切换）。
  */
-export const IS_MAC =
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent)
+export const IS_MAC = PLATFORM_IS_MAC
 
 /**
  * 可绑定的动作。id 是给 App.vue 的处理表当键用的，label/hint 只用于界面 ——
@@ -269,6 +273,8 @@ const SAFE_BARE_CODES = /^(F([1-9]|1[0-2])|Escape)$/
 export function bareAllowedFor(actionId, combo) {
   if (!combo || combo.includes('+')) return false
   if (SAFE_BARE_CODES.test(combo)) return true
+  if (actionId === 'rename-node') return keymapSpec.value.rename.bareCodes.includes(combo)
+  if (actionId === 'delete-node') return keymapSpec.value.delete.bareCodes.includes(combo)
   const action = SHORTCUT_ACTIONS.find((item) => item.id === actionId)
   return Boolean(action?.bareCodes?.includes(combo))
 }
@@ -308,9 +314,15 @@ const KEY_LABELS = {
   Slash: '/',
 }
 
+function defaultComboFor(action) {
+  if (action.id === 'rename-node') return keymapSpec.value.rename.combo
+  if (action.id === 'delete-node') return keymapSpec.value.delete.combo
+  return action.default
+}
+
 function defaultBindings() {
   const map = {}
-  for (const action of SHORTCUT_ACTIONS) map[action.id] = action.default
+  for (const action of SHORTCUT_ACTIONS) map[action.id] = defaultComboFor(action)
   return map
 }
 
@@ -351,6 +363,15 @@ function readBindings() {
 
 const bindings = ref(readBindings())
 
+// 切换快捷键方案预设（auto / macos / windows）时，实时同步写死的文件树默认键位
+watch(effectiveKeymap, () => {
+  bindings.value = {
+    ...bindings.value,
+    'rename-node': keymapSpec.value.rename.combo,
+    'delete-node': keymapSpec.value.delete.combo,
+  }
+})
+
 /**
  * 是否有录制框正在录制。
  *
@@ -383,8 +404,9 @@ watch(
 export function comboFromEvent(event) {
   if (!event.code || MODIFIER_CODES.has(event.code)) return ''
 
-  const mod = IS_MAC ? event.metaKey : event.ctrlKey
-  const ctrl = IS_MAC ? event.ctrlKey : false
+  const mac = isMacKeymap.value
+  const mod = mac ? event.metaKey : event.ctrlKey
+  const ctrl = mac ? event.ctrlKey : false
 
   const parts = []
   if (mod) parts.push('Mod')
@@ -402,13 +424,14 @@ export function comboFromEvent(event) {
  */
 export function formatCombo(combo) {
   if (!combo) return ''
+  const mac = isMacKeymap.value
   return combo
     .split('+')
     .map((part) => {
-      if (part === 'Mod') return IS_MAC ? '⌘' : 'Ctrl'
-      if (part === 'Ctrl') return IS_MAC ? '⌃' : 'Ctrl'
-      if (part === 'Alt') return IS_MAC ? '⌥' : 'Alt'
-      if (part === 'Shift') return IS_MAC ? '⇧' : 'Shift'
+      if (part === 'Mod') return mac ? '⌘' : 'Ctrl'
+      if (part === 'Ctrl') return mac ? '⌃' : 'Ctrl'
+      if (part === 'Alt') return mac ? '⌥' : 'Alt'
+      if (part === 'Shift') return mac ? '⇧' : 'Shift'
       if (KEY_LABELS[part]) return KEY_LABELS[part]
       if (/^Key[A-Z]$/.test(part)) return part.slice(3)
       if (/^Digit\d$/.test(part)) return part.slice(5)
@@ -548,6 +571,8 @@ export function actionForCombo(combo) {
  * 否则把 F2 / Delete 绑给别的动作时，会变成两颗一起响。
  */
 function aliasesOf(action) {
+  if (action.id === 'rename-node') return keymapSpec.value.rename.aliases
+  if (action.id === 'delete-node') return keymapSpec.value.delete.aliases
   return action.aliases ?? []
 }
 

@@ -15,7 +15,7 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { px, uiScale } from '../composables/useUiScale.js'
-import { isNarrowLayout } from './shellSettings.js'
+import { layoutMode } from './shellSettings.js'
 import { COUNTDOWN_KEY } from './storageNames.js'
 
 export const COUNTDOWN_DEFAULT_W = 300
@@ -386,7 +386,7 @@ export function openCountdown() {
   countdown.open = true
   // 窄屏打开时默认落在胶囊态（Step 3）。放在 clamp 之前：位置要按胶囊尺寸算 ——
   // 否则先按 300×200 摆到右下角，胶囊会出现在屏幕中间偏左那一块。
-  countdownCompact.value = isNarrowLayout()
+  countdownCompact.value = layoutMode.value !== 'desktop-wide'
   clampCountdownBox()
 }
 

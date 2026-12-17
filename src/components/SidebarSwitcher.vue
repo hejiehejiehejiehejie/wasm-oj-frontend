@@ -44,7 +44,7 @@ import SettingsMenu from './SettingsMenu.vue'
 import { t } from '../i18n/index.js'
 import { onViewportChange } from '../composables/useMobileKeyboard.js'
 import { useGearSpin } from '../composables/useGearSpin.js'
-import { isNarrowLayout, panelPosition } from '../services/shellSettings.js'
+import { layoutMode, panelPosition } from '../services/shellSettings.js'
 import { beginTestsPaneDrag, consumeTestsPaneDragClick } from '../services/testsPaneDrag.js'
 
 const {
@@ -120,7 +120,7 @@ function toggleMenu() {
   // 窄屏（2026-12-10）：齿轮直达编辑区里的设置页签，不再弹 Quick Settings 浮层。
   // 抽屉盖着编辑区，所以「开设置」这一步同时要把抽屉收起来 —— 否则用户点完还是只看见抽屉。
   // 再点一次＝收掉设置页签、回到刚才那个文件（与旧行为一致），此时不动抽屉。
-  if (isNarrowLayout()) {
+  if (layoutMode.value !== 'desktop-wide') {
     // ⚠️ 脚本里这几个是 computed（provide 下发的原样是 ref），必须 .value 取；
     // 而「开关」是 Sidebar 单独下发的一个函数（toggleSettings），不在 settings 对象里
     const opening = !settings.value.active
@@ -313,7 +313,7 @@ function measureRow() {
   const nav = navEl.value
   const shell = nav?.closest('.sidebar')
   if (!nav || !shell) return
-  narrowRow.value = document.documentElement.classList.contains('is-narrow')
+  narrowRow.value = layoutMode.value !== 'desktop-wide'
   if (!narrowRow.value) {
     rowRoomy.value = false
     return

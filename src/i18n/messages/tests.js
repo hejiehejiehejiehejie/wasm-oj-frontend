@@ -352,6 +352,10 @@ export default {
         caseTab: '样例 {n}',
         clickAgainExpand: '再次点击展开',
         clickAgainCollapse: '再次点击折叠',
+        maximize: '最大化评测面板',
+        restore: '还原评测面板高度',
+        resizeLabel: '拖拽调整评测面板高度',
+        addExpected: '添加预期输出',
       },
 
       /** 交互式新手引导（2026-11-21）：每步都要用户真做一次手势。
@@ -622,6 +626,10 @@ export default {
         caseTab: 'Test case {n}',
         clickAgainExpand: 'Click again to expand',
         clickAgainCollapse: 'Click again to collapse',
+        maximize: 'Maximize tests panel',
+        restore: 'Restore tests panel height',
+        resizeLabel: 'Drag to resize tests panel height',
+        addExpected: 'Add expected output',
       },
 
       /** see zh-CN: interactive tests island tour */

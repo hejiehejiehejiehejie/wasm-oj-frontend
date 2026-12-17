@@ -14,7 +14,7 @@ import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { mountConfetti, unmountConfetti } from '../services/confetti.js'
 import { onToolchainProgress } from '../services/runnoSandbox.js'
-import { CASE_VIEWS, caseView, isNarrowLayout, setCaseView } from '../services/shellSettings.js'
+import { CASE_VIEWS, caseView, setCaseView } from '../services/shellSettings.js'
 import { subscribeStatus } from '../services/wasmRuntime.js'
 import { t } from '../i18n/index.js'
 
@@ -128,6 +128,8 @@ const props = defineProps({
    * 外壳仍是工作台那一套（左侧样例轨 + 满高正文），只有正文换排法。
    */
   stacked: Boolean,
+  /** 电脑窄屏底部面板横向 2~3 列排布（LAYOUT_SPEC §3.3） */
+  narrowHorizontal: Boolean,
 })
 
 const emit = defineEmits(['add', 'remove', 'run-one', 'run-all', 'submit', 'drag-start', 'head-context-menu'])
@@ -256,19 +258,12 @@ const footBlocked = computed(() => (props.cases.length ? props.runBlocked : ''))
 const showVerdict = computed(() => !props.runBlocked && props.cases.length > 0)
 
 /**
- * 窄屏侧栏（2026-11-20 用户要求「与纵向评测岛同一套形态」）：页头不再放结论与耗时，
- * 整格内容改由底栏左侧承载；Sidebar 那边同时把 `#sidebar-context` 整块摘掉。
- * 判据只有一份 —— 与 CSS 的 `html.is-narrow` 同读 shellSettings 的 `isNarrowLayout()`。
- */
-const narrowSidebar = computed(() => !isPane.value && isNarrowLayout())
-
-/**
- * 紧凑底栏是否成立：左右停靠的评测岛、窄屏侧栏，以及宽屏侧栏（卡片流与分项标签统一采用
+ * 紧凑底栏是否成立：左右停靠的评测岛、手机端全屏评测视图，以及宽屏侧栏（卡片流与分项标签统一采用
  * 同款紧凑底栏：右对齐「提交 + 运行（分项）+ 运行全部」柔光微胶囊；0 个样例时整条隐藏）。
- * 只有底部横跨评测岛在卡片流下走 compactActions（把动作条 Teleport 进 42px 岛页头）。
+ * 只有底部横跨评测岛与电脑窄屏底部面板走 compactActions（把动作条 Teleport 进页头）。
  */
 const verticalBar = computed(
-  () => props.cases.length > 0 && (props.verticalDock || narrowSidebar.value || !isPane.value),
+  () => props.cases.length > 0 && (props.verticalDock || !isPane.value),
 )
 
 /**
@@ -281,16 +276,11 @@ const emptyBottomPane = computed(
 )
 
 /**
- * 页头右上的结论（2026-11-20）：侧栏分项视图虽然也用了紧凑底栏，但宽屏下结论仍留在页头
- * 右上角 —— 那是侧栏原有位置，不跟着底栏走。只有真正的评测岛（isPane）与窄屏侧栏
- * 才把结论下沉到底栏。
+ * 页头右上的结论：侧栏分项视图虽然也用了紧凑底栏，但宽屏下结论仍留在页头右上角 ——
+ * 只有真正的评测岛（isPane + verticalDock）才把结论下沉到底栏。
  */
 const showHeaderVerdict = computed(
-  () =>
-    !isWorkbench.value &&
-    !narrowSidebar.value &&
-    (!verticalBar.value || !isPane.value) &&
-    !emptyBottomPane.value,
+  () => !isWorkbench.value && (!verticalBar.value || !isPane.value) && !emptyBottomPane.value,
 )
 
 /**
@@ -550,6 +540,7 @@ const elapsedText = computed(() =>
       :workbench="isWorkbench"
       :stacked="stacked && isWorkbench"
       :vertical="verticalDock"
+      :narrow-horizontal="narrowHorizontal"
       :show-submit="showSubmit"
       :submitting="submitting"
       :run-title="runTitle"
@@ -579,7 +570,7 @@ const elapsedText = computed(() =>
     >
       <div class="panel__foot-status">
         <p v-if="footBlocked" class="run-blocked">{{ footBlocked }}</p>
-        <template v-else-if="showVerdict && cases.length && (isPane || narrowSidebar)">
+        <template v-else-if="showVerdict && cases.length && isPane">
           <VerdictBadge
             :tone="verdict.tone"
             :passed="verdict.passed"
@@ -774,13 +765,6 @@ const elapsedText = computed(() =>
   margin-right: 6px;
 }
 
-/* 窄屏：页头这条退成「唯一的顶栏」，Sidebar 把 padding 改成左右对称 8/8 就是为了居中准
-   （见 Sidebar 的 :where(html.is-narrow) .sidebar__context），这里多出的右边距会把内容盒
-   挤偏 —— 归零。特异性 (0,2,0)，不参与 Sidebar 那条 margin-left 的争夺。 */
-:where(html.is-narrow) .panel__heading {
-  margin-right: 0;
-}
-
 /* 评测岛页头：这一簇后面接拖动把手（TestsPane 负责，页头即把手），
    所以不再贴右、右边距归零，间距略收 */
 .panel__heading.is-pane {
@@ -844,13 +828,6 @@ const elapsedText = computed(() =>
 .cases > li:nth-child(n + 6) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 12rem;
-}
-
-/* 窄屏侧栏的卡片流：抽屉页头那条动作行已收起，首张卡直接贴着抽屉顶边显得局促，
-   补一点顶部呼吸（2026-12-06 用户要求，与文件树窄屏顶部留白同值）。
-   评测岛（.is-pane）自带 35px 页头，不吃这一条 —— 判据与下面几条窄屏规则同源。 */
-:where(html.is-narrow) .panel:not(.is-pane) .cases {
-  padding-top: 12px;
 }
 
 /* 空态（2026-10-06 照参照稿改；2026-10-11 改定位）：一行居中的淡灰字。
@@ -1152,6 +1129,13 @@ button.empty__link {
   align-items: center;
 }
 
+/* 手机端全屏评测底栏（LAYOUT_SPEC §4.1）：紧贴下方 48px 贴底导航栏之上，
+   保持紧凑间距与清晰的顶部 1px 分隔线（无需预留悬浮胶囊空槽）。 */
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical {
+  padding: 8px var(--pane-px, 12px);
+  border-top-color: var(--border-soft);
+}
+
 /* 提交钮：降噪为幽灵图标，30×30 热区（比 28px 运行胶囊高 2px；
    幽灵图标没有底色，视觉大小不变，行内靠 flex 居中吸收差值） */
 .panel__foot.is-vertical .submit-inline {
@@ -1284,23 +1268,17 @@ button.empty__link {
    悬停说明仍在 AppTooltip 上。 */
 @container (max-width: 17rem) {
   .panel.is-pane .btn-run-one__label,
-  .panel.is-pane .btn-run-all__label,
-  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one__label,
-  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all__label {
+  .panel.is-pane .btn-run-all__label {
     grid-template-columns: 0fr;
   }
 
   .panel.is-pane .btn-run-one__label > .run-btn__text,
-  .panel.is-pane .btn-run-all__label > .run-btn__text,
-  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one__label > .run-btn__text,
-  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all__label > .run-btn__text {
+  .panel.is-pane .btn-run-all__label > .run-btn__text {
     opacity: 0;
   }
 
   .panel.is-pane .btn-run-one,
-  .panel.is-pane .btn-run-all,
-  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-one,
-  :where(html.is-narrow) .panel:not(.is-pane) .btn-run-all {
+  .panel.is-pane .btn-run-all {
     min-width: 28px;
     padding: 0;
     column-gap: 0;
@@ -1311,18 +1289,18 @@ button.empty__link {
    实测只需约 172px 内容宽。带提交钮时多 36px + 一个间距，14rem；没有提交钮时
    11.5rem 才真的放不下，都不必跟岛一起在 17rem 提前收。 */
 @container (max-width: 14rem) {
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one__label,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all__label {
+  .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one__label,
+  .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all__label {
     grid-template-columns: 0fr;
   }
 
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one__label > .run-btn__text,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all__label > .run-btn__text {
+  .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one__label > .run-btn__text,
+  .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all__label > .run-btn__text {
     opacity: 0;
   }
 
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all {
+  .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-one,
+  .panel:not(.is-pane):has(.submit-wrap):has(.run-one-wrap) .btn-run-all {
     min-width: 28px;
     padding: 0;
     column-gap: 0;
@@ -1330,18 +1308,18 @@ button.empty__link {
 }
 
 @container (max-width: 11.5rem) {
-  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one__label,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all__label {
+  .panel:not(.is-pane) .btn-run-one__label,
+  .panel:not(.is-pane) .btn-run-all__label {
     grid-template-columns: 0fr;
   }
 
-  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one__label > .run-btn__text,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all__label > .run-btn__text {
+  .panel:not(.is-pane) .btn-run-one__label > .run-btn__text,
+  .panel:not(.is-pane) .btn-run-all__label > .run-btn__text {
     opacity: 0;
   }
 
-  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-one,
-  :where(html:not(.is-narrow)) .panel:not(.is-pane) .btn-run-all {
+  .panel:not(.is-pane) .btn-run-one,
+  .panel:not(.is-pane) .btn-run-all {
     min-width: 28px;
     padding: 0;
     column-gap: 0;

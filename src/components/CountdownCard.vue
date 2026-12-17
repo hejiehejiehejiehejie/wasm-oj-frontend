@@ -280,7 +280,7 @@ import ContextMenu from './ContextMenu.vue'
 import { t } from '../i18n/index.js'
 import { px, uiScale } from '../composables/useUiScale.js'
 import { swallowGestureTail } from '../composables/useMobileKeyboard.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
+import { layoutMode } from '../services/shellSettings.js'
 import {
   COUNTDOWN_COMPACT_H,
   COUNTDOWN_COMPACT_W,
@@ -306,7 +306,7 @@ const phase = computed(() => countdown.phase)
  * 窄屏判据（与 shellSettings 同一个 ref 的派生）。**只在这里读**：
  * 胶囊态、「收起为胶囊」那颗按钮都挂在这上面，桌面下这两样一律不成立。
  */
-const narrowLayout = computed(() => isNarrowLayout())
+const narrowLayout = computed(() => layoutMode.value !== 'desktop-wide')
 
 /**
  * 此刻是不是胶囊态。
@@ -904,7 +904,7 @@ onBeforeUnmount(() => {
    移除，配方直接对齐底部悬浮胶囊：实底 + 零描边 + 999 圆角 + 单层柔影。
    2026-12-11 晚：面仍是 --bg-sidebar-solid —— 与回退后的文件抽屉保持同一阶（verify 的 J3
    正是拿抽屉面当基准的）。底部那条图标签胶囊不是浮窗、同样是 --bg-sidebar-solid 半透。 */
-:where(html.is-narrow) .cd-card.is-compact {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .cd-card.is-compact {
   padding: 0;
   border: none;
   outline: none;
@@ -920,7 +920,7 @@ onBeforeUnmount(() => {
     0 0 0 1px rgba(0, 0, 0, 0.06);
 }
 
-:where(html.is-narrow) .cd-card.is-compact.is-dragging {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .cd-card.is-compact.is-dragging {
   cursor: grabbing;
 }
 
@@ -1080,17 +1080,17 @@ onBeforeUnmount(() => {
 
 /* 窄屏：300px 里要塞下 图标 + 三组「数字 + 单位」+ 两个按钮，原尺寸会把单位挤到按钮底下。
    收掉时钟图标（运行条里它已由进度环代替，设置态不必留），输入收窄、分隔收紧。 */
-:where(html.is-narrow) .cd-setup__icon {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .cd-setup__icon {
   display: none;
 }
 
-:where(html.is-narrow) .cd-dms input {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .cd-dms input {
   width: 30px;
   min-width: 0;
   font-size: 20px;
 }
 
-:where(html.is-narrow) .cd-sep {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .cd-sep {
   padding: 0 4px;
 }
 

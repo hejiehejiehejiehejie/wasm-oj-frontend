@@ -109,6 +109,10 @@ export function isViewOpen(id) {
   return state[id]?.open === true
 }
 
+/** 每次通过 show() 打开或激活任意合成视图（含重复点击已激活的设置/组件页）递增，
+ *  供 mobile 端底层联动守卫捕获「同页签再次激活」场景（LAYOUT_SPEC §4.1）。 */
+export const editorViewActivationSeq = ref(0)
+
 /** 点视图入口 / 点它的页签：亮出这一个，其余一律让开（它们铺在同一层）。
  *  本来没开着的，这一次才排进 viewOrder 的最右 —— 已经开着的只是切活跃，顺序不动。
  *  【分屏口径】视图页签跟着**焦点窗格**走（P0a 只有根叶，行为与过去一致）：页签进
@@ -131,6 +135,7 @@ function show(id) {
       entry.active = false
     }
   }
+  editorViewActivationSeq.value += 1
 }
 
 /**

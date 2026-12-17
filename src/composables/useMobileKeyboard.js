@@ -1,4 +1,5 @@
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { inputMode } from '../services/shellSettings.js'
 
 // 触摸屏默认开启（鼠标设备上不生效）：键盘弹起之后只做三件事——
 //   1. 改变窗口大小：把整块应用收缩到键盘上方（visualViewport 的 height / offsetTop
@@ -87,9 +88,10 @@ const isTouchOn = (event, el) => {
   return Boolean(label && label.control === el)
 }
 
-// 触屏判定。单独导出一份，是给「不许程序化抢焦点」那类调用点（EditorPane）复用同一口径用的：
+// 触屏判定。与 shellSettings.js 的 inputMode 共用同一真相源（LAYOUT_SPEC §1.2 / §5.2）：
+// 单独导出一份，给「不许程序化抢焦点」那类调用点（EditorPane）复用同一口径，
 // 那里不能整体调 useMobileKeyboard()，否则 onMounted 会把下面一整套 document 监听再挂一遍。
-export const isTouchPointer = () => window.matchMedia('(pointer: coarse)').matches
+export const isTouchPointer = () => inputMode.value === 'coarse'
 
 // 键盘此刻弹着没有的**模块级读数**（与唯一实例的 keyboardUp 同源，由 syncViewport 每次实测后写入）。
 // 给同样不能整体调 useMobileKeyboard() 的调用点（useEditorMenu 的单击防抖）用：那边要判的是
@@ -235,20 +237,15 @@ export function appViewportBox() {
 }
 
 export function useMobileKeyboard() {
-  const active = ref(isTouchPointer())
+  // 严格隔离（LAYOUT_SPEC §5.2）：仅在 inputMode === 'coarse' 时激活，
+  // 确保 desktop-narrow（inputMode === 'fine'）永不挂载 .app.is-keyboard / .app.is-typing。
+  const active = computed(() => inputMode.value === 'coarse')
   // 可视高度矮于 SHORT_VIEWPORT（含键盘弹起的压缩）时为 true，App.vue 拿它挂 .app.is-short
   const shortViewport = ref(false)
   // 键盘此刻弹着没有（见 isKeyboardUp）。App.vue 拿它挂 .app.is-typing。
   const keyboardUp = ref(false)
   // 实测可视高度（px）：App.vue 拿它区分手机横屏与竖屏/平板（决定编码快捷栏横排还是右侧竖排）
   const viewportHeight = ref(window.innerHeight)
-  /** 粗指针能力（触屏 / 鼠标切换，见 onPointerKindChange） */
-  const coarsePointer = window.matchMedia('(pointer: coarse)')
-  function onPointerKindChange() {
-    active.value = coarsePointer.matches
-    if (active.value) start()
-    else stop()
-  }
 
   let listening = false
   // 本次触摸的状态：起点、是否已判为滑动、滑动前焦点在哪、开始那刻键盘弹没弹
@@ -542,16 +539,32 @@ export function useMobileKeyboard() {
     for (const timer of settleTimers) window.clearTimeout(timer)
     settleTimers = []
     stopWatchdog()
+    // 切回精确指针（fine）时彻底复位，防止残留 --vvh / --vv-top 或打字态污染桌面端
+    keyboardUp.value = false
+    keyboardShown = false
+    shortViewport.value = false
+    lastVvh = -1
+    lastVvTop = -1
+    const style = document.documentElement.style
+    style.removeProperty('--vvh')
+    style.removeProperty('--vv-top')
   }
 
+  let stopInputWatch = null
   onMounted(() => {
-    if (active.value) start()
-    // 混合设备（触屏笔记本 / 平板接鼠标）：粗指针能力变化时同步开关键盘适配，
-    // 否则切到鼠标后仍按触屏处理（或反过来，鼠标设备上永远用不上）。
-    coarsePointer.addEventListener?.('change', onPointerKindChange)
+    // 混合设备（触屏笔记本 / 平板插拔外接键鼠）：跟随 shellSettings.js 的 inputMode 实时启停
+    stopInputWatch = watch(
+      active,
+      (isCoarse) => {
+        if (isCoarse) start()
+        else stop()
+      },
+      { immediate: true },
+    )
   })
   onBeforeUnmount(() => {
-    coarsePointer.removeEventListener?.('change', onPointerKindChange)
+    stopInputWatch?.()
+    stopInputWatch = null
     stop()
   })
 

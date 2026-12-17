@@ -34,7 +34,7 @@ import {
   testsPaneSide,
   testsRail,
 } from './editorPanes.js'
-import { isNarrowLayout } from './shellSettings.js'
+import { layoutMode } from './shellSettings.js'
 
 const SEEN_KEY = 'cp.testsGuideSeen'
 
@@ -69,7 +69,7 @@ const STEPS_NARROW = ['detach', 'toggle']
  * @returns {string[]}
  */
 export function guideSteps() {
-  return isNarrowLayout() ? STEPS_NARROW : STEPS_WIDE
+  return layoutMode.value !== 'desktop-wide' ? STEPS_NARROW : STEPS_WIDE
 }
 
 /**
@@ -160,7 +160,7 @@ export function openTestsGuide() {
     // 浮岛吸附边：`side` 在浮岛态是 null，形态的位置只能靠它还原
     edge: testsRail.edge,
     // 宽屏不碰侧栏，记 null 表示「不用还原」
-    sidebarOpen: isNarrowLayout() ? testsGuideLayout.sidebarOpen() : null,
+    sidebarOpen: layoutMode.value !== 'desktop-wide' ? testsGuideLayout.sidebarOpen() : null,
   }
   // 固定开场：岛在侧栏里、抽屉收着，第一步才有拖出口。重看引导也走这里 ——
   // 之前只关不摆，岛停靠 / 浮岛着的时候重看，第一步的高亮落点根本不存在。
@@ -180,7 +180,7 @@ export function openTestsGuide() {
  * @param {string} key 步骤 key（见 guideSteps）
  */
 export function prepareTestsGuideScene(key) {
-  if (isNarrowLayout()) testsGuideLayout.setSidebarOpen(false)
+  if (layoutMode.value !== 'desktop-wide') testsGuideLayout.setSidebarOpen(false)
   if (key === 'detach') {
     if (testsLeaf() || testsRail.floating) closeTestsPane()
     return

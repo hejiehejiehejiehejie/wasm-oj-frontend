@@ -25,7 +25,7 @@ import { getNodeById } from '../services/vfs/workspaceStore.js'
 import { dirname, isWithin } from '../services/vfs/paths.js'
 import { contentElementAt } from './contentHit.js'
 import { createSpringOpen } from './springOpen.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
+import { layoutMode } from '../services/shellSettings.js'
 
 /** 触屏长按多久算「到点了」—— 这一刻菜单当场弹出，也从此可以拖。与系统长按菜单的阈值无关
  *  （按下即接管，见下）——450ms 只是手感。
@@ -458,7 +458,7 @@ export function useTreeDrag({ treeEl, onDrop, openContextMenu, closeContextMenu,
    * 占满工作区高度（`inset-block: 6px`）。留 4px 余量，免得手指在树右缘抖动就收抽屉。
    */
   function maybeLeaveTree(clientX, clientY) {
-    if (reportedDragOut || !isNarrowLayout() || !onDragOut) return
+    if (reportedDragOut || layoutMode.value === 'desktop-wide' || !onDragOut) return
     const box = treeEl?.value?.getBoundingClientRect()
     if (!box || !box.width || !box.height) return
     // 纵向也得在树里：跑到树的上方 / 下方（比如系统手势区）不算「朝编辑区去」

@@ -41,6 +41,8 @@ const PANEL_POSITION_KEY = 'cp.panelPosition'
 const UI_SCALE_KEY = 'cp.uiScale'
 const CASE_VIEW_KEY = 'cp.caseView'
 const TESTS_PANE_PLACEMENT_KEY = 'cp.testsPanePlacement'
+const NARROW_TESTS_HEIGHT_KEY = 'cp.narrowTestsHeight'
+const KEYMAP_PRESET_KEY = 'cp.keymapPreset'
 
 function read(key, fallback, revive) {
   try {
@@ -150,10 +152,53 @@ export const testsPanePlacement = ref(
 )
 watch(testsPanePlacement, (value) => persist(TESTS_PANE_PLACEMENT_KEY, value), { immediate: true })
 
-/** 指定评测岛的停靠侧（拖动页头松手、`moveTestsPane` 走这里；'left' / 'right' / 'bottom' 之外一律忽略） */
+/** 指定评测岛的停靠侧（拖动页头松手、`moveTestsPane` 走这里；仅 desktop-wide 有效） */
 export function setTestsPanePlacement(next) {
   if (next !== 'left' && next !== 'right' && next !== 'bottom') return
   testsPanePlacement.value = next
+}
+
+/**
+ * 电脑窄屏（desktop-narrow）与手机端（mobile）的评测面板显隐与高度记忆（LAYOUT_SPEC §5.3）。
+ * 与 desktop-wide 的 `testsPanePlacement` / 布局树叶子严格隔离：
+ * - `narrowTestsOpen` / `mobileTestsOpen` 默认 false，切入窄屏或手机端默认收起；
+ * - `narrowTestsHeight` 持久化记录窄屏底部评测面板拖拽后的像素高度（默认 240px）。
+ */
+export const DEFAULT_NARROW_TESTS_HEIGHT = 240
+export const MIN_NARROW_TESTS_HEIGHT = 140
+export const narrowTestsOpen = ref(false)
+export const narrowTestsMaximized = ref(false)
+export const narrowTestsHeight = ref(
+  read(NARROW_TESTS_HEIGHT_KEY, DEFAULT_NARROW_TESTS_HEIGHT, (value) => {
+    const n = Number(value)
+    return Number.isFinite(n) && n >= MIN_NARROW_TESTS_HEIGHT ? Math.round(n) : DEFAULT_NARROW_TESTS_HEIGHT
+  }),
+)
+watch(narrowTestsHeight, (value) => persist(NARROW_TESTS_HEIGHT_KEY, value), { immediate: true })
+
+export const mobileTestsOpen = ref(false)
+
+/**
+ * 快捷键方案预设：'auto'（跟随系统，默认）| 'macos'（macOS 访达风格）| 'windows'（Windows / 通用风格）。
+ * 持久化键：`cp.keymapPreset`（LAYOUT_SPEC §5.4）。
+ */
+export const KEYMAP_PRESETS = [
+  { id: 'auto', labelKey: 'settings.shortcut.preset.auto' },
+  { id: 'macos', labelKey: 'settings.shortcut.preset.macos' },
+  { id: 'windows', labelKey: 'settings.shortcut.preset.windows' },
+]
+
+export const keymapPreset = ref(
+  read(KEYMAP_PRESET_KEY, 'auto', (value) =>
+    value === 'macos' || value === 'windows' ? value : 'auto',
+  ),
+)
+watch(keymapPreset, (value) => persist(KEYMAP_PRESET_KEY, value), { immediate: true })
+
+/** 切换快捷键方案预设 */
+export function setKeymapPreset(next) {
+  if (next !== 'auto' && next !== 'macos' && next !== 'windows') return
+  keymapPreset.value = next
 }
 
 /**
@@ -189,8 +234,6 @@ export { uiScaleSingleton as uiScale }
  */
 export const NARROW_BREAKPOINT = 768
 const PHONE_SHORT_SIDE_MAX = 500
-// TODO(Phase 4): 移除旧 is-narrow 兼容
-const NARROW_CLASS = 'is-narrow'
 
 const coarsePointerQuery = window.matchMedia('(pointer: coarse)')
 const noHoverQuery = window.matchMedia('(hover: none)')
@@ -250,8 +293,6 @@ function applyLayoutState() {
   const root = document.documentElement
   root.dataset.layout = next.layoutMode
   root.dataset.input = next.inputMode
-  // TODO(Phase 4): 移除旧 is-narrow 兼容
-  root.classList.toggle(NARROW_CLASS, next.layoutMode !== 'desktop-wide')
 }
 
 // 与上面那几个偏好一样是页面生命周期的单例，不回收：监听挂在模块上，全局只有一份
@@ -265,11 +306,6 @@ noHoverQuery.addEventListener?.('change', applyLayoutState)
 watch(uiScaleSingleton, applyLayoutState)
 // 模块加载时立即落定，早于首帧渲染
 applyLayoutState()
-
-// TODO(Phase 4): 移除旧 is-narrow 兼容
-export function isNarrowLayout() {
-  return layoutMode.value !== 'desktop-wide'
-}
 
 /**
  * 系统「减弱动效」。全局那条兜底（`base.css` 的 `* { animation-duration: 0.01ms }`）压的是

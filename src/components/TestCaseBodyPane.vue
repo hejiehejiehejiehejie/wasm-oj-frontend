@@ -67,6 +67,12 @@ const props = defineProps({
    * 侧栏不再有 36px 状态行，单条结论改由 ACTUAL 列头承担（见下面的 v-if）。
    */
   bento: Boolean,
+  /**
+   * 电脑窄屏底部面板横向 2~3 列排布（LAYOUT_SPEC §3.3）：
+   * 输入 / 你的输出 / 预期输出并排；无预期输出时自动降级为 2 列（并提供快捷入口展开预期列），
+   * 极窄容器通过 @container 自动降级为 2 列或纵向单列防挤压。
+   */
+  narrowHorizontal: Boolean,
 })
 
 // 正文直接改用例对象本身：用例记录活在 App 的 `testCases` 里，
@@ -245,7 +251,7 @@ function autoGrow(el) {
   // 工作台档的高度由三列分栏接管（height: 100%），框内自己滚动。
   // 纵向停靠档同理：两块上半 / 下半分栏各自定高，内联高度必须清掉，
   // 否则切回卡片流时那个值会留在元素上，把自适应高度锁死。
-  if (props.workbench || props.vertical || props.bento) {
+  if (props.workbench || props.vertical || props.bento || props.narrowHorizontal) {
     el.style.height = ''
     el.style.minHeight = ''
     el.style.overflowY = ''
@@ -342,10 +348,14 @@ const hasOutput = computed(() => Boolean(outputText.value || systemDetail.value)
 // 工作台档例外（2026-11-20 方案一）：三列必须**恒定**并排，否则没跑时只剩两列、
 // 一开跑又变成三列，正文宽度会横跳。所以 idle 也渲染第三列，只是框里写一句
 // 「运行后在此显示输出」。
-const showActual = computed(() => props.workbench || props.testCase.status !== 'idle')
+const showActual = computed(
+  () => props.workbench || props.narrowHorizontal || props.testCase.status !== 'idle',
+)
 const actualPlaceholder = computed(() => {
   if (props.testCase.status === 'running') return t('tests.card.running')
-  if (props.workbench && props.testCase.status === 'idle') return t('tests.card.outputIdle')
+  if ((props.workbench || props.narrowHorizontal) && props.testCase.status === 'idle') {
+    return t('tests.card.outputIdle')
+  }
   return t('tests.card.emptyOutput')
 })
 
@@ -496,7 +506,27 @@ const verdictCode = computed(() => caseStampCode(props.testCase))
 const verdictTone = computed(() => actualTone.value)
 
 /** 「迷你编辑器」语言适用的三档：侧栏纵向岛、纵向停靠岛、底部横跨工作台 */
-const mini = computed(() => Boolean(props.vertical || props.bento || props.workbench))
+const mini = computed(() => Boolean(props.vertical || props.bento || props.workbench || props.narrowHorizontal))
+
+/** 窄屏横向模式：无预期输出时默认降级为 2 列，点「+ 预期」可展开编辑第 3 列 */
+const revealEmptyExpected = ref(false)
+watch(
+  () => props.testCase.id,
+  () => {
+    revealEmptyExpected.value = false
+  },
+)
+const hasExpectedColumn = computed(
+  () =>
+    !props.narrowHorizontal ||
+    Boolean(props.testCase.expectedOutput) ||
+    revealEmptyExpected.value ||
+    editingExpected.value,
+)
+function openExpectedColumn() {
+  revealEmptyExpected.value = true
+  nextTick(() => expectedEl.value?.focus())
+}
 
 function lineCountOf(text) {
   return String(text ?? '').split('\n').length
@@ -1161,6 +1191,8 @@ defineExpose({ syncHeight })
       'is-workbench': workbench,
       'is-stacked': workbench && stacked,
       'is-vertical': vertical || bento,
+      'is-narrow-horizontal': narrowHorizontal,
+      'is-two-col': narrowHorizontal && !hasExpectedColumn,
       'is-mini': mini,
       'is-split-custom': splitTouched,
     }"
@@ -1274,7 +1306,7 @@ defineExpose({ syncHeight })
       <!-- 输出对比卡（2026-11-30）：期望与实际共用一个外框 / 圆角，中间只留 1px 竖线；
            窄栏由容器查询切上下堆叠。非纵向档退成 display:contents，不影响工作台三列网格。 -->
       <div class="compare">
-        <div class="field field--expected">
+        <div v-if="hasExpectedColumn" class="field field--expected">
           <div class="field__label">
             <label class="field__name" :for="expectedId">{{
               t('tests.card.field.expected')
@@ -1406,6 +1438,16 @@ defineExpose({ syncHeight })
         </span>
         <span class="field__name">{{ t('tests.card.field.actual') }}</span>
         <span class="field__head-right">
+          <button
+            v-if="narrowHorizontal && !hasExpectedColumn && !locked"
+            type="button"
+            class="field__add-expected"
+            :title="t('tests.pane.addExpected')"
+            @click="openExpectedColumn"
+          >
+            <AppIcon name="plus" :size="11" />
+            <span>{{ t('tests.card.field.expected') }}</span>
+          </button>
           <!-- 两个动作包一层：这一行是三段网格，动作固定落在右端 -->
           <span class="field__actions">
             <!-- 把这次跑出来的实际输出誊进期望输出框（WA 之后最常用的一步）。
@@ -2239,6 +2281,123 @@ defineExpose({ syncHeight })
    （想调上下占比得另做一套横向拖动数学，这一档的诉求是「能操作」而不是「可微调」。） */
 .card__body.is-workbench.is-stacked .wb-splitter {
   display: none;
+}
+
+/* ---------------------------------------------------------- 电脑窄屏底部面板横向 2~3 列（LAYOUT_SPEC §3.3） */
+.card__body.is-narrow-horizontal {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  height: 100%;
+  min-height: 0;
+  padding: 6px 8px 8px;
+  box-sizing: border-box;
+}
+
+.card__body.is-narrow-horizontal.is-two-col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.card__body.is-narrow-horizontal .io,
+.card__body.is-narrow-horizontal .compare {
+  display: contents;
+}
+
+.card__body.is-narrow-horizontal .field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid color-mix(in srgb, var(--border-soft) 72%, transparent);
+  border-radius: 6px;
+  background: var(--bg-field);
+  overflow: hidden;
+}
+
+.card__body.is-narrow-horizontal .field--input {
+  order: 1;
+}
+
+.card__body.is-narrow-horizontal .field--actual {
+  order: 2;
+}
+
+.card__body.is-narrow-horizontal .field--expected {
+  order: 3;
+}
+
+.card__body.is-narrow-horizontal .field__label,
+.card__body.is-narrow-horizontal .field__label--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-soft) 55%, transparent);
+  background: transparent;
+}
+
+.card__body.is-narrow-horizontal .buffer,
+.card__body.is-narrow-horizontal .out-box {
+  flex: 1 1 0;
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
+.card__body.is-narrow-horizontal .ta,
+.card__body.is-narrow-horizontal .out {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+}
+
+.field__add-expected {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--border-soft) 80%, transparent);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  font-family: var(--ui-font);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+:where(html.is-hoverable) .field__add-expected:hover {
+  color: var(--text);
+  background: var(--bg-hover);
+}
+
+/* 容器宽度较窄时自动降级为 2 列（预期输出换行铺满）或单列纵向防挤压 */
+@container tc-pane (max-width: 520px) {
+  .card__body.is-narrow-horizontal {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: minmax(110px, 1fr);
+    height: auto;
+    min-height: 100%;
+  }
+
+  .card__body.is-narrow-horizontal:not(.is-two-col) .field--expected {
+    grid-column: 1 / -1;
+  }
+}
+
+@container tc-pane (max-width: 360px) {
+  .card__body.is-narrow-horizontal,
+  .card__body.is-narrow-horizontal.is-two-col {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(110px, auto);
+    height: auto;
+    min-height: 100%;
+  }
 }
 
 /* ---------------------------------------------------------- 纵向停靠档（升级版方案三） */

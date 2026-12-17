@@ -548,6 +548,36 @@ export async function openFile(id, nodeHint = null, { preview = false } = {}) {
 }
 
 /**
+ * 静默在焦点窗格新增一个背景页签（不切走当前活跃文件、不关浮层）。
+ * 供 desktop-narrow 文件工作台的 [+标签] / 鼠标中键使用（LAYOUT_SPEC §3.2）。
+ * 若文件已在任一窗格打开，则为空操作（顺手取消其临时预览态，保持为常驻标签）。
+ *
+ * @param {string} id
+ * @param {import('./BaseVFSProvider.js').VFSNode|null} [nodeHint]
+ * @returns {Promise<boolean>} 是否实际新增了页签
+ */
+export async function openFileInBackground(id, nodeHint = null) {
+  if (workspace.openTabIds.includes(id)) {
+    pinTab(id)
+    return false
+  }
+  const node = nodeIndex.get(id) ?? (nodeHint?.id === id ? nodeHint : null)
+  if (!node || node.type !== 'file') return false
+  const targetPane = focusedLeaf()
+  if (!targetPane) return false
+
+  await modelManager.getModel(node)
+  if (workspace.openTabIds.includes(id)) {
+    pinTab(id)
+    return false
+  }
+
+  modelManager.retain(id)
+  placeTab(id, { paneId: targetPane.id, makeActive: false })
+  return true
+}
+
+/**
  * 「这个叶子里的一张页签走了之后，焦点归谁」——**唯一的注入点**。
  *
  * 本模块只负责**摘页签**（`removeTab`）与**释放 model**，它不知道折叠组藏了哪些页签，

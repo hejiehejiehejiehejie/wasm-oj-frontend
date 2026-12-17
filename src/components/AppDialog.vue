@@ -330,12 +330,12 @@ onBeforeUnmount(() => {
 
 /* 窄屏（含触屏竖屏）：底部抽屉。上圆角 + safe-area，水平方向最宽 520px，
    平板竖屏不会拉成一整条。 */
-:where(html.is-narrow) .app-dialog[open] {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog[open] {
   align-items: flex-end;
   padding: 0;
 }
 
-:where(html.is-narrow) .app-dialog__card {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog__card {
   width: min(520px, 100%);
   max-height: min(88dvh, 760px);
   border-radius: 12px 12px 0 0;
@@ -343,7 +343,7 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(html.is-narrow) .app-dialog__card {
+  :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog__card {
     animation-name: app-dialog-sheet;
   }
 }

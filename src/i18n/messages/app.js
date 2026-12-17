@@ -22,6 +22,7 @@ export default {
       emptyKeymapTogglePanel: '显示 / 隐藏侧边栏',
       emptyKeymapSwitchPanel: '切换侧栏面板',
       emptyKeymapOpenSettings: '打开设置',
+      emptyMobileRecent: '最近打开',
       /** 空窗格占位上的按钮（分屏后收掉这一格） */
       closePane: '关闭窗格',
       /** 已经四格时的说明 */
@@ -104,9 +105,11 @@ export default {
 
       sidebar: {
         explorer: '资源管理器',
+        code: '代码编辑器',
         tests: '评测样例',
-        /** 胶囊段位上的短标签（图标旁，空间够才显示；全称照旧走 explorer/tests） */
+        /** 胶囊段位上的短标签（图标旁，空间够才显示；全称照旧走 explorer/code/tests） */
         explorerShort: '文件',
+        codeShort: '代码',
         testsShort: '评测',
         switcherLabel: '侧边栏面板与设置',
         /** 胶囊开关的 title / aria-label，{panel} 是目标面板名 */
@@ -220,6 +223,7 @@ export default {
       emptyKeymapTogglePanel: 'Show / hide the sidebar',
       emptyKeymapSwitchPanel: 'Switch sidebar panel',
       emptyKeymapOpenSettings: 'Open settings',
+      emptyMobileRecent: 'Recent files',
       closePane: 'Close pane',
       splitLimit: 'At most four panes can be open at once',
       runAllTests: 'Run all test cases',
@@ -290,9 +294,11 @@ export default {
 
       sidebar: {
         explorer: 'Explorer',
+        code: 'Code editor',
         tests: 'Test cases',
         /** Short segment labels next to the icon (shown only when the header is wide enough) */
         explorerShort: 'Files',
+        codeShort: 'Code',
         testsShort: 'Tests',
         switcherLabel: 'Sidebar panels and settings',
         switchTo: 'Switch to {panel}',

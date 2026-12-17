@@ -49,7 +49,7 @@ import { resolveSubmenuRect, usePopoverLayer } from '../composables/usePopoverLa
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { t } from '../i18n/index.js'
 import { SETTINGS_MENU_ROWS } from '../services/settingsMenu.js'
-import { isNarrowLayout, narrowCollapseSide } from '../services/shellSettings.js'
+import { layoutMode, narrowCollapseSide } from '../services/shellSettings.js'
 import { THEMES } from '../services/editorOptions.js'
 import { openSettingsTab } from '../services/editorViews.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
@@ -90,6 +90,7 @@ const props = defineProps({
   /**
    * 展开方式：
    * - `below-end`：挂在锚点下方、右缘与锚点右缘对齐（侧栏页头那颗齿轮）
+   * - `above-start`：挂在锚点上方、左缘与锚点左缘对齐（电脑窄屏底部状态条）
    * - `beside`：贴在锚点旁边往屏幕内侧展开（折叠图标栏那颗 —— 它就贴在屏幕边缘，
    *   往下会让菜单压到自己那一栏或者直接溢出）
    */
@@ -146,8 +147,17 @@ function bindSubRoot(el, index) {
  * 宽屏竖排栏用 `element-box(beside)`，只靠视口夹紧，不被强行抬到半空。
  */
 const policy = computed(() => {
+  if (props.placement === 'above-start') {
+    return {
+      preset: 'element-box',
+      side: 'above',
+      align: 'left',
+      anchorRect: props.anchor,
+      anchorGap: GAP,
+    }
+  }
   if (props.placement === 'beside') {
-    return isNarrowLayout()
+    return layoutMode.value === 'mobile'
       ? { preset: 'dock-bottom', anchorRect: props.anchor, anchorGap: GAP }
       : { preset: 'element-box', side: 'beside', anchorRect: props.anchor, anchorGap: GAP }
   }
@@ -204,7 +214,7 @@ let subObserver = null
  * 3. **两张步进器改成并列的卡片**：竖排两行各占一条整行时，右半屏是一大片空；
  *    换成 2 列等宽卡（骨架与组件菜单的扁块同一副），一屏就能扫完。
  */
-const narrow = computed(() => isNarrowLayout())
+const narrow = computed(() => layoutMode.value === 'mobile')
 
 /**
  * 窄屏 Sheet 让开图标栏所在的边（2026-12-11 Step 2.5）。
@@ -997,6 +1007,7 @@ function runNarrowComp(item) {
       :class="{
         'settings-menu--ready': ready,
         'settings-menu--flip': flipped,
+        'settings-menu--start': placement === 'above-start',
         'settings-menu--scroll': menuScrollable,
         'is-narrow-sheet': narrow,
         'is-fold-top': narrow && foldTop,
@@ -1163,7 +1174,7 @@ function runNarrowComp(item) {
                    把条件挪走会让动作行错误地长出一枚子菜单箭头。 -->
               <span
                 v-if="row.actionId"
-                v-show="!isNarrowLayout()"
+                v-show="layoutMode !== 'mobile'"
                 class="settings-menu__shortcut"
               >{{ comboOf(row.actionId) }}</span>
 
@@ -1580,6 +1591,10 @@ function runNarrowComp(item) {
 .settings-menu--flip {
   transform-origin: bottom right;
   --menu-enter-y: calc(4px * var(--menu-scale));
+}
+
+.settings-menu--start.settings-menu--flip {
+  transform-origin: bottom left;
 }
 
 .settings-menu--ready {
@@ -2184,20 +2199,20 @@ function runNarrowComp(item) {
  * 当前名）+ 扁平方片横滑条 + 两条透明步进行 + 沉底的『全部设置』行」——
  * 四行的左沿同一条 16px 基准线，右侧件（当前名 / 胶囊 / 箭头）同一条右基准线。
  * ------------------------------------------------------------------------- */
-:where(html.is-narrow) .settings-menu.is-narrow-sheet {
+:where(html[data-layout='mobile']) .settings-menu.is-narrow-sheet {
   position: fixed;
   top: auto;
   /* 左右各留 --workspace-pad：不再是「贴死屏幕边、只有上缘圆角」的面板 */
   right: var(--workspace-pad);
-  /* 底部落到 --workspace-pad + 底部安全区（2026-12-12 收口）：浮层打开时胶囊整条
-     隐藏（ActivityBar 的 is-capsule-hidden），不必再为它让出 66px 的悬空缝。 */
-  bottom: calc(var(--workspace-pad) + env(safe-area-inset-bottom));
+  /* 浮层打开时底栏保持可见（2026-12-17 改回）：下沿让开 48px 贴底通栏 + 安全区，
+     再留一道 --workspace-pad，悬浮岛落在通栏正上方。 */
+  bottom: calc(48px + env(safe-area-inset-bottom, 0px) + var(--workspace-pad));
   left: var(--workspace-pad);
   width: auto;
   min-width: 0;
   max-width: none;
-  /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕（上沿让 --workspace-pad、下沿让安全区） */
-  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom));
+  /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕（上沿让 --workspace-pad、下沿让通栏 + 安全区） */
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom, 0px) - 48px);
   /* 四周统一 14px（结构 1）：三段都贴同一条 14px 内衬基准线，左右不再单独 16。 */
   padding: 14px;
   /* 纵列布局：组件区 / 顶行 / 色片条 / 两行步进 / 全部设置 依次往下排 */
@@ -2227,14 +2242,16 @@ function runNarrowComp(item) {
 
 /* 图标栏若真被翻到顶上（`narrowCollapseSide === 'top'`，当前恒为 'bottom'）：
    整块岛改从上沿落位（顶部留白 + 顶部安全区）、下沿回 auto。与上面那条成对、互斥。 */
-:where(html.is-narrow) .settings-menu.is-narrow-sheet.is-fold-top {
+:where(html[data-layout='mobile']) .settings-menu.is-narrow-sheet.is-fold-top {
   top: calc(var(--workspace-pad) + env(safe-area-inset-top));
   bottom: auto;
-  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top));
+  max-height: calc(
+    100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top) - env(safe-area-inset-bottom, 0px) - 48px
+  );
 }
 
 /* 入场：从下往上抬一小段（覆盖 `.settings-menu--ready` 那条 scale(0.92) 的桌面动画） */
-:where(html.is-narrow) .settings-menu.is-narrow-sheet.settings-menu--ready {
+:where(html[data-layout='mobile']) .settings-menu.is-narrow-sheet.settings-menu--ready {
   animation: settings-sheet-in 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 

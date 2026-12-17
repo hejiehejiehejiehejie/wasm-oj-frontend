@@ -39,7 +39,7 @@ import {
   testsGuide,
 } from '../services/testsGuide.js'
 import { expandTestsPane, testsLeaf, testsPaneSide, testsRail } from '../services/editorPanes.js'
-import { isNarrowLayout, narrowCollapseSide } from '../services/shellSettings.js'
+import { layoutMode, narrowCollapseSide } from '../services/shellSettings.js'
 
 /** 两套轨道（宽屏三步 / 窄屏两步），旋屏当场换；`step` 是下标，key 才是身份 */
 const steps = computed(() => guideSteps())
@@ -50,7 +50,7 @@ const NARROW_COPY = new Set(['detach'])
 const stepBase = computed(() => {
   const base = `tests.guide.steps.${stepKey.value}`
   // 旋屏的瞬间 step 可能还停在旧轨道的下标上（'move'）：宁可用宽屏文案，也不露 key
-  return isNarrowLayout() && NARROW_COPY.has(stepKey.value) ? `${base}.narrow` : base
+  return layoutMode.value !== 'desktop-wide' && NARROW_COPY.has(stepKey.value) ? `${base}.narrow` : base
 })
 const titleKey = computed(() => `${stepBase.value}.title`)
 const doingKey = computed(() => `${stepBase.value}.doing`)

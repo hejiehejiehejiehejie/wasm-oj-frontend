@@ -340,6 +340,16 @@ export default {
       },
 
       shortcut: {
+        groupPreset: '快捷键方案',
+        preset: {
+          label: '键位风格',
+          hint: '控制主修饰键（⌘ / Ctrl）与文件树打开、重命名、删除快捷键；当前生效：{active}',
+          auto: '跟随系统',
+          macos: 'macOS（访达风格）',
+          windows: 'Windows / 通用',
+          activeMacos: 'macOS',
+          activeWindows: 'Windows / 通用',
+        },
         groupBindings: '快捷键绑定',
         /** 动作名（用 in SHORTCUT_ACTIONS） */
         run: { label: '运行全部用例', hint: '焦点位于编辑器内同样生效' },
@@ -1037,6 +1047,16 @@ export default {
       },
 
       shortcut: {
+        groupPreset: 'Keymap preset',
+        preset: {
+          label: 'Keymap style',
+          hint: 'Controls primary modifier (⌘ / Ctrl) and file-tree open, rename, and delete keys; active: {active}',
+          auto: 'Follow system',
+          macos: 'macOS (Finder style)',
+          windows: 'Windows / Generic',
+          activeMacos: 'macOS',
+          activeWindows: 'Windows / Generic',
+        },
         groupBindings: 'Keybindings',
         run: { label: 'Run all test cases', hint: 'Works while focus is in the editor' },
         submitSolution: {

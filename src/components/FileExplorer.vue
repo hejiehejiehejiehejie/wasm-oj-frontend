@@ -51,36 +51,31 @@
  * treeScopeFrom），所以空白处也必须是个焦点落点：容器上有 `tabindex="-1"`，由 onTreePointerDown 接住。
  */
 import { computed, inject, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
-import AppDialog from './AppDialog.vue'
 import AppIcon from './AppIcon.vue'
 import ContextMenu from './ContextMenu.vue'
+import FileActionDialogs from './FileActionDialogs.vue'
 import FileTreeItem from './FileTreeItem.vue'
 import InlineCreateRow from './InlineCreateRow.vue'
 import LoadingSpinner from './LoadingSpinner.vue'
 import { useTreeDrag } from '../composables/useTreeDrag.js'
 import { useOverlayScrollbar } from '../composables/useOverlayScrollbar.js'
 import { pageDropTarget } from '../composables/usePageDrop.js'
-import { IS_MAC, formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { t } from '../i18n/index.js'
 import { fileIconName } from '../services/fileIcons.js'
 import { templateForPath } from '../services/fileTemplates.js'
+import { isPrimaryModifier } from '../services/keymap.js'
 import {
-  CAN_EXPORT_TO_DISK,
-  canPickFolder,
-  collectExport,
-  exportAsZip,
-  exportSingleFile,
-  importInto,
-  pickFromDisk,
-  planImport,
-} from '../services/fileTransfer.js'
+  buildFileMenuItems,
+  dispatchFileMenuAction,
+  openProblem,
+  problemUrl,
+  toggleSolved,
+  useFileNodeActions,
+} from '../services/fileMenuActions.js'
 import {
   activeLanguage,
-  activeNode,
   createDirectory,
   createFile,
-  deleteNode,
   getNodeById,
   moveNode,
   openFile,
@@ -89,57 +84,22 @@ import {
   selectMany,
   selectNode,
   toggleExpand,
-  updateFileMeta,
   workspace,
 } from '../services/vfs/workspaceStore.js'
 import { assertName, basename, join } from '../services/vfs/paths.js'
-import { pruneNestedNodes } from '../services/vfs/treeOps.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
 import { onStartupNotice } from '../services/vfs/workspaceNotices.js'
-import {
-  OJ_LIST,
-  difficultyOptionsFor,
-  difficultySystemFor,
-  emptyMeta,
-  labelOf,
-  normalizeMeta,
-  openProblemUrl,
-  problemUrlOf,
-  todayISO,
-} from '../services/problemMeta.js'
-import { CHECKERS } from '../services/checkers.js'
-import {
-  solvedLockedOfUrl,
-  solvedSourceOfUrl,
-  toggleSolvedUrl,
-} from '../services/solvedIndex.js'
-import { watchBackLayer } from '../services/backStack.js'
 
 /**
- * 弹窗里的比对方式选项：**全部五档都列**（2026-11-09 改）。
- *
- * 原来只列「默认逐行之外的几种」，因为默认值不落盘、选了也是空串。现在全局设置
- * （cp.checker）可能是「忽略空白」，题目若需要「逐行」就得能显式钉住 —— 把 `lines`
- * 从选项里剔掉，那道题就永远跟着全局走了。留空一项表示「跟随全局设置」。
+ * 窄屏下把文件拖出树（朝编辑区去）或点选打开具体文件时通知外层收起抽屉。
+ * 本组件不知道侧栏是展开还是折叠 —— 那是 App 的 panelVisible。
  */
-const CHECKER_OPTIONS = CHECKERS
-
-/**
- * 窄屏下把文件拖出树（朝编辑区去）时通知外层收起抽屉。
- * 本组件不知道侧栏是展开还是折叠 —— 那是 App 的 panelVisible，见下面的 onDragOut。
- */
-const emit = defineEmits(['drag-out'])
+const emit = defineEmits(['drag-out', 'file-open'])
 
 const rootEl = ref(null)
 
-// 页头右侧的动作区（新建文件 / 文件夹两颗钮）经 Teleport 投进 Sidebar 的共享页头
-// （#sidebar-context），只在本面板激活时投 —— 切换器单实例上提后（2026-10-11），
-// 各面板留给页头的只剩这一小条上下文动作
+// 页头右侧的动作区（新建文件 / 文件夹两颗钮）经 Teleport 投进 Sidebar 的共享页头（#sidebar-context）
 const { activeTab } = inject('sidebarTabs')
 const isActivePanel = computed(() => activeTab.value === 'explorer')
-
-/** 快捷键绑定表：菜单右列的键位读它（设置里改绑，这里跟着变，见 shortcutOf） */
-const { bindings } = useShortcutManager()
 
 /** 内联新建状态：{ type:'file'|'directory', targetId, targetPath, value, error } | null
  *  targetId 为 'root' 或目标目录的节点 id；targetPath 是它的绝对路径（根为 '/'）。 */
@@ -156,68 +116,21 @@ const searchQuery = ref('')
 const searchActive = ref(0)
 /** 查找文件：输入框，展开后把焦点送进去 */
 const searchInput = ref(null)
-/**
- * 窄屏抽屉顶部那只**常驻**输入框（2026-12-12）。
- *
- * 与上面那个 `searchInput` 分开记：宽屏那条临时栏用的是它，窄屏这只常驻的是这里。
- * 两者不会同时可见（窄屏整条临时栏不渲染，宽屏整个抽屉头不渲染），但同名 ref 挂在两个
- * 元素上时 Vue 只会留下最后解析到的那一个，分开放才不会有「focus() 落到隐藏元素」的坑。
- */
-const headerSearchInput = ref(null)
 /** 需要进入重命名的节点 id */
 const renameTarget = ref(null)
 /** 树内最近获得焦点的 id（roving tabindex） */
 const focusedId = ref(null)
-/** 待确认删除的节点**列表**（多选删除时不止一个）；空数组 = 没有待确认的删除 */
-const pendingDelete = ref([])
-/** 删除确认弹窗里最多列几条路径（再多就折成一句「另有 N 项」，免得卡片长得没法看） */
-const DELETE_LIST_MAX = 6
-/** 待删名单里有没有目录 —— 有就多提示一句「里面的东西会一起删掉」 */
-const hasDirectory = computed(() => pendingDelete.value.some((node) => node.type === 'directory'))
 
-/** 待导出的节点（**只有桌面壳**会先攒在这里弹二选一卡片）；空数组 = 卡片没开 */
-const pendingExport = ref([])
-/** 导入 / 导出进行中：两颗页头按钮与菜单项据此禁用，别让用户连点 */
-const transferBusy = ref(false)
-
-/**
- * 导入 / 导出 / 删除进行中的行内提示：`{ key, params } | null`。
- *
- * **延迟 120ms 才露面**：小文件、单条删除经常几十毫秒就完事，立刻亮一行「正在…」
- * 只会闪一下、还把树往下顶一次。真等到这一刻的用户才需要看见它；不足 120ms 的
- * 操作从头到尾什么都不多出来。
- */
-const transferPhase = ref(null)
-let transferPhaseTimer = 0
-let transferPhaseToken = 0
-
-function beginTransferNotice(key, params) {
-  const token = ++transferPhaseToken
-  window.clearTimeout(transferPhaseTimer)
-  transferPhaseTimer = window.setTimeout(() => {
-    if (token === transferPhaseToken) transferPhase.value = { key, params }
-  }, 120)
-  return token
-}
-
-function endTransferNotice(token) {
-  if (token !== transferPhaseToken) return
-  transferPhaseToken += 1
-  window.clearTimeout(transferPhaseTimer)
-  transferPhase.value = null
-}
-
-const transferNotice = computed(() => {
-  const phase = transferPhase.value
-  return phase ? t(phase.key, phase.params) : ''
+/** 共享文件操作处理器（删除确认、导出落点、题目信息、导入） */
+const fileActions = useFileNodeActions({
+  onNotice: (text) => showNotice(text),
+  onCancelDelete: (list) => {
+    const id = workspace.selectedId ?? list[0]?.id
+    if (id) refocusRow(id)
+  },
+  onRevealImported: (targetPath, firstId) => revealImported(targetPath, firstId),
 })
-
-/** 正在编辑题目信息的节点；null = 弹窗关闭 */
-const metaTarget = ref(null)
-/** 题目信息表单的绑定值 */
-const metaForm = ref(emptyMeta())
-/** 保存失败的提示 */
-const metaError = ref('')
+const transferNotice = fileActions.transferNotice
 
 // ------------------------------------------------------------ 内联新建
 
@@ -356,8 +269,12 @@ async function commitCreate() {
     const path = join(state.targetPath, name)
     // 按扩展名归一到语言、取该语言的模板当初始正文（认不出的扩展名给空串＝空文件）。
     // 设置页可改这三份模板，见 services/fileTemplates.js。
-    if (state.type === 'file') await createFile(path, templateForPath(path))
-    else await createDirectory(path)
+    if (state.type === 'file') {
+      await createFile(path, templateForPath(path))
+      emit('file-open')
+    } else {
+      await createDirectory(path)
+    }
     // 只关掉自己这一轮：创建是异步的，等它回来的这段时间里用户可能又点了一次「新建文件」
     // （blur 会先提交上一轮），无条件清空会把刚打开的新输入框一起抹掉。
     if (creating.value === state) creating.value = null
@@ -373,206 +290,39 @@ async function commitCreate() {
 function openContextMenu(event, node) {
   if (!node) return // 索引尚未就绪等情况：静默，不弹菜单
   focusedId.value = node.id
-  // 右键也把这一行的高光「落下」（2026-11-18 加，用户要求对齐 VS Code：右键之后要有较深的
-  // 高光代表选中）。语义照 VS Code：落在**选区外**就把选区收成这一行，落在**多选里面**则保留
-  // 那一整片 —— 菜单里「导出 N 项 / 删除 N 项」正是按选区报数的（见 buildMenuItems 的 multi），
-  // 右键其中一项就把多选冲掉的话，那条菜单永远报不出 N。
   if (!workspace.selectedIds.includes(node.id)) selectNode(node.id)
-  menu.value = { x: event.clientX, y: event.clientY, node, items: buildMenuItems(node) }
+  const multiCount =
+    workspace.selectedIds.includes(node.id) && workspace.selectedIds.length > 1
+      ? workspace.selectedIds.length
+      : 1
+  menu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    node,
+    items: buildFileMenuItems(node, { multiCount }),
+  }
 }
 
-/**
- * 收掉右键菜单。触屏那条路是 useTreeDrag 在用：长按到点它会自己把菜单弹出来（`openContextMenu`），
- * 手指随后一移就把这次手势改判成拖拽，菜单得跟着退场（见 useTreeDrag.js 的 startDrag）。
- */
 function closeContextMenu() {
   menu.value = null
 }
 
-/**
- * 取出这一行可安全打开的题目链接，拿不到就返回空串。
- *
- * 判据本体在 `services/problemMeta.js` 的 `problemUrlOf`（页签栏的右键菜单与 ⌘ / Ctrl + 单击
- * 共用同一份），这里只是把节点换成它的 `meta`，让下面的调用点保持 node 口径。
- */
-function problemUrl(node) {
-  return problemUrlOf(node?.meta)
-}
-
-/**
- * 在新标签页打开这一行的题目。返回「到底开没开」—— 调用方（树项里的 ⌘ / Ctrl + 单击）要靠它
- * 决定要不要退化成普通单击，所以拿不到链接时**必须**回 false，不能只是静默。
- *
- * 出口同样在 problemMeta.js（`openProblemUrl`）：与页签右键菜单、页签上的 ⌘ / Ctrl + 单击
- * 是同一个实现，别在这儿另开一条 window.open。
- * @param {object} node
- * @returns {boolean}
- */
-function openProblem(node) {
-  return openProblemUrl(node?.meta)
-}
-
-/**
- * 切换这一行题目的「已通过」手动标记。自动命中的切换不动（见 solvedIndex 文件头），
- * 所以菜单项在那种情况下压根不给（判据与这里同一个函数）。
- * @param {object} node
- */
-function toggleSolved(node) {
-  const url = problemUrl(node)
-  if (url) toggleSolvedUrl(url)
-}
-
-/**
- * 菜单的分组口径（2026-11-17 用户重排，三份菜单同一套路）：
- *
- * 1. **核心业务置顶**：右键一行，用户最想干的是操作**这一行本身**——文件是它的题目属性
- *    （打开题目 / 标记已通过 / 题目信息），目录是往里加东西（新建）。
- * 2. **同类跟随、异类隔线**：往目录里灌外部内容（导入）与新建不同源，用分隔线隔开，
- *    但都还在上半区，因为它们都是「内容扩充」。
- * 3. **全局操作下放**：⌘ + ⇧ + F 是资源管理器级的全量搜索，与某一行关系最弱，
- *    排在「对节点本身的管理」之后、危险操作之前，绝不占首位。
- * 4. **危险操作置底**：删除永远单独一条分隔线垫在最后，防误触。
- *
- * 题目信息只对文件有意义；新建 / 导入只对目录有意义——目标就是被右键的那个目录。
- * （页头按钮那条路只能跟随聚焦节点，表达不了「建在哪个目录」。）
- *
- * 「重命名 / 删除」两项挂上右列键位：它们是真的能按的（键位读绑定表 —— mac 上重命名是 Enter、其它平台 F2，见下 shortcutOf），
- * 不是装饰。目录与文件共用同一组键位。
- *
- * 「导入文件夹」只在真选得动文件夹的平台上给（Android / iOS 的 file input 拿不到目录结构，
- * 见 fileTransfer.canPickFolder）。
- */
-function buildMenuItems(node) {
-  const items = []
-  // 右键落在**多选中的某一行**上时，导出 / 删除作用于整个选区（VS Code 口径），标签也就跟着
-  // 报数，免得用户以为只动手底下这一个。右键一行不在选区里时照旧只对它自己。
-  const multi = node && workspace.selectedIds.includes(node.id) && workspace.selectedIds.length > 1
-  if (node?.type === 'file') {
-    // 右列不是 keydown 组合键，是 ⌘ / Ctrl + 单击这一行这个**手势**本身 —— 走不了 formatCombo
-    // （它只吃 'Mod+KeyX' 那种串），但它是真的能按的，所以照旧填右列、不留空。
-    // 其中「单击」不是单词，是 `shortcutIcon: 'pointer'` 画出来的一枚指针（2026-11-17 用户口径
-    // 「单击换成鼠标的指针的 logo」）—— 所以文案只到「⌘ +」为止，别把它再写回字面。
-    if (problemUrl(node)) {
-      const problemLink = problemUrl(node)
-      items.push({
-        id: 'open-url',
-        label: t('explorer.menu.openUrl'),
-        shortcut: t('explorer.menu.openUrlPointer', { mod: IS_MAC ? '⌘' : 'Ctrl' }),
-        shortcutIcon: 'pointer',
-      })
-      // 「已通过」标记就挂在「打开题目」下面 —— 两者都只对有题目链接的文件成立。
-      // 锁住的（CF 上真有 OK 提交 / 本站刚交过 AC）时**不给这一项**：手动取消不了它，
-      // 给了就是个点了没反应的菜单（判据见 services/solvedIndex.js 文件头）。
-      const source = solvedSourceOfUrl(problemLink)
-      if (!solvedLockedOfUrl(problemLink)) {
-        items.push({
-          id: 'toggle-solved',
-          label: source === 'manual' ? t('cf.solved.unmark') : t('cf.solved.mark'),
-        })
-      }
-    }
-    items.push({ id: 'meta', label: t('explorer.menu.meta') })
-    // 第一组到此为止：上面三条都是「这道题」的属性，下面的都是文件本身的管理动作。
-    items.push({ divider: true })
-    // 第二组：通用文件流转。重命名排在导出前面 —— 频率更高（改个名字比打包下载常见）。
-    items.push({
-      id: 'rename',
-      label: t('explorer.menu.rename'),
-      shortcut: shortcutOf('rename-node'),
-    })
-    items.push({
-      id: 'export',
-      label: multi
-        ? t('explorer.menu.exportMany', { n: workspace.selectedIds.length })
-        : t('explorer.menu.export'),
-    })
-    // 第三组：全局搜索。它与「这一个文件」关系最弱，下放到管理动作之后、删除之前。
-    items.push({ divider: true })
-    items.push({
-      id: 'find-file',
-      label: t('explorer.menu.findFile'),
-      shortcut: shortcutOf('find-file'),
-    })
-  } else if (node?.type === 'directory') {
-    // 第一组：往这个目录里「生成」新东西 —— 右键文件夹的第一诉求。
-    // 「新建文件」的右列挂全局那条键位（=`new-file` 动作，读绑定而不写死）。它与重命名 /
-    // 删除那两条同一个口径：菜单里报的就是真按得动的那个键，用户在设置里改绑这里跟着变。
-    items.push({
-      id: 'new-file',
-      label: t('explorer.menu.newFile'),
-      shortcut: shortcutOf('new-file'),
-    })
-    items.push({ id: 'new-folder', label: t('explorer.menu.newFolder') })
-    // 第二组：扩充内容，但来源是「外部」（导入 ≠ 新建），所以隔一条线。
-    items.push({ divider: true })
-    items.push({ id: 'import-file', label: t('explorer.menu.importFile') })
-    if (canPickFolder()) items.push({ id: 'import-folder', label: t('explorer.menu.importFolder') })
-    // 第三组：全局搜索，紧跟内容扩充之后。
-    items.push({ divider: true })
-    items.push({
-      id: 'find-file',
-      label: t('explorer.menu.findFile'),
-      shortcut: shortcutOf('find-file'),
-    })
-    // 第四组：对这个目录自身的管理（重命名在前，频率高于导出）。
-    items.push({ divider: true })
-    items.push({
-      id: 'rename',
-      label: t('explorer.menu.rename'),
-      shortcut: shortcutOf('rename-node'),
-    })
-    items.push({
-      id: 'export',
-      label: multi
-        ? t('explorer.menu.exportMany', { n: workspace.selectedIds.length })
-        : t('explorer.menu.export'),
-    })
-  }
-  // 危险操作一律垫底，并且**自己**一条分隔线隔开（文件 / 目录两份菜单共用这一段）。
-  items.push({ divider: true })
-  items.push({
-    id: 'delete',
-    label: multi
-      ? t('explorer.menu.deleteMany', { n: workspace.selectedIds.length })
-      : t('explorer.menu.delete'),
-    shortcut: shortcutOf('delete-node'),
-  })
-  return items
-}
-
-/**
- * 菜单右列的键位。读的是快捷键绑定表 —— 在设置里改绑这里跟着变（与 `EditorPane` 状态栏读
- * `formatCombo(bindings.run)` 是同一个口径，**别写成写死的 'F2' / 'Delete'**）。
- * 未绑定时给空串，`ContextMenu` 那边 `v-if` 一挡，右列那一格就不出现。
- * @param {string} actionId
- * @returns {string}
- */
-function shortcutOf(actionId) {
-  return bindings.value[actionId] ? formatCombo(bindings.value[actionId]) : ''
-}
-
-async function onMenuSelect(id) {
+function onMenuSelect(id) {
   const node = menu.value?.node
   menu.value = null
-  // 「查找文件」是资源管理器级动作，与具体节点无关；空白处那份菜单也给它
-  if (id === 'find-file') openSearch()
-  // 「往这个目录里加东西」这四项节点行与空白处两份菜单共用：`node` 就是目标目录（行上那份是那一行，
-  // 空白处那份由 onTreeContextMenu 用 headerCreateTarget() 算出来；null = 根目录，见两个签名的默认值）。
-  else if (id === 'new-file') startCreate('file', node)
-  else if (id === 'new-folder') startCreate('directory', node)
-  // 导入的两条必须在**这次点击的调用栈里**走到 pickFromDisk 的 input.click() ——
-  // 浏览器的规矩是「文件选择器只能由用户手势打开」，绕到 await 后面就会被静默忽略。
-  // runImport 的第一句就是它，中间没有别的 await，所以这条链是安全的（别在前面插入 await）。
-  else if (id === 'import-file') void runImport('file', node)
-  else if (id === 'import-folder') void runImport('folder', node)
-  // 下面这几项都作用于**节点本身**，没有节点就没什么可做的（空白处那份菜单压根不给它们）
-  else if (!node) return
-  else if (id === 'meta') beginEditMeta(node)
-  else if (id === 'open-url') openProblem(node)
-  else if (id === 'toggle-solved') toggleSolved(node)
-  else if (id === 'export') requestExport(node.id)
-  else if (id === 'rename') beginRename(node.id)
-  else if (id === 'delete') requestDelete(node.id)
+  dispatchFileMenuAction(id, node, {
+    onFindFile: () => openSearch(),
+    onNewFile: (target) => startCreate('file', target),
+    onNewFolder: (target) => startCreate('directory', target),
+    onImportFile: (target) => fileActions.runImport('file', importTargetPath(target)),
+    onImportFolder: (target) => fileActions.runImport('folder', importTargetPath(target)),
+    onMeta: (target) => fileActions.beginEditMeta(target),
+    onOpenUrl: (target) => openProblem(target),
+    onToggleSolved: (target) => toggleSolved(target),
+    onExport: (target) => fileActions.requestExport(target.id),
+    onRename: (target) => beginRename(target.id),
+    onDelete: (target) => fileActions.requestDelete(target.id),
+  })
 }
 
 // ------------------------------------------------------------ 查找文件
@@ -653,76 +403,9 @@ watch(searchResults, (list) => {
   if (searchActive.value >= list.length) searchActive.value = Math.max(list.length - 1, 0)
 })
 
-// ------------------------------------------------- 窄屏：常驻输入框 → 实时过滤文件树
-//
-// 窄屏（抽屉）的搜索形态与宽屏不一样：
-// - 宽屏：树顶一条**临时**搜索栏，展开后整块换成拍平的结果列表（上面那套 searchResults）；
-// - 窄屏：抽屉顶部一只**常驻**输入框，输入即过滤**文件树本身** —— 命中的文件保留、
-//   它的祖先目录自动展开（见 FileTreeItem 的 expanded），清空立刻回到原树状结构。
-//
-// 两套共用同一个 `searchQuery`，但窄屏**不动** `searchOpen`（那个开关只服务宽屏那条
-// 临时栏与它的结果列表）。命中集合在这里一次算成 Set：树项只做一次 O(1) 查询，
-// 否则每个节点各递归一遍子孙，深目录下会退化成 O(n²)。
-const narrow = computed(() => isNarrowLayout())
-
-/** 过滤只发生在窄屏抽屉里；宽屏仍是原来的结果列表 */
-const filterNeedle = computed(() => (narrow.value ? searchQuery.value.trim().toLowerCase() : ''))
-
-/** 命中集合（含命中项的全部祖先）：null = 没在过滤，树按原状渲染 */
-const filterKeepIds = computed(() => {
-  const needle = filterNeedle.value
-  if (!needle) return null
-  const needleUrl = normalizedUrlKey(searchQuery.value).toLowerCase()
-  const keep = new Set()
-  const visit = (nodes) => {
-    let any = false
-    for (const node of nodes) {
-      const hit = nodeMatchesFilter(node, needle, needleUrl)
-      const childHit = node.children?.length ? visit(node.children) : false
-      if (hit || childHit) {
-        keep.add(node.id)
-        any = true
-      }
-    }
-    return any
-  }
-  visit(workspace.tree)
-  return keep
-})
-
-/**
- * 单个节点是否命中：文件名优先，题目链接作补充（沿用宽屏那套 `normalizedUrlKey` 归一口径
- * —— 手抄 `codeforces.com/contest/1/problem/A` 这种省协议写法也能命中）。
- * 目录只看名字；「目录里的文件命中」由上面那条「祖先保底」负责。
- * @param {object} node
- * @param {string} needle 已转小写的搜索词
- * @param {string} needleUrl 搜索词归一后的题目链接键（不是链接时为空串）
- */
-function nodeMatchesFilter(node, needle, needleUrl) {
-  if (node.name.toLowerCase().includes(needle)) return true
-  if (node.type !== 'file' || !needleUrl) return false
-  return normalizedUrlKey(node.meta?.url).toLowerCase().includes(needleUrl)
-}
-
-/** 根层要渲染的节点：过滤时只留命中集合里的那些 */
-const treeRoots = computed(() => {
-  const keep = filterKeepIds.value
-  if (!keep) return workspace.tree
-  return workspace.tree.filter((node) => keep.has(node.id))
-})
-
-/**
- * 打开搜索（快捷键 / 右键菜单两条入口都走这里）。
- *
- * 窄屏抽屉的输入框是**常驻**的（2026-12-12 重构），所以这里只负责把焦点送进去 ——
- * 不再展开一条临时栏、也不动 `searchOpen`（那个开关只服务宽屏那条栏与它的结果列表）。
- */
+/** 打开搜索（快捷键 / 右键菜单两条入口都走这里） */
 function openSearch() {
   menu.value = null
-  if (narrow.value) {
-    nextTick(() => headerSearchInput.value?.focus())
-    return
-  }
   searchOpen.value = true
   searchQuery.value = ''
   searchActive.value = 0
@@ -733,26 +416,6 @@ function closeSearch() {
   searchOpen.value = false
   searchQuery.value = ''
   searchActive.value = 0
-}
-
-/**
- * 清空过滤（窄屏输入框右侧那枚 ×、Esc 也走这里）：词清掉、焦点留在输入框里 ——
- * 抽屉里这枚 × 的作用是「重新看全树」，不是「退出搜索」，所以不 blur。
- */
-function clearFilter() {
-  searchQuery.value = ''
-  searchActive.value = 0
-  nextTick(() => headerSearchInput.value?.focus())
-}
-
-/**
- * 点复合输入框的任何一处都落到输入框上（左内边距、竖线两侧这些「空白」也算）。
- * 清空钮与题目信息钮除外 —— 它们各自有点击语义（按钮一律放行，不再逐个点名）。
- * @param {MouseEvent} event
- */
-function focusHeaderSearch(event) {
-  if (event.target.closest?.('button')) return
-  headerSearchInput.value?.focus()
 }
 
 function moveSearchActive(delta) {
@@ -774,23 +437,15 @@ function onSearchKeydown(event) {
   if (event.isComposing || event.keyCode === 229) return
   if (event.key === 'Escape') {
     event.preventDefault()
-    // 窄屏：输入框常驻，Esc 只清词并把焦点还给树；宽屏：整条临时栏收起来
-    if (narrow.value) clearFilter()
-    else closeSearch()
+    closeSearch()
     nextTick(() => rootEl.value?.focus({ preventScroll: true }))
     return
   }
   if (event.key === 'Enter') {
     event.preventDefault()
-    // 窄屏没有「上下键选中的那一条」，回车直接打开排名第一的命中（同名/前缀优先，
-    // 与宽屏结果列表同一个 `searchResults` 排序）
-    openSearchResult(
-      narrow.value ? searchResults.value[0] : searchResults.value[searchActive.value],
-    )
+    openSearchResult(searchResults.value[searchActive.value])
     return
   }
-  // 窄屏过滤的是树本身，没有结果列表 —— 上下键交回给输入框（行内移动光标）
-  if (narrow.value) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
     moveSearchActive(event.key === 'ArrowDown' ? 1 : -1)
@@ -808,6 +463,7 @@ function openSearchResult(node) {
   selectNode(node.id)
   closeSearch()
   openFile(node.id, node).catch(() => {})
+  emit('file-open', node)
 }
 
 /** 结果行的目录部分：切掉文件名，去掉末尾分隔符；根目录给 '/' */
@@ -828,215 +484,19 @@ function onRenameDone() {
   renameTarget.value = null
 }
 
-/**
- * 删除入口：先把待删的那**一批**节点记下来、弹确认框，**点「删除」之后**才动 VFS。
- *
- * 删哪几个交给 `selectionFor`（与导出同一份口径）。
- *
- * 这里不用 window.confirm：原生弹窗的返回值在 webview / 装成应用窗口打开时不由我们
- * 掌控（被浏览器抑制时它自己直接返回一个值），出现过「弹窗上点了取消，文件还是没了」。
- * 自己画的弹窗没有这层不确定性，取消就是取消。
- * @param {string} id
- */
 function requestDelete(id) {
-  const nodes = selectionFor(id)
-  if (nodes.length) pendingDelete.value = nodes
+  fileActions.requestDelete(id)
 }
 
-/**
- * 这次动作（删除 / 导出）该作用于哪几个节点。
- *
- * 被点的那一行若在选区里、且选区不止一项，就是整个选区（右键多选项、或焦点在多选里按
- * Delete）；否则只有这一行。选了目录又选了它里面的文件时先做一次去重（见 pruneNested）——
- * 删掉目录之后那条子路径已经不存在了；导出同理，留下子项只会把同一份内容打两遍。
- * @param {string} id
- * @returns {object[]}
- */
-function selectionFor(id) {
-  if (!getNodeById(id)) return []
-  const ids =
-    workspace.selectedIds.includes(id) && workspace.selectedIds.length > 1
-      ? workspace.selectedIds
-      : [id]
-  return pruneNested(ids)
-}
-
-/**
- * 去掉「祖先也在名单里」的项：选了 `a/` 又选了 `a/b.cpp` 时只留 `a/`。
- * 判据本体在 `treeOps.pruneNestedNodes`（导出那边也要用，见那里的注释）；
- * 这里只是把 id 换成节点 —— 调用方手里只有 id。
- * @param {string[]} ids
- * @returns {object[]}
- */
-function pruneNested(ids) {
-  return pruneNestedNodes(ids.map((id) => getNodeById(id)).filter(Boolean))
-}
-
-function cancelDelete() {
-  const list = pendingDelete.value
-  pendingDelete.value = []
-  // 弹窗一撤焦点会落到 <body> 上。交还给主选中那一行（没有就还给名单里的头一个）——
-  // 否则「Esc 取消删除」之后紧接着再按 Delete 是没反应的，得先点回那一行。
-  // AppDialog 那边传了 restore-focus=false，这里自己接管，避免两处抢焦点。
-  const id = workspace.selectedId ?? list[0]?.id
-  if (id) refocusRow(id)
-}
-
-/**
- * 把焦点交还给树上的某一行（节点已经不在时静默什么也不做）。
- * 目前只有「取消删除」这一条调用：同样的事在重命名那边由 `FileTreeItem.refocusRow` 负责，
- * 但那是组件内部的事，这里需要按 id 跨层找行。
- * @param {string} id
- */
 function refocusRow(id) {
   nextTick(() => rootEl.value?.querySelector(`[data-tree-id="${CSS.escape(id)}"]`)?.focus())
 }
 
-/**
- * 真正落盘删除：逐条串行。
- *
- * 串行而不是 Promise.all，是因为每次 delete 都会让 provider 投一次 reset、`rebuildTree` 排队重建
- * 整棵树（见 workspaceStore 的 scheduleRebuild）—— 并发发出去只是把重建排得更挤。
- *
- * 一条失败（磁盘上被别的程序占住、权限不足）**不停下后面的**：这些都是彼此独立的路径，
- * 为一条失败把剩下的都撂下更糟。失败的条数攒起来最后报一句。
- */
-async function confirmDelete() {
-  const list = pendingDelete.value
-  // 先关弹窗再动 VFS：删除过程中（可能要等 VFS 的异步事件）不该再留一个可点的按钮
-  pendingDelete.value = []
-  let failed = 0
-  const token = beginTransferNotice('explorer.transfer.deleting', { n: list.length })
-  try {
-    for (const node of list) {
-      try {
-        await deleteNode(node.path)
-      } catch {
-        failed += 1
-      }
-    }
-  } finally {
-    endTransferNotice(token)
-  }
-  if (failed) showNotice(t('explorer.deleteFailed', { n: failed }))
-}
-
-// 删除确认的默认焦点是「取消」（见模板里的 initial-focus）：不可撤销的动作
-// 不该一按 Enter 就执行；想删得自己 Tab 到危险按钮或点它。
-
-/**
- * 装成 app 时的**系统返回** = 取消删除（2026-10-30）：与 Esc、点遮罩同一个出口。
- * 删除确认是这张卡片唯一「不可撤销」的入口，返回键必须能退掉它 ——
- * 独立 app 里返回键的语义就是「退掉眼前这一件」，不该等于「确认」。
- */
-const stopBackDelete = watchBackLayer(() => pendingDelete.value.length > 0, cancelDelete)
-
-// 导出卡片的默认焦点是第一颗落点（「导出到磁盘」），见模板里的 initial-focus。
-
-/**
- * 导出卡片也接上返回键（2026-10-30）：它是二选一（下载 / 写进本机目录），
- * 返回键**不能替用户选**，只能退掉卡片 —— 与点遮罩那个 `cancelExport` 同一个出口。
- */
-const stopBackExport = watchBackLayer(() => pendingExport.value.length > 0, cancelExport)
-
-// ------------------------------------------------------------ 导入 / 导出
-
-/**
- * 导入的目标目录：被右键的那个目录，或**主选中那一行**推出来的目录（与页头新建同一份口径，
- * 见 `headerCreateTarget`）。都取不到就是根。
- * @param {object|null} node
- * @returns {string}
- */
 function importTargetPath(node) {
   if (node?.type === 'directory') return node.path
   return headerCreateTarget()?.path ?? '/'
 }
 
-/**
- * 导入入口（页头两颗按钮与右键那两项都走它）。
- *
- * 第一句就是 `pickFromDisk`：文件选择器只能在用户手势的调用栈里弹（见 `onMenuSelect`
- * 的注释），所以**不能**在它前面插入任何 await。
- *
- * @param {'file'|'folder'} mode
- * @param {object|null} node 右键的那个节点；null = 页头按钮（跟随主选中）
- */
-async function runImport(mode, node = null) {
-  if (transferBusy.value) return
-  const targetPath = importTargetPath(node)
-  const files = await pickFromDisk({ directory: mode === 'folder' })
-  if (!files.length) return
-  await importItems(targetPath, planImport(files))
-}
-
-/**
- * 导入结果的**默认播报出口**：资源管理器底部那条行内横幅（页头 / 右键导入走的就是它）。
- *
- * 另一个出口是页面级拖入用的**全局通知**（App.vue 的 `reportDropImport`）—— 两处收到的是
- * **同一种结构化结果**，各自决定怎么说、在哪儿说。横幅这个出口不报「放到了哪儿」：
- * 页头 / 右键导入的目标是用户刚点过的那个目录，屏幕上就看得到，说了是废话。
- *
- * @param {{ kind: 'done'|'empty'|'failed', imported?: number, skipped?: number, message?: string }} result
- */
-function announceImportInline({ kind, imported = 0, skipped = 0, message = '' }) {
-  if (kind === 'empty') return showNotice(t('explorer.transfer.importEmpty'))
-  if (kind === 'failed') return showNotice(message || t('explorer.transfer.importFailed'))
-  showNotice(
-    skipped
-      ? t('explorer.transfer.importSkipped', { n: imported, k: skipped })
-      : t('explorer.transfer.importDone', { n: imported }),
-  )
-}
-
-/**
- * 一批条目落进某个目录 —— **选文件与「从系统拖进来」共用这一条**：导入、报结果、把新文件
- * 摆到眼前（展开目标目录 + 选中第一个 + 滚进视野）。
- *
- * 结果只报给 `announce` 一个出口，本函数不管它怎么呈现 —— 默认是行内横幅，页面级拖入
- * 换成全局通知（见 `announceImportInline` 的说明）。
- *
- * @param {string} targetPath 目标目录的绝对路径
- * @param {import('../services/fileTransfer.js').ImportItem[]} items
- * @param {object} [options]
- * @param {(result: object) => void} [options.announce] 结果播报出口；默认落资源管理器里的横幅
- * @returns {Promise<{ imported: number, skipped: number, failed: number, firstId: string|null }|null>}
- *          导入统计；条目为空或正在搬运时给 null（调用方据此不做后续动作）
- */
-async function importItems(targetPath, items, { announce = announceImportInline } = {}) {
-  if (!items.length) {
-    announce({ kind: 'empty', path: targetPath })
-    return null
-  }
-  if (transferBusy.value) return null
-  transferBusy.value = true
-  const token = beginTransferNotice('explorer.transfer.importing', { n: items.length })
-  try {
-    const stats = await importInto(targetPath, items)
-    if (stats.imported) {
-      announce({ kind: 'done', path: targetPath, imported: stats.imported, skipped: stats.skipped })
-    } else {
-      announce({ kind: 'empty', path: targetPath })
-    }
-    await revealImported(targetPath, stats.firstId)
-    return stats
-  } catch (error) {
-    announce({ kind: 'failed', path: targetPath, message: error.message || '' })
-    return null
-  } finally {
-    transferBusy.value = false
-    endTransferNotice(token)
-  }
-}
-
-/**
- * 导入完成后把结果摆到用户眼前：展开目标目录、把选中与焦点落到第一个新文件上、滚进视野。
- *
- * 树的整树重建是**异步**的（provider 发 reset → workspaceStore 那条 rebuild 串行链里跑
- * `getTree()`），所以索引里要过一会儿才有新节点 —— 这里轮询等它出现，最长约 1 秒。
- * 不等的话 `revealId` / `selectNode` 会作用在一个还不存在的 id 上，静默什么也不做。
- * @param {string} targetPath
- * @param {string|null} firstId
- */
 async function revealImported(targetPath, firstId) {
   if (targetPath && targetPath !== '/') {
     const dir = findNodeByPath(targetPath)
@@ -1056,11 +516,6 @@ async function revealImported(targetPath, firstId) {
     ?.scrollIntoView({ block: 'nearest' })
 }
 
-/**
- * 在当前这棵树里按路径找一个节点（导入的目标目录要用它拿 id）。
- * @param {string} path
- * @returns {object|null}
- */
 function findNodeByPath(path) {
   const walk = (nodes) => {
     for (const node of nodes) {
@@ -1071,125 +526,6 @@ function findNodeByPath(path) {
     return null
   }
   return walk(workspace.tree)
-}
-
-/**
- * 导出入口。落点按平台分岔：**只有桌面壳**做得到「写进我选的那个目录」，
- * 所以那边先弹一张二选一的小卡片；其余平台直接下载。
- * @param {string} id
- */
-function requestExport(id) {
-  const nodes = selectionFor(id)
-  if (!nodes.length) return
-  if (CAN_EXPORT_TO_DISK) {
-    pendingExport.value = nodes
-    return
-  }
-  void runExportDownload(nodes)
-}
-
-function cancelExport() {
-  pendingExport.value = []
-}
-
-/**
- * 下载那条路：恰好一个文件就**直接下那个文件**（不套 zip），否则打成一个 zip。
- *
- * 空内容（选中项里一个文件都没读出来）直接报「没有可导出的文件」，不产出空包 ——
- * 一个 22 字节的空 zip 在用户眼里是「导出成功了但什么也没有」，比报错更难懂。
- * @param {object[]} nodes
- */
-async function runExportDownload(nodes) {
-  pendingExport.value = []
-  transferBusy.value = true
-  const token = beginTransferNotice('explorer.transfer.exporting', { n: nodes.length })
-  try {
-    if (nodes.length === 1 && nodes[0].type === 'file') {
-      await exportSingleFile(nodes[0])
-      showNotice(t('explorer.transfer.exportAs', { name: nodes[0].name }))
-      return
-    }
-    const { name, files, skipped } = await exportAsZip(nodes)
-    if (!files) {
-      showNotice(t('explorer.transfer.exportEmpty'))
-      return
-    }
-    let text = t('explorer.transfer.exportAs', { name })
-    if (skipped) text += t('explorer.transfer.exportSkipped', { k: skipped })
-    showNotice(text)
-  } catch (error) {
-    showNotice(error.message || t('explorer.transfer.exportFailed'))
-  } finally {
-    transferBusy.value = false
-    endTransferNotice(token)
-  }
-}
-
-/**
- * 落盘那条路（只有桌面壳）：先弹原生目录选择器，再把每个条目逐个 `export_write` 过去。
- *
- * 四个细节：
- * - **目录条目也要建**：provider 那边的 `create_dir_all` 只在写文件时顺手建父目录，
- *   空目录因此会整个丢掉，所以目录条目单独走一条 `export_mkdir`。
- * - **逐条串行、一条失败不停下后面的**：本机文件夹模式里每写一笔都可能触发文件监听回流，
- *   并发发出去只会把后端的事件挤成一团；而路径太长 / 权限不足这类失败只影响那一条，
- *   为它把剩下的都撂下更糟（与 confirmDelete 同一条口径）。
- * - **写完必收**：`export_close` 放在 finally 里，成功失败都收回这条写盘通道。
- * - **取消选择器 = 整趟没发生**（`dir` 为空直接返回），不报错。
- * @param {object[]} nodes
- */
-async function runExportToDisk(nodes) {
-  pendingExport.value = []
-  transferBusy.value = true
-  const token = beginTransferNotice('explorer.transfer.exporting', { n: nodes.length })
-  try {
-    const { entries, files, skipped } = await collectExport(nodes)
-    if (!files) {
-      showNotice(t('explorer.transfer.exportEmpty'))
-      return
-    }
-    const dir = await invoke('export_choose')
-    if (!dir) return
-    let written = 0
-    let overwritten = 0
-    let failed = 0
-    try {
-      for (const entry of entries) {
-        try {
-          if (entry.path.endsWith('/')) {
-            await invoke('export_mkdir', { rel: entry.path.slice(0, -1) })
-            continue
-          }
-          const report = await invoke('export_write', {
-            rel: entry.path,
-            content: new TextDecoder().decode(entry.data),
-          })
-          written += 1
-          if (report?.overwritten) overwritten += 1
-        } catch {
-          failed += 1
-        }
-      }
-    } finally {
-      await invoke('export_close')
-    }
-    if (!written && failed) {
-      showNotice(t('explorer.transfer.exportFailed'))
-      return
-    }
-    let text = overwritten
-      ? t('explorer.transfer.exportToDiskOverwrite', { n: written, dir, k: overwritten })
-      : t('explorer.transfer.exportToDiskDone', { n: written, dir })
-    if (skipped || failed) {
-      text += t('explorer.transfer.exportSkipped', { k: skipped + failed })
-    }
-    showNotice(text)
-  } catch (error) {
-    showNotice(error.message || t('explorer.transfer.exportFailed'))
-  } finally {
-    transferBusy.value = false
-    endTransferNotice(token)
-  }
 }
 
 // ------------------------------------------------------------ 多选（可见行区间 / 全选）
@@ -1286,111 +622,15 @@ function selectAllNodes(rowId) {
   selectMany(ids, anchor)
 }
 
-// ------------------------------------------------------------ 题目信息弹窗
-
-/** 当前 OJ 对应的难度口径：rating / luogu / free / null（未选 OJ） */
-const metaSystem = computed(() => difficultySystemFor(metaForm.value.oj))
-/** 难度下拉选项；自由文本 / 未选 OJ 时为 null（模板据此换成文本框） */
-const metaDifficultyOptions = computed(() => difficultyOptionsFor(metaForm.value.oj))
-
-/** 打开弹窗：有元数据就回填，日期留空则预填今天。timeLimit 以秒回填（ms → s 字符串） */
-function beginEditMeta(node) {
-  const saved = node.meta ?? {}
-  metaForm.value = {
-    url: saved.url ?? '',
-    oj: saved.oj ?? '',
-    difficulty: saved.difficulty ?? '',
-    date: saved.date || todayISO(),
-    timeLimit: saved.timeLimit ? String(saved.timeLimit / 1000) : '',
-    // 空 = 跟随全局设置（cp.checker）；选了就是这一道题的固定口径，优先级高于全局
-    checker: saved.checker ?? '',
-  }
-  metaError.value = ''
-  metaTarget.value = node
-}
-
-function cancelMeta() {
-  metaTarget.value = null
-  metaError.value = ''
-}
-
-/**
- * 窄屏抽屉头部那颗「题目信息」按钮指向的文件（2026-12-11 加）。
- *
- * 抽屉里没有「右键菜单」这个常规入口（长按才出），而题目信息是打开题目后最常改的一处，
- * 所以顶栏给它留一颗常驻按钮。目标口径与页头那两颗新建钮同源：**当前活跃文件**优先
- * （用户正在写的那份），它不存在时退回主选中那一行；两者都是文件才有意义 ——
- * 目录没有 meta，选中目录时按钮置灰。宽屏不显示这颗按钮（页头已有侧栏自己的入口语境），
- * 但计算值照旧算，免得模板里两套判据。
- */
-const headerMetaNode = computed(() => {
-  const active = activeNode.value
-  if (active?.type === 'file') return active
-  const selected = workspace.selectedId ? getNodeById(workspace.selectedId) : null
-  return selected?.type === 'file' ? selected : null
-})
-
-function openHeaderMeta() {
-  if (headerMetaNode.value) beginEditMeta(headerMetaNode.value)
-}
-
-/** 换 OJ 就必须清掉难度：两套口径的 id 互不相通，留着会存进一个对不上的值 */
-function onOjChange() {
-  metaForm.value.difficulty = ''
-}
-
-async function confirmMeta() {
-  const node = metaTarget.value
-  if (!node) return
-  try {
-    // normalizeMeta 全空时给 null，setMeta 会把节点上的 meta 整个摘掉
-    // timeLimit：表单里是秒字符串，这里换算回 ms；留空 = 0（= 清除）
-    const form = {
-      ...metaForm.value,
-      timeLimit: metaForm.value.timeLimit ? Math.round(Number(metaForm.value.timeLimit) * 1000) : 0,
-    }
-    await updateFileMeta(node.path, normalizeMeta(form))
-    metaTarget.value = null
-  } catch (error) {
-    metaError.value = error.message || t('explorer.saveFailed')
-  }
-}
-
-// 题目信息打开时默认聚焦 URL（见模板里的 initial-focus）。
-
-/**
- * 树空白处右键：弹一份「往当前目录里加东西 + 全局搜索」的菜单
- * （新建文件 / 新建文件夹 ── 导入文件 / 导入文件夹 ── 查找文件），与落在目录行上的那份
- * 是同一组条目、同一批 i18n key、同一个分组口径（用户 2026-11-17 重排）：
- * 空白处没有具体实体，讲不了「重命名 / 导出 / 删除」，于是只剩「生成」与「全局搜索」两段，
- * 菜单因此极简 —— 别把行上那份的管理项顺手带过来。
- *
- * 空白处没有节点，所以目标目录与页头那四颗按钮同源 —— `headerCreateTarget()`：主选中那一行
- * 推出来的目录（选中的是目录就是它自己，选中的是文件就取其父目录），什么都没选中
- * （= 点过空白处）或索引未就绪时回落根目录。整棵树此时不高亮，也就是根。
- * 这里**不动选区**：右键不会触发 click，用户攒下的选区原样留着。
- *
- * 行上的右键由 FileTreeItem 自己 preventDefault + stop，走不到这里；剩下的判定是给内联
- * 新建输入框留的原生菜单（汉字输入法的候选框就挂在它上面），那份不能抢。
- */
 function onTreeContextMenu(event) {
   if (event.target.closest('.tree-item, .create-row')) return
   event.preventDefault()
-  // 与目录行上那份同一套分组（新建 → 导入 → 查找），只是砍掉了「对节点本身的管理」那一段 ——
-  // 空白处没有选中实体，重命名 / 导出 / 删除在这里无从谈起。
-  const items = [
-    { id: 'new-file', label: t('explorer.menu.newFile'), shortcut: shortcutOf('new-file') },
-    { id: 'new-folder', label: t('explorer.menu.newFolder') },
-    { divider: true },
-    { id: 'import-file', label: t('explorer.menu.importFile') },
-  ]
-  // 判据与目录行上那一项共用：Android / iOS 的 file input 拿不到目录结构，见 fileTransfer.canPickFolder
-  if (canPickFolder()) items.push({ id: 'import-folder', label: t('explorer.menu.importFolder') })
-  items.push(
-    { divider: true },
-    { id: 'find-file', label: t('explorer.menu.findFile'), shortcut: shortcutOf('find-file') },
-  )
-  menu.value = { x: event.clientX, y: event.clientY, node: headerCreateTarget(), items }
+  menu.value = {
+    x: event.clientX,
+    y: event.clientY,
+    node: headerCreateTarget(),
+    items: buildFileMenuItems(null),
+  }
 }
 
 // ------------------------------------------------------------ 拖拽移动
@@ -1479,16 +719,10 @@ function showNotice(text) {
 
 /** 点横幅关掉结果提示；进行中的那条点不掉（操作还没结束，点掉只会让人以为它停了） */
 function dismissNotice() {
-  if (!transferPhase.value) notice.value = ''
+  if (!transferNotice.value) notice.value = ''
 }
 
-// 工作区启动期的一次性提示（如侧车 JSON 损坏）：provider 只投递 i18n key，这里翻成文案弹横幅。
-// 订阅放在这里（组件 setup）而不是 onMounted —— FileExplorer 比 App.vue 的 onMounted 先初始化，
-// 于是 provider 在 init() 里投递时订阅已就位。
 onUnmounted(onStartupNotice((key) => showNotice(t(key))))
-onUnmounted(() => window.clearTimeout(transferPhaseTimer))
-onUnmounted(() => stopBackDelete())
-onUnmounted(() => stopBackExport())
 
 // ------------------------------------------------------------ 焦点（roving tabindex）
 
@@ -1540,10 +774,46 @@ function onTreeFocus(event) {
  * `.tree-item` 里（`data-tree-id` 只挂在行上，所以判据用 `.tree-item` 而不是行本身）。
  * 拖拽收尾那一次 click 也要吃掉——把文件拖到空白处 = 拖进根，不该顺手把选中也清掉。
  */
+let clickSuppressedInTick = false
+function consumeTreeClickSuppression() {
+  const hit = consumeClickSuppression()
+  if (hit) {
+    clickSuppressedInTick = true
+    queueMicrotask(() => {
+      clickSuppressedInTick = false
+    })
+  }
+  return hit
+}
+
 function onTreeClick(event) {
-  if (consumeClickSuppression()) return
+  if (clickSuppressedInTick || consumeClickSuppression()) return
+  const row = event.target.closest('[data-tree-id]')
+  if (row) {
+    if (event.altKey || event.shiftKey) return
+    if (event.target.closest('input, button')) return
+    const node = getNodeById(row.dataset.treeId)
+    if (node?.type === 'file' && !node.binary && !node.tooLarge) {
+      const withModifier = isPrimaryModifier(event)
+      if (withModifier && problemUrl(node)) return
+      emit('file-open', node)
+    }
+    return
+  }
   if (event.target.closest('.tree-item')) return
   selectNode(null)
+}
+
+function onTreeKeydown(event) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key !== 'Enter' && event.key !== ' ') return
+  if (event.target.closest('input, textarea, button')) return
+  const row = event.target.closest('[data-tree-id]')
+  if (!row) return
+  const node = getNodeById(row.dataset.treeId)
+  if (node?.type === 'file' && !node.binary && !node.tooLarge) {
+    emit('file-open', node)
+  }
 }
 
 /**
@@ -1680,7 +950,7 @@ provide('cancelCreate', cancelCreate)
 provide('onCreateBlur', onCreateBlur)
 // 拖拽（useTreeDrag）：行上起手、落点高亮、点击抑制、右键菜单让位
 provide('onRowPointerDown', onRowPointerDown)
-provide('consumeClickSuppression', consumeClickSuppression)
+provide('consumeClickSuppression', consumeTreeClickSuppression)
 provide('suppressContextMenu', suppressContextMenu)
 // 落点高亮（站内拖拽与系统拖入合流后的那一份，见上面的 mergedDropRowId）
 provide('dropTargetRowId', mergedDropRowId)
@@ -1691,15 +961,9 @@ provide('armedId', armedId)
 // 选中高光的深浅档（`--active` / `--active-idle` 二选一）：资源管理器是不是当前活动区域，
 // 见上面「活动区域」那一节
 provide('treeActive', treeActive)
-/**
- * 窄屏过滤（2026-12-12）：抽屉顶部那只常驻输入框输入即筛树。
- * `active` 是「此刻在不在过滤」（非空搜索词），`keep(id)` 是命中集合查询。
- * 树项只读这两个，不自己递归子孙 —— 集合在 FileExplorer 这边算好一份，
- * 每行一次 Set 查询，树再深也是线性的。
- */
 provide('treeFilter', {
-  active: filterNeedle,
-  keep: (id) => filterKeepIds.value?.has(id) ?? true,
+  active: computed(() => ''),
+  keep: () => true,
 })
 
 /**
@@ -1742,59 +1006,12 @@ defineExpose({
    * @param {import('../services/fileTransfer.js').ImportItem[]} items
    * @param {object} [options]
    */
-  importDroppedItems: (targetPath, items, options) => importItems(targetPath, items, options),
+  importDroppedItems: (targetPath, items, options) => fileActions.importItems(targetPath, items, options),
 })
 </script>
 
 <template>
   <section class="explorer">
-    <!-- 窄屏抽屉头部（2026-12-12 重构：搜索框前置、去标题、去分割线）。
-         宽屏**整条不渲染**（display: none）—— 那边 Sidebar 的共享页头已经承担了标题与动作区。
-         位置：挂在 .explorer 最上沿，也就是抽屉（.sidebar__body）的内容第一行；树滚动时
-         它不动（在滚动容器 .explorer__tree 之外）。
-
-         结构只剩两件：一只**常驻**搜索框（输入即过滤下面的树，见 filterKeepIds）+ 一颗
-         题目信息钮。原先左上角的「文件」标题、两钮之间的竖线、以及头部底边那条发丝线
-         全部撤掉 —— 靠留白过渡到树，不再用线把顶栏和列表切开。 -->
-    <header class="explorer__drawer-head">
-      <!-- 一体化复合输入框（2026-12-12 三改，参照 VS Code 的命令栏）：
-           输入区 / 清空钮 / 居中短竖线 / 题目信息钮 共处同一只 32 高的凹槽里，
-           三件之间不再有各自的边框或独立的按钮底色。 -->
-      <div class="explorer__cmdbar" @click="focusHeaderSearch">
-        <input
-          ref="headerSearchInput"
-          v-model="searchQuery"
-          class="explorer__cmdbar-input"
-          type="text"
-          :placeholder="t('explorer.search.placeholder')"
-          :aria-label="t('explorer.menu.findFile')"
-          data-keep-focus-on-pan
-          @keydown="onSearchKeydown"
-        />
-        <button
-          v-if="searchQuery"
-          type="button"
-          class="explorer__cmdbar-clear"
-          :title="t('app.cancel')"
-          :aria-label="t('app.cancel')"
-          @click="clearFilter"
-        >
-          <AppIcon name="close" :size="13" />
-        </button>
-        <span class="explorer__cmdbar-sep" aria-hidden="true"></span>
-        <button
-          type="button"
-          class="explorer__drawer-btn"
-          :title="t('explorer.menu.meta')"
-          :aria-label="t('explorer.menu.meta')"
-          :disabled="!headerMetaNode"
-          @click="openHeaderMeta"
-        >
-          <AppIcon name="info" :size="15" />
-        </button>
-      </div>
-    </header>
-
     <!-- 页头动作区：投进 Sidebar 共享页头的 #sidebar-context。不激活时 disabled、
          内容原地渲染（面板本身被 v-show 藏着，不可见）；defer 是因为目标元素与源同在
          一棵挂载树里，首挂时目标尚未进 document，等整个应用挂完再解析（否则内容
@@ -1834,10 +1051,8 @@ defineExpose({
       <span>{{ transferNotice || notice }}</span>
     </p>
 
-    <!-- 查找文件（**宽屏**形态，2026-12-12 起窄屏不再走这条）：树顶部一条临时搜索栏，
-         展开时结果列表替代文件树（两条入口见 openSearch / buildMenuItems）。
-         窄屏的搜索是抽屉顶部那只常驻输入框 + 实时过滤树，下面那只 `!narrow` 把它挡在门外。 -->
-    <div v-if="searchOpen && !narrow" class="explorer__search">
+    <!-- 查找文件：树顶部一条临时搜索栏，展开时结果列表替代文件树 -->
+    <div v-if="searchOpen" class="explorer__search">
       <input
         ref="searchInput"
         v-model="searchQuery"
@@ -1857,7 +1072,7 @@ defineExpose({
       </button>
     </div>
 
-    <div v-if="searchOpen && !narrow" class="explorer__results" role="listbox">
+    <div v-if="searchOpen" class="explorer__results" role="listbox">
       <button
         v-for="(node, index) in searchResults"
         :key="node.id"
@@ -1887,7 +1102,7 @@ defineExpose({
     </div>
 
     <div
-      v-show="narrow || !searchOpen"
+      v-show="!searchOpen"
       ref="rootEl"
       class="explorer__tree"
       :class="{ 'is-drop-root': mergedRootDrop }"
@@ -1896,54 +1111,24 @@ defineExpose({
       @contextmenu="onTreeContextMenu"
       @pointerdown="onTreePointerDown"
       @click="onTreeClick"
+      @keydown="onTreeKeydown"
       @focusin="onTreeFocus"
     >
       <!-- 建在根目录的输入行；建在某个目录里的那份由 FileTreeItem 渲染（同一个组件） -->
       <InlineCreateRow v-if="creating && creating.targetId === 'root'" :state="creating" :depth="0" />
 
-      <!-- 窄屏过滤中：只渲染命中集合里的根节点；目录的「自动展开」由 FileTreeItem 的
-           expanded 处理（过滤时恒展开），子树同样按命中集合裁剪 -->
       <FileTreeItem
-        v-for="node in treeRoots"
+        v-for="node in workspace.tree"
         :key="node.id"
         :node="node"
         :depth="0"
         @rename-done="onRenameDone"
       />
 
-      <p v-if="filterKeepIds && !treeRoots.length" class="explorer__empty">
-        {{ t('explorer.search.noResults') }}
-      </p>
-
       <p v-if="!workspace.tree.length && !creating" class="explorer__empty">
         {{ t('explorer.emptyTree') }}
       </p>
     </div>
-
-    <!-- 窄屏抽屉的悬浮双联胶囊（2026-12-01）：顶部那条动作行在窄屏收起后，
-         新建文件 / 文件夹停靠在文件树右下角，不随列表滚动（见样式表 .explorer__fab）。
-         宽屏仍用上面 Teleport 进页头的那两颗 —— 这一份只在 html.is-narrow 下显示，
-         类名与回调都和页头那份同源，不另起一套逻辑。 -->
-    <span class="explorer__fab">
-      <button
-        type="button"
-        class="explorer__fab-btn"
-        :title="t('explorer.menu.newFile')"
-        :aria-label="t('explorer.menu.newFile')"
-        @click="startCreate('file', headerCreateTarget())"
-      >
-        <AppIcon name="file-plus" :size="15" class="explorer__btn__icon--file" />
-      </button>
-      <button
-        type="button"
-        class="explorer__fab-btn"
-        :title="t('explorer.menu.newFolder')"
-        :aria-label="t('explorer.menu.newFolder')"
-        @click="startCreate('directory', headerCreateTarget())"
-      >
-        <AppIcon name="folder-plus" :size="15" class="explorer__btn__icon--folder" />
-      </button>
-    </span>
 
     <ContextMenu
       v-if="menu"
@@ -1954,212 +1139,7 @@ defineExpose({
       @close="menu = null"
     />
 
-    <!-- 删除确认：统一走 AppDialog（不用 window.confirm，见 requestDelete 的注释）。
-         点遮罩 / Esc = 取消，只有点「删除」才会真的动文件。
-         多选删除时标题报个数、正文把路径列出来（超过 DELETE_LIST_MAX 条折成一句「另有 N 项」）。
-         默认焦点是「取消」：不可撤销的动作不该一按 Enter 就执行。 -->
-    <AppDialog
-      v-if="pendingDelete.length"
-      role="alertdialog"
-      size="sm"
-      describedby="confirm-desc"
-      initial-focus=".js-cancel"
-      :restore-focus="false"
-      :title="
-        pendingDelete.length > 1
-          ? t('explorer.deleteConfirm.titleMany', { n: pendingDelete.length })
-          : t('explorer.deleteConfirm.title')
-      "
-      @close="cancelDelete"
-    >
-      <div id="confirm-desc" class="confirm-desc">
-        <ul class="confirm-list">
-          <li v-for="node in pendingDelete.slice(0, DELETE_LIST_MAX)" :key="node.id">
-            {{ node.path }}
-          </li>
-        </ul>
-        <p v-if="pendingDelete.length > DELETE_LIST_MAX" class="confirm-more">
-          {{ t('explorer.deleteConfirm.more', { n: pendingDelete.length - DELETE_LIST_MAX }) }}
-        </p>
-        <p v-if="hasDirectory" class="confirm-warning">
-          {{ t('explorer.deleteConfirm.directoryNote') }}
-        </p>
-      </div>
-
-      <template #footer>
-        <button
-          type="button"
-          class="app-dialog__btn confirm-action confirm-action--cancel js-cancel"
-          @click="cancelDelete"
-        >
-          {{ t('app.cancel') }}
-        </button>
-        <button
-          type="button"
-          class="app-dialog__btn confirm-action confirm-action--danger"
-          @click="confirmDelete"
-        >
-          {{ t('explorer.menu.delete') }}
-        </button>
-      </template>
-    </AppDialog>
-
-    <!-- 导出落点：**只有桌面壳**弹这张卡片 —— 别的平台只有一个落点（下载），点菜单就直接走了。
-         两个按钮各自带一句 title 说明代价（写盘会覆盖同名文件 / zip 是个压缩包）。
-         三个落点竖排（AppDialog 的 stack-actions），默认焦点在第一颗。 -->
-    <AppDialog
-      v-if="pendingExport.length"
-      icon="download"
-      size="sm"
-      stack-actions
-      initial-focus=".js-primary"
-      :title="t('explorer.transfer.exportTitle')"
-      @close="cancelExport"
-    >
-      <ul class="confirm-list">
-        <li v-for="node in pendingExport.slice(0, DELETE_LIST_MAX)" :key="node.id">
-          {{ node.path }}
-        </li>
-      </ul>
-      <p v-if="pendingExport.length > DELETE_LIST_MAX" class="confirm-more">
-        {{ t('explorer.deleteConfirm.more', { n: pendingExport.length - DELETE_LIST_MAX }) }}
-      </p>
-
-      <template #footer>
-        <button
-          type="button"
-          class="app-dialog__btn app-dialog__btn--primary js-primary"
-          :title="t('explorer.transfer.exportToDiskHint')"
-          @click="runExportToDisk(pendingExport)"
-        >
-          {{ t('explorer.transfer.exportToDisk') }}
-        </button>
-        <button
-          type="button"
-          class="app-dialog__btn"
-          :title="t('explorer.transfer.exportZipHint')"
-          @click="runExportDownload(pendingExport)"
-        >
-          {{ t('explorer.transfer.exportZip') }}
-        </button>
-        <button type="button" class="app-dialog__btn" @click="cancelExport">
-          {{ t('app.cancel') }}
-        </button>
-      </template>
-    </AppDialog>
-
-    <!-- 题目信息：AppDialog 表单卡。难度控件跟着 OJ 走（见 problemMeta.js）。 -->
-    <AppDialog
-      v-if="metaTarget"
-      icon="file"
-      size="md"
-      initial-focus=".js-meta-url"
-      :title="t('explorer.meta.title')"
-      @close="cancelMeta"
-    >
-      <template #subtitle>
-        <span class="meta-file">{{ metaTarget.path }}</span>
-      </template>
-
-      <form id="meta-form" class="meta-form" @submit.prevent="confirmMeta">
-        <label class="meta-field">
-          <span class="meta-label">{{ t('explorer.meta.url') }}</span>
-          <input
-            v-model="metaForm.url"
-            class="meta-input js-meta-url"
-            type="url"
-            placeholder="https://…"
-          />
-        </label>
-
-        <div class="meta-grid">
-          <label class="meta-field">
-            <span class="meta-label">OJ</span>
-            <span class="meta-select">
-              <select v-model="metaForm.oj" class="meta-input" @change="onOjChange">
-                <option value="">{{ t('explorer.meta.ojUnset') }}</option>
-                <option v-for="item in OJ_LIST" :key="item.id" :value="item.id">
-                  {{ labelOf(item) }}
-                </option>
-              </select>
-              <AppIcon name="chevron" :size="12" class="meta-select__chevron" />
-            </span>
-          </label>
-
-          <label class="meta-field">
-            <span class="meta-label">{{ t('explorer.meta.difficulty') }}</span>
-            <span v-if="metaDifficultyOptions" class="meta-select">
-              <select v-model="metaForm.difficulty" class="meta-input">
-                <option value="">{{ t('explorer.meta.difficultyUnset') }}</option>
-                <option v-for="item in metaDifficultyOptions" :key="item.id" :value="item.id">
-                  {{ labelOf(item) }}
-                </option>
-              </select>
-              <AppIcon name="chevron" :size="12" class="meta-select__chevron" />
-            </span>
-            <input
-              v-else-if="metaSystem === 'free'"
-              v-model="metaForm.difficulty"
-              class="meta-input"
-              type="text"
-              :placeholder="t('explorer.meta.difficultyCustom')"
-            />
-            <input
-              v-else
-              class="meta-input"
-              type="text"
-              disabled
-              :placeholder="t('explorer.meta.difficultyPickOj')"
-            />
-          </label>
-
-          <label class="meta-field">
-            <span class="meta-label">{{ t('explorer.meta.date') }}</span>
-            <input v-model="metaForm.date" class="meta-input" type="date" />
-          </label>
-
-          <label class="meta-field">
-            <span class="meta-label">{{ t('explorer.meta.timeLimit') }}</span>
-            <input
-              v-model="metaForm.timeLimit"
-              class="meta-input"
-              type="number"
-              min="0.1"
-              step="0.5"
-              :placeholder="t('explorer.meta.timeLimitPlaceholder')"
-              inputmode="decimal"
-            />
-          </label>
-        </div>
-
-        <!-- 输出比对方式（2026-10-25 加，2026-11-09 改为「按题覆盖」）：留空 = 跟随
-             设置 › 评测 › 输出比对；选了就把这道题钉死，与全局设置无关。
-             只影响 exit 0 之后的 AC / WA 判定，不改变 TLE / MLE / RE 的口径。 -->
-        <label class="meta-field">
-          <span class="meta-label">{{ t('explorer.meta.checker') }}</span>
-          <span class="meta-select">
-            <select v-model="metaForm.checker" class="meta-input">
-              <option value="">{{ t('explorer.meta.checkerDefault') }}</option>
-              <option v-for="item in CHECKER_OPTIONS" :key="item.id" :value="item.id">
-                {{ t(item.labelKey) }}
-              </option>
-            </select>
-            <AppIcon name="chevron" :size="12" class="meta-select__chevron" />
-          </span>
-        </label>
-
-        <p v-if="metaError" class="meta-error" role="alert">{{ metaError }}</p>
-      </form>
-
-      <template #footer>
-        <button type="button" class="app-dialog__btn" @click="cancelMeta">
-          {{ t('app.cancel') }}
-        </button>
-        <button type="submit" form="meta-form" class="app-dialog__btn app-dialog__btn--primary">
-          {{ t('app.save') }}
-        </button>
-      </template>
-    </AppDialog>
+    <FileActionDialogs :actions="fileActions" />
 
     <!-- 拖拽幽灵：跟着指针走，必须 pointer-events: none，否则 elementFromPoint 只命中它自己 -->
     <Teleport to="body">
@@ -2177,176 +1157,11 @@ defineExpose({
 
 <style scoped>
 .explorer {
-  /* 窄屏的悬浮双联胶囊（.explorer__fab）以这里为包含块 —— 必须是**非滚动外层**：
-     树的滚动条在 .explorer__tree 上，胶囊挂在这一层才不会随着列表滚走。 */
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   flex: 1 1 auto;
-}
-
-/* ---------------------------------------------------------------- 窄屏抽屉头部（2026-12-12 三改：复合输入框）
-
-   参照 VS Code 命令输入框的视觉规范，把「搜索框 + 题目信息钮」并成**一只**容器：
-   左侧是纯文字的输入区（没有放大镜、没有独立边框），中间一条 16px 的居中短竖线，
-   右侧内嵌一颗 26×26 的题目信息钮 —— 三件共用同一只 30 高、6 圆角的槽，
-   槽自己在抽屉面上「凹」下去一层，读起来是一只控件，而不是两只并排的盒子。
-
-   - 左右 12：与下方的列表对齐（树容器 4 + 行 8 = 12，行的内容起点也在 12），
-     于是槽的左沿与树里每一行的箭头同一条竖线；
-   - 顶 4：抽屉在 .pane--tests 上已有 8px 内衬，8 + 4 = 12，槽顶离抽屉上沿 12；
-   - 底 0：槽与树之间只剩树自己的 padding-top 12（列表排版这几轮都不许动，
-     所以不是需求里的 8 —— 那 4px 差额全在树上，不在头上）；
-   - 宽屏整条 display: none：那边 Sidebar 的共享页头已经承担了同一件事。 */
-.explorer__drawer-head {
-  display: none;
-}
-
-:where(html.is-narrow) .explorer__drawer-head {
-  position: relative;
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  padding: 4px 12px 0;
-}
-
-/* 复合槽本体：
-   - 面：深色走 --bg-input —— 站内「落在面上的字段」那支，比抽屉面（--bg-panel #111113）
-     再深一档，凹槽感由此而来；浅色主题另给一条「抽屉面混 4% 文字」的微灰，
-     免得纯白纸面上看不出层次；
-   - 边：color-mix(--text 12%) —— 深色正好是 rgba(255,255,255,.12)、浅色正好是
-     rgba(0,0,0,.12)。一支规则吃全部主题；写死白色只会在浅色下翻车；
-   - 聚焦：整圈换 --accent 实色，无外发光、无额外投影；
-   - 右内边距 3：题目信息钮的悬停块因此离外框还有 4px（3 + 1 边框），
-     不会顶到 6px 圆角上去。 */
-.explorer__cmdbar {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  box-sizing: border-box;
-  height: 30px;
-  padding: 0 3px 0 12px;
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
-  border-radius: 6px;
-  background: var(--bg-input);
-  transition:
-    border-color 140ms var(--ease-fade),
-    background-color 140ms var(--ease-fade);
-}
-
-:root[data-scheme='light'] .explorer__cmdbar {
-  background: color-mix(in srgb, var(--text) 4%, var(--bg-sidebar-solid));
-}
-
-:where(html.is-hoverable) .explorer__cmdbar:hover:not(:focus-within) {
-  border-color: color-mix(in srgb, var(--text) 20%, transparent);
-}
-
-.explorer__cmdbar:focus-within {
-  border-color: var(--accent);
-}
-
-/* 输入区：无图标起头、自身无边框无 outline，13px / 400；
-   左呼吸由槽的 padding-left 12 给足（用户给的 11~12），这里不再叠内边距。 */
-.explorer__cmdbar-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 28px;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text);
-  font-family: var(--ui-font);
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 28px;
-}
-
-/* 占位文字压到 42%：与输入后的 --text 拉开明显对比，但不至于读不出来 */
-.explorer__cmdbar-input::placeholder {
-  color: color-mix(in srgb, var(--text) 42%, transparent);
-}
-
-/* 清空钮：只在有词时渲染（v-if），20×20、圆角 4、图标 13 —— 不铺底，
-   只在悬停时浮一层 10% 的微霜，落在外框圆角之内。 */
-.explorer__cmdbar-clear {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 55%, transparent);
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
-}
-
-:where(html.is-hoverable) .explorer__cmdbar-clear:hover,
-.explorer__cmdbar-clear:active {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text);
-}
-
-/* 居中短竖线：1 × 16（容器内高 28 的一半出头），上下各留 6px 不顶边；
-   颜色与外框同一支 12%，比 8% 的 --border-soft 略实一点点，
-   因为它要在一只凹槽里把「输入」和「动作」两段分开。 */
-.explorer__cmdbar-sep {
-  flex: 0 0 auto;
-  width: 1px;
-  height: 16px;
-  background: color-mix(in srgb, var(--text) 12%, transparent);
-}
-
-/* 题目信息钮：内嵌在槽里，26×26、圆角 4、图标 15。
-   默认亮度 --text 72%（比左侧 42% 的占位文字亮，读作「可点」），
-   悬停铺 10% 微霜并提亮到 --text —— 反馈仍走原来那套，不引入新色。 */
-.explorer__drawer-btn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 72%, transparent);
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
-}
-
-:where(html.is-hoverable) .explorer__drawer-btn:hover {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
-  color: var(--text);
-}
-
-.explorer__drawer-btn:active {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-  color: var(--text);
-}
-
-/* 禁用态（选中目录 / 没有活跃文件时那颗「题目信息」）：连悬停一起压住 */
-.explorer__drawer-btn:disabled,
-:where(html.is-hoverable) .explorer__drawer-btn:disabled:hover {
-  background: transparent;
-  color: color-mix(in srgb, var(--text) 72%, transparent);
-  opacity: 0.4;
-  cursor: default;
-}
-
-.explorer__drawer-btn:focus-visible {
-  outline: 1px solid var(--focus);
-  outline-offset: -1px;
 }
 
 /* ---------------------------------------------------------------- 删除 / 导出 / 题目信息
@@ -2357,12 +1172,11 @@ defineExpose({
    36px 高、6px 圆角、无描边，颜色只落在文字上，面积靠一层低饱和度色面撑住；
    主次靠色相区分 —— 取消是中性面，删除沿危险色，不靠实心红块抢注意力。 */
 .confirm-action {
-  height: 36px;
-  min-height: 36px;
+  min-height: max(36px, var(--ctrl-h));
   padding: 0 16px;
   border: 1px solid transparent;
   border-radius: 6px;
-  font-size: 12.5px;
+  font-size: var(--font-size-body);
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 
@@ -2477,13 +1291,17 @@ defineExpose({
 
 .meta-input {
   width: 100%;
-  height: 32px;
+  min-height: var(--ctrl-h);
+  height: var(--ctrl-h);
   padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg-field);
   color: var(--text);
-  font: 400 12.5px/30px var(--font-sans, system-ui);
+  font-family: var(--font-sans, system-ui);
+  font-weight: 400;
+  font-size: var(--font-size-input);
+  line-height: 1.4;
   transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -2550,21 +1368,12 @@ defineExpose({
   gap: 2px;
 }
 
-/* 窄屏抽屉：顶部那条动作行整条收起（2026-12-01），新建两颗改由文件树右下角的
-   悬浮双联胶囊承担（见 .explorer__fab）。宽屏保持原样 —— 判据只有 html.is-narrow。 */
-:where(html.is-narrow) .explorer__actions {
-  display: none;
-}
-
-/* 26px 是共享页头里图标按钮的统一尺寸（左侧胶囊 / 齿轮同为 26×26），
-   也正好卡在页头内容区上限：.sidebar__head 是 min-height 35px + 上下各 4px 内边距 = 27px，
-   再高就会把页头顶到 36px、与编辑区页签栏那 35px 错开 */
 .explorer__btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  min-width: var(--ctrl-h);
+  min-height: var(--ctrl-h);
   padding: 0;
   background: transparent;
   border: none;
@@ -2642,103 +1451,21 @@ defineExpose({
   height: 0;
 }
 
-/* ---------------------------------------------------------------- 悬浮双联胶囊（仅窄屏）
-
-   2026-12-01 用户方案：窄屏抽屉里，页头那条居中的「新建文件 / 新建文件夹」收掉，
-   两颗按钮改为停靠在文件树**右下角**的迷你胶囊 —— 释放顶部空间，也落进单手拇指区。
-
-   - 锚点在 .explorer（非滚动外层），所以列表怎么滚它都不动（见 .explorer 的说明）；
-   - 2026-12-11 版：高 36 的胶囊，内里两颗 34×30 的 999 圆角热区（无中缝，见下方）；
-     贴住抽屉底部 12px；右侧 2026-12-12 由 12 → 16 → 24（用户两轮放宽）——
-     原来胶囊偏右压边、与抽屉右沿之间只剩一道窄缝，落影几乎贴在边线上；
-   - z-index 5：高过树行与缩进参考线，但远低于右键菜单（124/125）与确认弹窗（130+）；
-   - 只在 html.is-narrow 下出现（宽屏继续走页头那两颗，见上面的 .explorer__actions）；
-   - 树底部同时留出 58px 安全区（见下面那条），滚到最底 / 根目录内联新建行
-     都不会被胶囊压住。
-
-   【材质】2026-12-01 用户要求**复用悬浮评测岛的样式**（EditorPaneGrid 的 .tests-float）：
-   同一份浮动材质、同一条圆角（6px × --menu-scale）。2026-12-02 起两处共享
-   --shadow-float（别名到菜单那套多层落影）且不再画白色内沿；胶囊面积小，
-   底色改用 --bg-fab 再抬半格，压在抽屉 #111113 上仍有哑光按键的立体感。 */
-.explorer__fab {
-  display: none;
+/* 双套视觉密度 Token（LAYOUT_SPEC §4.4）：文件树行高与字号统一消费 CSS 变量，
+   确保 fine 鼠标端 24px 紧凑排布，coarse 触控端 30px 热区且输入框 >= 16px。 */
+.explorer__tree :deep(.tree-item__row),
+.explorer__tree :deep(.create-row) {
+  min-height: var(--tree-row-h);
+  height: var(--tree-row-h);
 }
 
-:where(html.is-narrow) .explorer__fab {
-  position: absolute;
-  right: 24px;
-  bottom: 12px;
-  z-index: 5;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  /* 2026-12-11 晚（用户：收紧几何比例）：44 → 36，与底部悬浮胶囊的格子同高；
-     内边距 4/6 → 3/4，整体因此从 94×44 收到 76×36，贴底时不再压住两行文字。
-     材质（999 圆角 + 86% 半透面 + 14px 毛玻璃 + 纯黑扩散影 + 1px 发丝环）一个字节没动。 */
-  height: 36px;
-  padding: 3px 4px;
-  box-sizing: border-box;
-  /* 与底部悬浮胶囊（App.vue 的 .activity-bar）同一配方 —— 零 border / outline。 */
-  border-radius: 999px;
-  background: var(--bg-sidebar-solid);
-  background: color-mix(in srgb, var(--bg-sidebar-solid) 86%, transparent);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.28),
-    0 0 0 1px color-mix(in srgb, var(--border-soft) 65%, transparent);
+.explorer__tree :deep(.tree-item__label) {
+  font-size: var(--font-size-body);
 }
 
-/* 高对比主题保持实面：纯黑底再掺透明只会被冲淡。 */
-:root[data-theme='contrast'] .explorer__fab {
-  background: var(--menu-bg);
-}
-
-/* 单颗：34×30 的 999 圆角热区（与底部胶囊里的格子同为 999 圆角悬停底），图标 15px。
-   外层不再 overflow: hidden，焦点环可以直接画在外面。 */
-.explorer__fab-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 30px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  border-radius: 999px;
-  color: var(--text-dim);
-  cursor: pointer;
-  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade);
-}
-
-/* 2026-12-11 用户要求：**不画中缝**。两颗各自是 999 圆角的 34×30 热区，悬停底只在自己
-   那一颗里铺开，间距（gap 2px）已经把「这是两颗」说清楚了，再竖一条线反而像把胶囊切开。 */
-
-:where(html.is-hoverable) .explorer__fab-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.explorer__fab-btn:active {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.explorer__fab-btn:focus-visible {
-  outline: 1px solid var(--focus);
-  outline-offset: -1px;
-}
-
-/* 窄屏抽屉：树的上下留白（**保持原样**，2026-12-11 晚按用户要求回退）。
-   - 顶部 12px（2026-12-06 用户要求）：窄屏页头那条动作行收起后，树直接从抽屉顶边起，
-     首个行贴着边缘显得局促。宽屏那 6px 是与评测首卡对齐的一对，窄屏单独放宽，不动宽屏。
-   - 底部给悬浮胶囊留安全区：58 = 胶囊 36 + 底部 12 + 间隙 10，滚到最底、或在根目录
-     底部起内联新建行时，最后一行仍完整露在胶囊上方。
-   左右不在这里写：沿用基础那条的 4px（行高亮内收一档，与浅色地面隔开）。 */
-:where(html.is-narrow) .explorer__tree {
-  padding-top: 12px;
-  padding-bottom: 58px;
+.explorer__tree :deep(.tree-item__input),
+.explorer__tree :deep(.create-row__input) {
+  font-size: var(--font-size-input);
 }
 
 /* 焦点收进树容器（= 焦点落在「根」上，见 onTreePointerDown）时**不画焦点圈**。
@@ -2796,13 +1523,17 @@ defineExpose({
 .explorer__search-input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
+  min-height: var(--ctrl-h);
+  height: var(--ctrl-h);
   padding: 0 8px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 6px;
   color: var(--text);
-  font: 400 12.5px/24px var(--font-sans, system-ui);
+  font-family: var(--font-sans, system-ui);
+  font-weight: 400;
+  font-size: var(--font-size-input);
+  line-height: 1.4;
 }
 
 .explorer__search-input:focus {
@@ -2815,8 +1546,8 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  min-width: var(--ctrl-h);
+  min-height: var(--ctrl-h);
   padding: 0;
   background: transparent;
   border: none;
@@ -2848,7 +1579,7 @@ defineExpose({
   align-items: center;
   gap: 6px;
   width: 100%;
-  min-height: 24px;
+  min-height: var(--tree-row-h);
   padding: 2px 8px;
   background: transparent;
   border: none;
@@ -2897,8 +1628,8 @@ defineExpose({
 }
 
 .explorer__result-name {
-  font-size: 13px;
-  line-height: 17px;
+  font-size: var(--font-size-body);
+  line-height: 1.35;
 }
 
 .explorer__result-path {
@@ -2943,7 +1674,7 @@ defineExpose({
 .explorer__empty {
   margin: 8px 12px;
   color: var(--text-faint);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: var(--font-size-body);
+  line-height: 1.45;
 }
 </style>

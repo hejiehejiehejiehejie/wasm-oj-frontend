@@ -19,7 +19,7 @@ import { monaco } from '../monaco-setup.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { isKeyboardShown, isTouchPointer, onViewportChange } from '../composables/useMobileKeyboard.js'
 import { pageDropTarget } from '../composables/usePageDrop.js'
-import { isNarrowLayout } from '../services/shellSettings.js'
+import { layoutMode } from '../services/shellSettings.js'
 import { useEditorMenu } from '../composables/useEditorMenu.js'
 import { useSelectionHandles } from '../composables/useSelectionHandles.js'
 import { langMeta, langMetaByMonaco } from '../services/templates.js'
@@ -434,6 +434,9 @@ const keymapRows = computed(() =>
   }),
 )
 
+/** 手机端空态分流（LAYOUT_SPEC §4.3）：隐藏键盘快捷键提示，改用触控大按钮 */
+const isMobileLayout = computed(() => layoutMode.value === 'mobile')
+
 /**
  * 外部文件正被拖在页面上时，顶上那枚线框亮一档、微微放大 —— 这是空态唯一的拖拽反馈。
  *
@@ -477,7 +480,7 @@ function applyModelOptions(model) {
  * 此刻的窄屏判定（`shellSettings.js` 的 `isNarrowLayout()` 背后是一个 ref，旋屏 / 拖窗口当场变）。
  * 走 computed 而不是现查：下面有两条 watch 要按它重下发选项，必须能被追到。
  */
-const narrowLayout = computed(() => isNarrowLayout())
+const narrowLayout = computed(() => layoutMode.value !== 'desktop-wide')
 
 /**
  * 这一片窗格里 Monaco 容器的实测宽（px，0 = 还没量到）。
@@ -1559,7 +1562,7 @@ defineExpose({
             </svg>
           </div>
 
-          <div class="editor-pane__keymap-list">
+          <div v-if="!isMobileLayout" class="editor-pane__keymap-list">
             <!-- 整行是 button：行本身就是动作，键位只是它的说明。容器 pointer-events: none，
                  每一行自己放行（见样式表） -->
             <button
@@ -1589,6 +1592,26 @@ defineExpose({
                   {{ key }}
                 </kbd>
               </span>
+            </button>
+          </div>
+
+          <!-- 手机端空态（LAYOUT_SPEC §4.3）：隐藏所有键盘快捷键提示，改用可直接点击的大尺寸操作按钮 -->
+          <div v-else class="editor-pane__mobile-actions">
+            <button
+              type="button"
+              class="editor-pane__mobile-btn editor-pane__mobile-btn--primary"
+              @click="emit('shortcut', 'new-file')"
+            >
+              <AppIcon name="file-plus" :size="18" aria-hidden="true" />
+              <span>{{ t('app.emptyKeymapNewFile') }}</span>
+            </button>
+            <button
+              type="button"
+              class="editor-pane__mobile-btn"
+              @click="emit('shortcut', 'toggle-panel')"
+            >
+              <AppIcon name="folder-open" :size="18" aria-hidden="true" />
+              <span>{{ t('app.emptyMobileRecent') }}</span>
             </button>
           </div>
 
@@ -2475,6 +2498,58 @@ defineExpose({
 .editor-pane__keycap--square {
   width: 22px;
   padding: 0;
+}
+
+/* 手机端空态操作按钮组（LAYOUT_SPEC §4.3）：大尺寸触控热区 >= 44px */
+.editor-pane__mobile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+
+.editor-pane__mobile-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: max(44px, var(--ctrl-h));
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-control);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.editor-pane__mobile-btn--primary {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-control));
+  color: var(--text);
+}
+
+.editor-pane__mobile-btn:active {
+  background: var(--bg-control-hover);
+}
+
+.editor-pane__mobile-btn--primary:active {
+  background: color-mix(in srgb, var(--accent) 24%, var(--bg-control));
+}
+
+.editor-pane__mobile-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 
