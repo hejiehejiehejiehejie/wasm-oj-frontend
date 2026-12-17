@@ -921,8 +921,14 @@ const REDUCED_MOTION =
     : null
 
 const viewEl = ref(null)
+const scrollHostEl = ref(null)
+const panesScrollEl = ref(null)
 const navEl = ref(null)
 const contentEl = ref(null)
+
+function scrollContainer() {
+  return isSingleColumn() ? panesScrollEl.value : scrollHostEl.value
+}
 /**
  * 跟手位移（px，相对当前页基准），0 = 当前页正好贴住取景框 —— **故意不是 ref**（2026-11-08）。
  *
@@ -1420,7 +1426,8 @@ function finishSettle() {
   if (glideRaf) {
     window.cancelAnimationFrame(glideRaf)
     glideRaf = 0
-    if (viewEl.value && viewEl.value.scrollTop > 0) viewEl.value.scrollTop = 0
+    const scroller = scrollContainer()
+    if (scroller && scroller.scrollTop > 0) scroller.scrollTop = 0
   }
   // 撤高度是一次 3000px 级的重排，别压在落位这一帧上 —— 那一帧刚被合成器交出来，
   // 最容易变成掉帧的地方。挪到下一帧（这中间真起手了，高度留着，等下一次收尾再放）。
@@ -1535,7 +1542,7 @@ function settleDuration(speed, remaining) {
  * 而且正好压在松手那一帧上。现在先读、后写，中间不再插入任何读取。
  */
 function settleVertical(dur) {
-  const view = viewEl.value
+  const view = scrollContainer()
   const el = contentEl.value
   if (!view || !el) return
   // ⚠️ 这一帧**只读这一次** `scrollTop`：下面就要写 `minHeight`，写完再读就是上面说的
@@ -2794,6 +2801,7 @@ function resetSmartKeysCorpus() {
     @pointerdown="onSwipePointerDown"
     @click.capture="onSwipeClickCapture"
   >
+    <div ref="scrollHostEl" class="settings-scroll">
     <div class="settings-view__inner">
       <!-- 目录：点哪一项，右边就只渲染那一组设置（原来是四段纵向平铺） -->
       <nav ref="navEl" class="settings-nav" :aria-label="t('settings.navAriaLabel')">
@@ -2813,6 +2821,9 @@ function resetSmartKeysCorpus() {
 
       <!-- 设置正文：卡片都挂在这一层里。危险区域要能与主体卡片并排成两张卡，
            所以不能把卡片直接放在 inner 下。
+           **单列模式下滚动由 `.settings-panes-scroll` 承担**：目录静态压在顶部流里，不再走 sticky，
+           避免移动端合成器滚动时目录上方露出几像素正文缝隙；双栏下则退回透明流容器，
+           由外层 `.settings-scroll` 统一承担滚动、让纵向滚动条贴到编辑器右缘。
            **外层 `.settings-panes` 是「取景框」**：它不动、只负责把外面裁掉（邻页常驻在
            两侧，不裁会漏到内容盒外面去），宽度、两栏时那一栏的身份也归它。里层
            `.settings-content` 才是横滑翻页的「整排」：**只有它这一层在动** —— 跟手、回弹、
@@ -2820,6 +2831,7 @@ function resetSmartKeysCorpus() {
            「绝对下标 × 一页宽」的轨道格上，切页时那一行不动。裁切必须挂在不动的取景框上，
            挂到会动的里层就等于把滑进来的那一页整片裁没了。
            这一层故意**没有 `:style`**：transform / 过渡 / 撑高全归 JS，Vue 碰不到。 -->
+      <div ref="panesScrollEl" class="settings-panes-scroll">
       <div class="settings-panes">
       <div
         ref="contentEl"
@@ -4563,6 +4575,8 @@ function resetSmartKeysCorpus() {
       </div>
       <!-- 取景框（`.settings-panes`）：上面那行收的是整排页，这行收的是不动的外框 -->
       </div>
+      </div>
+    </div>
     </div>
 
     <!-- 卸载确认：AppDialog 外壳（不用 window.confirm，见 FileExplorer.requestDelete）。
@@ -4699,20 +4713,7 @@ function resetSmartKeysCorpus() {
 .settings-view {
   position: absolute;
   inset: 0;
-  overflow-y: auto;
-  /* 横滑翻页时 `.settings-content` 会被 translate 到一侧，这一层的 overflow-x 本会跟着
-     变成 auto（只有 y 不是 visible 时，x 的 visible 按规范算成 auto），于是拖动中可能冒出
-     一条横向滚动条、内容也能被横向拖动。裁掉它，翻页的位移就只走 transform。 */
-  overflow-x: hidden;
-  /* 滚动条槽位常驻，且左右都留：内容居中（见 .settings-view__inner 的 margin-inline: auto）
-     靠的是「内容盒宽度」，而原生滚动条一出现就从右边挖掉 11px（base.css 的 ::-webkit-scrollbar），
-     内容盒于是变窄、居中的块跟着左移 5.5px。分类之间内容长短不同，滚动条时有时无 ——
-     观感就是「切一栏、内容整体挪一下」。both-edges 让两边对称预留，居中不再受滚动条影响。
-     覆盖式滚动条的环境里它不占位（gutter 为 0），照样是对称的。 */
-  scrollbar-gutter: stable both-edges;
-  /* 单列顶栏（2026-12-06）：上内边距归 0，目录吸顶时贴住滚动容器上沿，
-     滚动正文从它背后穿过也不会露出 4px 的缝。 */
-  padding: 0 0 18px;
+  overflow: hidden;
   /* 「目录 / 内容」默认单列，编辑区够宽时再升级成两栏。宽度判断交给容器查询：
      设置视图活在编辑区里，它的宽度只是编辑区宽度的一部分，拿视口 media query 当代理是错的。
      写成「默认单列 + min-width 升级」而不是「默认两栏 + max-width 降级」：不支持容器查询的
@@ -4721,17 +4722,47 @@ function resetSmartKeysCorpus() {
   container-name: settings;
 }
 
-/* 目录 + 内容：默认单列（目录在上、内容在下）。
+.settings-scroll {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  touch-action: pan-y;
+  overscroll-behavior-x: contain;
+}
+
+/* 目录 + 内容：默认单列（目录静态固定在上、下方 `.settings-panes-scroll` 独立滚动）。
    够宽时由文件末尾的 @container settings (min-width: 35rem) 升级成「左栏目录 + 右栏内容」。
    max-width 只是上限，还要 width: 100% + 横向 auto 边距才居中 ——
    少了后两条，编辑区比 880px 宽时整块会一直贴在左边（2026-10-27）。 */
 .settings-view__inner {
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 0;
   width: 100%;
   max-width: 880px;
   margin-inline: auto;
+  overflow: hidden;
+}
+
+.settings-panes-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  /* 横滑翻页时 `.settings-content` 会被 translate 到一侧，这一层的 overflow-x 本会跟着
+     变成 auto（只有 y 不是 visible 时，x 的 visible 按规范算成 auto），于是拖动中可能冒出
+     一条横向滚动条、内容也能被横向拖动。裁掉它，翻页的位移就只走 transform。 */
+  overflow-x: hidden;
+  /* 滚动条槽位常驻，且左右都留：内容居中靠的是「内容盒宽度」，而原生滚动条一出现就从右边
+     挖掉 11px（base.css 的 ::-webkit-scrollbar），内容盒于是变窄、居中的块跟着左移 5.5px。
+     both-edges 让两边对称预留，居中不再受滚动条影响。 */
+  scrollbar-gutter: stable both-edges;
+  padding: 0 0 18px;
+  touch-action: pan-y;
+  overscroll-behavior-x: contain;
 }
 
 /* 取景框：横滑的「整排」外面那层不动的框，横滑时看不见的邻页由它裁掉。
@@ -4845,11 +4876,9 @@ function resetSmartKeysCorpus() {
 }
 
 .settings-nav {
-  /* 窄屏顶栏：目录整条吸在设置滚动容器顶部，隐藏原生横向滚动条。
-     背景取编辑区实底，滚动的正文从下面穿过时不透字；z-index 只压在正文之上，
-     不碰取景框 / 轨道的定位与裁切。 */
-  position: sticky;
-  top: 0;
+  /* 窄屏顶栏：目录静态固定在滚动正文上方（不再挂 sticky 在滚动容器内），
+     紧贴编辑器页签栏下沿，彻底避免移动端合成层滚动时目录上方出现亚像素透字缝隙。 */
+  position: relative;
   z-index: 2;
   display: flex;
   flex-direction: row;
@@ -4858,6 +4887,7 @@ function resetSmartKeysCorpus() {
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
+  touch-action: pan-x;
   padding: 8px 24px;
   background: var(--bg-editor-pane);
   border-bottom: 1px solid var(--border-divider);
@@ -4921,10 +4951,34 @@ function resetSmartKeysCorpus() {
    阈值写成 rem：全局缩放后目录与内容都会变大，需要更早翻回竖排。
    用 min-width 做升级而非 max-width 降级——不支持容器查询的浏览器会一直用上面那套单列，见 .settings-view 的注释。 */
 @container settings (min-width: 35rem) {
+  .settings-scroll {
+    display: block;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-gutter: stable both-edges;
+    padding: 0 0 18px;
+    touch-action: auto;
+    overscroll-behavior-x: auto;
+  }
+
   .settings-view__inner {
+    flex: none;
+    min-height: 0;
     flex-direction: row;
     align-items: flex-start;
     gap: 0;
+    overflow: visible;
+  }
+
+  .settings-panes-scroll {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 660px;
+    overflow: visible;
+    scrollbar-gutter: auto;
+    padding: 0;
+    touch-action: auto;
+    overscroll-behavior-x: auto;
   }
 
   .settings-nav {
@@ -4935,6 +4989,7 @@ function resetSmartKeysCorpus() {
     width: 176px;
     max-width: none;
     overflow: visible;
+    touch-action: auto;
     padding: 16px 12px 16px 16px;
     /* 宽屏目录是左栏静态列表，吸顶条那套底色 / 下边线只属于窄屏 */
     background: transparent;
