@@ -3380,14 +3380,17 @@ html .nfw-move__list .tree-item__row.is-selected {
 }
 
 /* 触控密度：行高 / 字号 / 输入框字号由共用 file-tree.css 按 --tree-row-h / --font-size-* 消费；
-   这里只补触屏输入框的高度与 16px 防缩放，以及粗指针下保留工作台的蓝色选中框。 */
+   这里把输入框收紧至 26px（在 30px 行高内上下各留 2px 呼吸），且重命名态撤掉整行的蓝色外框，
+   避免行级选中框（1.5px inset）与输入框自身蓝色描边（1px solid）重叠打架。 */
 .nfw-scrim.is-coarse .tree-item__input,
 .nfw-scrim.is-coarse .create-row__input {
-  height: 30px;
+  box-sizing: border-box;
+  height: 26px;
+  line-height: 24px;
   font-size: max(16px, var(--font-size-input, 16px));
 }
 
-html[data-input='coarse'] .nfw-tree .tree-item__row.is-selected,
+html[data-input='coarse'] .nfw-tree .tree-item__row.is-selected:not(.is-renaming),
 html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   box-shadow: inset 0 0 0 1.5px var(--accent);
 }

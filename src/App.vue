@@ -3334,6 +3334,7 @@ onBeforeUnmount(() => {
         :panel-position="panelPosition"
         @select="selectSidebarPanel"
         @close-panel="closeDrawerForActivityMenu"
+        @run-tests="runAll"
       />
 
       <!-- 底部横跨态评测岛（desktop-wide）：升格为工作区最外层、横跨侧栏与编辑区全宽。

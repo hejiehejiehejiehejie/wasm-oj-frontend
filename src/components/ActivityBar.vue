@@ -57,7 +57,44 @@ const props = defineProps({
    */
   panelPosition: { type: String, default: 'left' },
 })
-const emit = defineEmits(['select', 'close-panel'])
+const emit = defineEmits(['select', 'close-panel', 'run-tests'])
+
+const TESTS_LONG_PRESS_MS = 450
+const TESTS_LONG_PRESS_SLOP = 10
+
+let testsPress = null
+let swallowTestsClick = false
+
+function clearTestsPress() {
+  if (!testsPress) return
+  window.clearTimeout(testsPress.timer)
+  window.removeEventListener('pointermove', onTestsPressMove)
+  window.removeEventListener('pointerup', clearTestsPress)
+  window.removeEventListener('pointercancel', clearTestsPress)
+  testsPress = null
+}
+
+function onTestsPressMove(event) {
+  if (!testsPress) return
+  if (
+    Math.abs(event.clientX - testsPress.x) > TESTS_LONG_PRESS_SLOP ||
+    Math.abs(event.clientY - testsPress.y) > TESTS_LONG_PRESS_SLOP
+  ) {
+    clearTestsPress()
+  }
+}
+
+function fireTestsLongPress() {
+  if (!testsPress) return
+  clearTestsPress()
+  swallowTestsClick = true
+  try {
+    navigator.vibrate?.(15)
+  } catch {
+    /* 部分浏览器无 vibrate 或非手势限制，忽略 */
+  }
+  emit('run-tests')
+}
 
 /**
  * 「评测」格是拖出口（2026-11-19 用户口径：去掉「在编辑区打开」按钮，拖它进编辑区
@@ -66,15 +103,41 @@ const emit = defineEmits(['select', 'close-panel'])
  * 外置态（`detached`，评测岛已经在编辑区）不再起手拖：那颗格子的点按语义已经
  * 变成「把评测收回来」（App 的 selectSidebarPanel → Sidebar.showPanel 走同一条），
  * 再拖只会走一遍「发现岛已开着 → 把侧栏翻回文件」的空动作。
+ *
+ * mobile 模式下长按「评测」按钮（450ms）直接触发运行全部样例。
  */
 function onPanelPointerDown(event, panel) {
-  if (layoutMode.value !== 'desktop-wide') return
+  swallowTestsClick = false
+  clearTestsPress()
   if (panel.blocked) return
-  if (panel.id === 'tests' && !panel.detached) beginTestsPaneDrag(event, 'sidebar')
+  if (layoutMode.value === 'desktop-wide') {
+    if (panel.id === 'tests' && !panel.detached) beginTestsPaneDrag(event, 'sidebar')
+    return
+  }
+  if (layoutMode.value === 'mobile' && panel.id === 'tests' && event.button === 0) {
+    testsPress = {
+      x: event.clientX,
+      y: event.clientY,
+      timer: window.setTimeout(fireTestsLongPress, TESTS_LONG_PRESS_MS),
+    }
+    window.addEventListener('pointermove', onTestsPressMove)
+    window.addEventListener('pointerup', clearTestsPress)
+    window.addEventListener('pointercancel', clearTestsPress)
+  }
+}
+
+function onPanelContextMenu(event, panel) {
+  if (layoutMode.value === 'mobile' && panel.id === 'tests') {
+    event.preventDefault()
+  }
 }
 
 function onPanelClick(id, panel) {
   if (panel?.blocked) return
+  if (id === 'tests' && swallowTestsClick) {
+    swallowTestsClick = false
+    return
+  }
   if (consumeTestsPaneDragClick()) return
   emit('select', id)
 }
@@ -199,12 +262,15 @@ watch(() => props.panelPosition, reanchorMenus, { flush: 'post' })
 // 同上，只是触发源换成软键盘：窄屏收起键盘时 `.app` 按 `--vvh` / `--vv-top` 重排，
 // 贴底那一簇按钮整块上下挪，而菜单是 body 上的 fixed 浮层 —— 重量一遍按钮，它才跟得上。
 // （理由展开见 SidebarSwitcher 同名那条与 useMobileKeyboard 头部。）
-onBeforeUnmount(
-  onViewportChange(() => {
-    // 延后一帧再量：这条通知是同步发出来的，键盘态落到类名、再落到布局还要一帧
-    requestAnimationFrame(reanchorMenus)
-  }),
-)
+const unwatchViewport = onViewportChange(() => {
+  // 延后一帧再量：这条通知是同步发出来的，键盘态落到类名、再落到布局还要一帧
+  requestAnimationFrame(reanchorMenus)
+})
+
+onBeforeUnmount(() => {
+  clearTestsPress()
+  unwatchViewport()
+})
 
 // ------------------------------------------------------------ 右键菜单（2026-10-22 加）
 /**
@@ -325,6 +391,7 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
         :aria-pressed="panel.active"
         :aria-current="isMobile && (panel.id === 'explorer' || panel.id === 'code' || panel.id === 'tests') && panel.active ? 'page' : undefined"
         @pointerdown="onPanelPointerDown($event, panel)"
+        @contextmenu="onPanelContextMenu($event, panel)"
         @click="onPanelClick(panel.id, panel)"
       >
         <!-- 手机端选中态的内缩胶囊底（2026-12-17「无框落底布」）：桌面 display: none，
@@ -701,6 +768,9 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .activity-bar__pill {

@@ -906,7 +906,7 @@ function onWorkbenchListKeyDown(event) {
               :disabled="running"
               @click.stop="removeCaseById(item.id)"
             >
-              <AppIcon name="close" :size="isMobile ? 13 : 9" :stroke-width="2" />
+              <AppIcon name="close" :size="isMobile ? 11 : 9" :stroke-width="2" />
             </button>
           </AppTooltip>
         </div>
@@ -1903,12 +1903,12 @@ function onWorkbenchListKeyDown(event) {
 }
 
 :where(html[data-layout='mobile']) .case-tabs .tab__close {
-  top: 50%;
-  right: 3px;
-  transform: translateY(-50%);
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  top: 1px;
+  right: 2px;
+  transform: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
 }
 
 :where(html[data-layout='mobile']) .case-tabs .tab-add {
