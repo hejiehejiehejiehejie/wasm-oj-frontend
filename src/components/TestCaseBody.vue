@@ -946,9 +946,8 @@ defineExpose({ syncHeight })
 
 .field__count {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   color: var(--text-faint);
-  opacity: 0.7;
   white-space: nowrap;
 }
 

@@ -42,7 +42,7 @@ export const THEMES = [
     id: 'midnight',
     scheme: 'dark',
     labelKey: 'settings.option.themeMidnight',
-    swatch: ['#14161d', '#1c1f2b', '#2273b5', '#ccd3e1'],
+    swatch: ['#181b21', '#202430', '#2273b5', '#ccd3e1'],
   },
   {
     id: 'oled',
@@ -72,7 +72,7 @@ export const THEMES = [
     id: 'forest',
     scheme: 'dark',
     labelKey: 'settings.option.themeForest',
-    swatch: ['#151b17', '#1d2620', '#1f7a52', '#cfdcd2'],
+    swatch: ['#161f19', '#1f2923', '#1f7a52', '#cfdcd2'],
   },
   {
     id: 'contrast',

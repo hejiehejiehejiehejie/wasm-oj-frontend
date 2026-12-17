@@ -735,7 +735,7 @@ watch(
   background: var(--accent-face);
   color: var(--accent-text);
   font-family: var(--ui-font);
-  font-size: 9.5px;
+  font-size: var(--font-size-badge);
   font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 15px;
@@ -757,7 +757,7 @@ watch(
   margin-left: 4px;
   color: var(--text-faint);
   font-family: var(--ui-font);
-  font-size: 10px;
+  font-size: var(--font-size-badge);
 }
 
 /* 题格：主数字与副文字同一行，窄列也放得下；颜色只落在主数字上 */
@@ -802,7 +802,7 @@ watch(
 .cf-table__foot-label,
 .cf-table__foot-tried {
   display: block;
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   line-height: 1.35;
 }
 

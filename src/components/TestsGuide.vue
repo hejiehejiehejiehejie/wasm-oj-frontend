@@ -561,7 +561,7 @@ onBeforeUnmount(() => {
   padding: calc(6px * var(--menu-scale) * 2)
     calc((var(--menu-item-pad-x) + var(--menu-pad-x)) * var(--menu-scale));
   border: none;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   background: var(--menu-bg);
   backdrop-filter: var(--menu-backdrop);
   box-shadow: var(--menu-shadow);
@@ -720,7 +720,7 @@ onBeforeUnmount(() => {
   height: 24px;
   padding: 0 calc(6px * var(--menu-scale));
   border: none;
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   background: transparent;
   color: var(--menu-muted);
   font-family: var(--ui-font);
@@ -742,7 +742,7 @@ onBeforeUnmount(() => {
   height: 24px;
   padding: 0 calc(8px * var(--menu-scale));
   border: none;
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   background: transparent;
   color: var(--accent);
   font-family: var(--ui-font);

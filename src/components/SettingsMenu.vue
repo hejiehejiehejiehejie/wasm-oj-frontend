@@ -1560,7 +1560,7 @@ function runNarrowComp(item) {
   background: var(--menu-bg);
   /* 无 border、也不画内环：轮廓靠 --menu-shadow 首层那道虚化发丝影 */
   border: none;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   box-shadow: var(--menu-shadow);
   backdrop-filter: var(--menu-backdrop);
   visibility: hidden;
@@ -1642,7 +1642,7 @@ function runNarrowComp(item) {
   padding: calc(6px * var(--menu-scale)) calc(var(--menu-item-pad-x) * var(--menu-scale));
   background: transparent;
   border: none;
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   color: var(--menu-text);
   font-family: var(--font-sans, system-ui);
   font-size: calc(13px * var(--menu-scale));
@@ -1816,7 +1816,7 @@ function runNarrowComp(item) {
      所以「两级同色分不开」这件事其实没发生；收束影只负责中间那 5 个色阶的过渡。
      把首层从 .8 提到 1.0 只多 2 个色阶（19 → 17），不值得为它单独开一条规则。 */
   border: none;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   box-shadow: var(--menu-shadow);
   backdrop-filter: var(--menu-backdrop);
   /* 量好之前藏着（与一级的 --ready 同一套路）：fixed 元素还没有 left / top 时落在
@@ -1854,7 +1854,7 @@ function runNarrowComp(item) {
   min-height: calc(24px * var(--menu-scale));
   padding: calc(3px * var(--menu-scale)) calc(4px * var(--menu-scale));
   border: 1px solid var(--menu-border);
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   background: transparent;
   color: var(--menu-text);
   font: inherit;
@@ -1940,7 +1940,7 @@ function runNarrowComp(item) {
   width: 100%;
   padding: calc(5px * var(--menu-scale)) calc(8px * var(--menu-scale));
   border: 1px solid var(--border);
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   background: var(--bg-control);
   color: var(--text);
   font-family: var(--font-sans, system-ui);
@@ -1994,7 +1994,7 @@ function runNarrowComp(item) {
   flex: 0 0 auto;
   color: var(--menu-muted);
   font-family: var(--mono-font);
-  font-size: calc(10px * var(--menu-scale));
+  font-size: var(--font-size-badge);
 }
 
 .settings-menu__actions {
@@ -2014,7 +2014,7 @@ function runNarrowComp(item) {
   height: calc(26px * var(--menu-scale));
   padding: 0 calc(10px * var(--menu-scale));
   border: 1px solid var(--border);
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   background: var(--bg-control);
   color: var(--text);
   font-family: inherit;
@@ -2092,7 +2092,7 @@ function runNarrowComp(item) {
   height: calc(22px * var(--menu-scale));
   padding: 0 calc(8px * var(--menu-scale));
   border: 1px solid var(--menu-border);
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   background: var(--bg-control);
   color: var(--text);
   font-family: inherit;
@@ -2204,15 +2204,15 @@ function runNarrowComp(item) {
   top: auto;
   /* 左右各留 --workspace-pad：不再是「贴死屏幕边、只有上缘圆角」的面板 */
   right: var(--workspace-pad);
-  /* 浮层打开时底栏保持可见（2026-12-17 改回）：下沿让开 48px 贴底通栏 + 安全区，
+  /* 浮层打开时底栏保持可见（2026-12-17 改回）：下沿让开 52px 贴底通栏 + 安全区，
      再留一道 --workspace-pad，悬浮岛落在通栏正上方。 */
-  bottom: calc(48px + env(safe-area-inset-bottom, 0px) + var(--workspace-pad));
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px) + var(--workspace-pad));
   left: var(--workspace-pad);
   width: auto;
   min-width: 0;
   max-width: none;
   /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕（上沿让 --workspace-pad、下沿让通栏 + 安全区） */
-  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom, 0px) - 48px);
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom, 0px) - 52px);
   /* 四周统一 14px（结构 1）：三段都贴同一条 14px 内衬基准线，左右不再单独 16。 */
   padding: 14px;
   /* 纵列布局：组件区 / 顶行 / 色片条 / 两行步进 / 全部设置 依次往下排 */
@@ -2246,7 +2246,7 @@ function runNarrowComp(item) {
   top: calc(var(--workspace-pad) + env(safe-area-inset-top));
   bottom: auto;
   max-height: calc(
-    100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top) - env(safe-area-inset-bottom, 0px) - 48px
+    100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top) - env(safe-area-inset-bottom, 0px) - 52px
   );
 }
 

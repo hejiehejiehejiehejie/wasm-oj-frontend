@@ -980,7 +980,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
   padding: 0;
   border: 0;
   border-radius: 6px;
-  background: color-mix(in srgb, var(--text) 4%, transparent);
+  background: color-mix(in srgb, var(--text) 6.5%, transparent);
   color: var(--text-dim);
   font: inherit;
   cursor: pointer;
@@ -1015,7 +1015,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
 
 /* 哑光平铺语义底色（与展开态页签一致：无边框、无光晕） */
 .tests-rail__case[data-tone] {
-  background: color-mix(in srgb, var(--tone) 12%, transparent);
+  background: color-mix(in srgb, var(--tone) 15%, transparent);
 }
 
 /* 单行形态：5px 实色状态点 + 序号并排居中，彻底去掉双行微字 */
@@ -1245,12 +1245,12 @@ onBeforeUnmount(() => railObserver?.disconnect())
 /* 扁平纯平键帽（2026-11-21 用户方案一）：零阴影，只用极轻平铺底色区分 */
 .tests-rail.is-vertical .tests-rail__case {
   box-shadow: none;
-  background: color-mix(in srgb, var(--text) 5%, transparent);
+  background: color-mix(in srgb, var(--text) 7.5%, transparent);
 }
 
 .tests-rail.is-vertical .tests-rail__case[data-tone] {
   box-shadow: none;
-  background: color-mix(in srgb, var(--tone) 11%, transparent);
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
 }
 
 
@@ -1311,7 +1311,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
 .tests-pane.is-narrow-bottom {
   --pane-px: 10px;
   --head-h: 36px;
-  border-radius: var(--radius-island, 10px);
+  border-radius: var(--island-radius);
   box-shadow: 0 -2px 14px rgba(0, 0, 0, 0.16);
 }
 
@@ -1352,7 +1352,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
    顶部直接展示样例标签轨，底部保留紧凑的 .panel__foot（状态指示、[运行]、[运行全部]）。 */
 .tests-pane.is-mobile-fullscreen {
   --pane-px: 12px;
-  --head-h: 40px;
+  --head-h: 44px;
   width: 100%;
   height: 100%;
   box-sizing: border-box;
@@ -1374,6 +1374,9 @@ onBeforeUnmount(() => railObserver?.disconnect())
 }
 
 .tests-pane.is-mobile-fullscreen .tests-pane__head {
+  height: auto;
+  min-height: var(--head-h);
+  padding: 8px var(--pane-px) 4px;
   cursor: default;
   touch-action: auto;
 }

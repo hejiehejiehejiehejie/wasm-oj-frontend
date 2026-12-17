@@ -1661,7 +1661,7 @@ defineExpose({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--font-size-caption);
   line-height: 18px;
 }
 

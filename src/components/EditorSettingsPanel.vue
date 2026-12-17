@@ -5095,7 +5095,7 @@ function resetSmartKeysCorpus() {
   border-radius: 4px;
   background: var(--bg-control);
   color: var(--text-dim);
-  font-size: 9px;
+  font-size: var(--font-size-badge);
   line-height: 1.5;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -6514,7 +6514,7 @@ a.download-button {
   margin-top: 2px;
   border-radius: 50%;
   background: var(--bg-control);
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   font-variant-numeric: tabular-nums;
   color: var(--text-dim);
 }

@@ -379,14 +379,14 @@ watch(ready, (shown) => {
      而是一块浮在编辑区之上的岛 —— 四条边都看得见，四角都是同一档圆角。 */
   right: var(--workspace-pad);
   /* 浮层打开时底栏保持可见（2026-12-17 改回，与 SettingsMenu 孪生段同步）：下沿让开
-     48px 贴底通栏 + 安全区，再留一道 --workspace-pad，悬浮岛落在通栏正上方。 */
-  bottom: calc(48px + env(safe-area-inset-bottom, 0px) + var(--workspace-pad));
+     52px 贴底通栏 + 安全区，再留一道 --workspace-pad，悬浮岛落在通栏正上方。 */
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px) + var(--workspace-pad));
   left: var(--workspace-pad);
   width: auto;
   min-width: 0;
   max-width: none;
   /* 兜底：Sheet 自己纵向滚动，绝不顶出屏幕 */
-  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom, 0px) - 48px);
+  max-height: calc(100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-bottom, 0px) - 52px);
   /* 四周统一 12px（2026-12-11 Step 2.9）：顶栏删掉之后这里是**唯一**一层内衬，
      上下左右必须同值 —— 上一版是「横向 12 / 底部 8」加一条 40px 抬头，抬头一走，
      2px 的不对称会被读成「面板没对齐」。12 仍是文件树那条 12px 基准线。 */
@@ -437,7 +437,7 @@ watch(ready, (shown) => {
   top: calc(var(--workspace-pad) + env(safe-area-inset-top));
   bottom: auto;
   max-height: calc(
-    100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top) - env(safe-area-inset-bottom, 0px) - 48px
+    100dvh - var(--workspace-pad) * 2 - env(safe-area-inset-top) - env(safe-area-inset-bottom, 0px) - 52px
   );
 }
 

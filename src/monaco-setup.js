@@ -39,23 +39,23 @@ monaco.editor.defineTheme('dark', {
   inherit: true,
   rules: [],
   colors: {
-    'editor.background': '#111113',
-    'editorGutter.background': '#111113',
-    'minimap.background': '#111113',
+    'editor.background': '#131316',
+    'editorGutter.background': '#131316',
+    'minimap.background': '#131316',
     // 光标所在行：整行铺底色，不要 2px 方框（Monaco 的 current-line-exact 装饰会同时画
     // 背景（lineHighlightBackground）和边框（lineHighlightBorder），两色取同一个值就只剩
-    // 一条干净的色带）。底色取深色第 4 阶暗灰 #151518（与 --bg-card / 面板头同值）：
-    // 比内芯 #111113 亮约 6 阶，明显但不算跳。
+    // 一条干净的色带）。底色取 #18181c（与 base.css --bg-card / 面板头同值）：
+    // 比内芯 #131316 亮约 5~6 阶，明显但不算跳。
     // 注意**不能**省略 —— 省略会退回注册表默认值（背景透明 + 边框 #282828），又变回那个灰框。
     // 浅色主题同理，见下面 light 主题的注释。
-    'editor.lineHighlightBackground': '#151518',
-    'editor.lineHighlightBorder': '#151518',
+    'editor.lineHighlightBackground': '#18181c',
+    'editor.lineHighlightBorder': '#18181c',
     // 行号。默认值（#858585，光标那一行再自动提亮到 #c6c6c6）跟正文灰得很近，
     // 一栏数字在左边一直是「满格」的，读代码时视线容易被它拉过去。这里整体压暗一档，
     // 让行号退成参考信息：普通行取 --text-faint，光标那一行取 --text-dim（仍保留
     // Monaco 固有的「当前行行号更亮」层级，只是两档都往下走了一格）。
     // 只影响代码文件 —— .md 的行号被 lineNumbers: 'md-off' 收掉了，看不见。
-    'editorLineNumber.foreground': '#7c7c82',
+    'editorLineNumber.foreground': '#84848a',
     'editorLineNumber.activeForeground': '#a0a0a5',
     // 括号对的引导线：光标所在那一层的竖线 + 上下横线（见 indentGuides 的
     // .vertical / .horizontal-top / .horizontal-bottom）。这三项不配的话 Monaco 会兜底
@@ -172,18 +172,18 @@ monaco.editor.defineTheme('light', {
 })
 
 // 午夜蓝：与深色主题同一套 vs-dark 基色，只把内芯 / 行高亮 / 行号换成午夜蓝那支调色板
-// （值必须与 base.css 的 :root[data-theme='midnight'] 对齐：--bg-editor-pane #131518、
-//  --bg-card #1c1f2b、--text-faint #6b7488、--text-dim #98a3b8）。
+// （值必须与 base.css 的 :root[data-theme='midnight'] 对齐：--bg-editor-pane #181b21、
+//  --bg-card #202430、--text-faint #6b7488、--text-dim #98a3b8）。
 monaco.editor.defineTheme('midnight', {
   base: 'vs-dark',
   inherit: true,
   rules: [],
   colors: {
-    'editor.background': '#131518',
-    'editorGutter.background': '#131518',
-    'minimap.background': '#131518',
-    'editor.lineHighlightBackground': '#1c1f2b',
-    'editor.lineHighlightBorder': '#1c1f2b',
+    'editor.background': '#181b21',
+    'editorGutter.background': '#181b21',
+    'minimap.background': '#181b21',
+    'editor.lineHighlightBackground': '#202430',
+    'editor.lineHighlightBorder': '#202430',
     'editorLineNumber.foreground': '#6b7488',
     'editorLineNumber.activeForeground': '#98a3b8',
     // 同深色主题：不配会退回括号色原色，一条竖线拉满饱和太抢眼
@@ -294,17 +294,17 @@ monaco.editor.defineTheme('dusk', {
   },
 })
 
-// 深林墨绿：同上，内芯 #131b16（07:03 等高岛模型）、行高亮 --bg-card #1d2620
+// 深林墨绿：同上，内芯 #161f19、行高亮 --bg-card #1f2923
 monaco.editor.defineTheme('forest', {
   base: 'vs-dark',
   inherit: true,
   rules: [],
   colors: {
-    'editor.background': '#131b16',
-    'editorGutter.background': '#131b16',
-    'minimap.background': '#131b16',
-    'editor.lineHighlightBackground': '#1d2620',
-    'editor.lineHighlightBorder': '#1d2620',
+    'editor.background': '#161f19',
+    'editorGutter.background': '#161f19',
+    'minimap.background': '#161f19',
+    'editor.lineHighlightBackground': '#1f2923',
+    'editor.lineHighlightBorder': '#1f2923',
     'editorLineNumber.foreground': '#6d7d72',
     'editorLineNumber.activeForeground': '#93a398',
     'editorBracketPairGuide.activeBackground1': '#FFD700B3',

@@ -106,8 +106,16 @@ function narrowLabel(panel) {
 const ICON_SIZE = 23 // 24 网格 + 描边 2 → 视觉墨迹 ≈ (20 + 2) / 24 × 23 ≈ 21px
 const ICON_STROKE = 2 // Lucide 官方描边宽度（viewBox 单位）
 const ICON_CODEFORCES_SIZE = 24.5
+const MOBILE_ICON_SIZE = 24
+const MOBILE_ICON_STROKE = 2.05 // 24×24 viewBox 下 1:1 渲染线宽 = 2.05px
 
 function iconOptics(name) {
+  if (isMobile.value) {
+    return {
+      size: MOBILE_ICON_SIZE,
+      strokeWidth: MOBILE_ICON_STROKE,
+    }
+  }
   return {
     size: name === 'codeforces' ? ICON_CODEFORCES_SIZE : ICON_SIZE,
     strokeWidth: ICON_STROKE,
@@ -332,8 +340,9 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
             aria-hidden="true"
           ></span>
         </span>
-        <!-- 手机端胶囊里的短标签（「文件 / 评测」）：桌面 display:none。
-             aria-label 仍是全称（无障碍读法不变），这颗 span aria-hidden。 -->
+        <!-- 手机端选中态：激活图标正下方 3px 柔白指示圆点（桌面不渲染） -->
+        <span v-if="isMobile" class="activity-bar__active-dot" aria-hidden="true"></span>
+        <!-- 手机端短标签隐藏但保留结构；桌面亦 display: none -->
         <span class="activity-bar__label" aria-hidden="true">{{ narrowLabel(panel) }}</span>
       </button>
 
@@ -399,19 +408,18 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
           v-bind="iconOptics('gear')"
           :style="gearSpinStyle"
         />
-        <!-- 窄屏的「···」：横向三点（自己画的实心圆点，Lucide 的 more-horizontal
-             也是这个读法）。17×17 与胶囊里其它图标同档。桌面 display:none。 -->
+        <!-- 窄屏的「···」：横向三点（20×20，弱化色 --text-faint）。桌面 display:none。 -->
         <svg
           class="activity-bar__dots"
           viewBox="0 0 24 24"
-          width="17"
-          height="17"
+          width="20"
+          height="20"
           fill="currentColor"
           aria-hidden="true"
         >
-          <circle cx="5" cy="12" r="2.2" />
-          <circle cx="12" cy="12" r="2.2" />
-          <circle cx="19" cy="12" r="2.2" />
+          <circle cx="5" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="19" cy="12" r="2" />
         </svg>
       </button>
 
@@ -636,12 +644,13 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   color: var(--text-faint);
 }
 
-/* 窄屏：常态提回 --text-dim（2026-12-12 方案 C）。横排图标栏现在铺着 --bg-sidebar-solid
-   的实底岛托，再压一档 faint 就「发灰发闷」—— 竖排那套「压暗不扎眼」的校准是按
-   透明地面调的，底一实就得提回来。浅色主题本来就是 dim（基础规则），这条对它是
-   无操作；深色主题从 faint 提到 dim，恰好一档。放这条之后：同特异性 (0,1,0)+scoped，
-   源码顺序压过上面的深色 faint 规则；下面的 is-active（提亮 + 浅底锚点）又压过它。 */
+/* 窄屏：右侧「···」保持偏弱的 --text-faint；中间三枚主视图未选中提亮至 --text-dim，
+   确保纯黑底布下线条清晰饱满，激活 / 按压态提亮到 --text。 */
 :where(html[data-layout='mobile']) .activity-bar__item {
+  color: var(--text-faint);
+}
+
+:where(html[data-layout='mobile']) .activity-bar__group--panels .activity-bar__item {
   color: var(--text-dim);
 }
 
@@ -659,22 +668,36 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 
 /* ------------------------------------- 手机端贴底通栏按钮（LAYOUT_SPEC §4.1）
 
-   图标栏本体在 App.vue 里为外层纵向 Flex 底部的全宽 48px 贴底通栏（外壳透明、无顶线，
-   左右内边距与上方代码岛对齐）：文件 | 代码 | 评测 三格等分剩余宽度，末尾「···」固定 48px。
-   - 单按钮触控热区高度 48px（>= 44px，符合 WCAG 2.5.5），不换行、不溢出；
-   - 「代码 / 评测」为互斥平级主视图，选中态改为「按钮内缩的 8px 圆角胶囊 + 600 字重」，
-     不再画顶部强调条、也不铺顶满高度的直角底块（2026-12-17「无框落底布」）；
-   - 独立「组件」格整颗隐藏（--comp），组件入口并进「···」的合一底部 Sheet。 */
+   外层在 App.vue 为 3 列 Grid（1fr auto 1fr）透明落底布：
+   - --panels 居于中间列（grid-column: 2），3 枚纯图标主视图居中横排（间距 16px）；
+   - --tools 居于右侧列（grid-column: 3; justify-self: end），「···」贴右弱化排布；
+   - 全部 4 枚按钮保留 48px × 44px 隐形触控热区（>= 44px × 44px），不设块状高亮。 */
+:where(html[data-layout='mobile']) .activity-bar__group--panels {
+  grid-column: 2;
+  justify-self: center;
+  flex-direction: row;
+  align-items: center;
+  gap: 16px;
+}
+
+:where(html[data-layout='mobile']) .activity-bar__group--tools {
+  grid-column: 3;
+  justify-self: end;
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+}
+
 :where(html[data-layout='mobile']) .activity-bar__item {
-  flex: 1 1 0;
-  min-inline-size: 0;
-  inline-size: auto;
+  flex: 0 0 auto;
+  min-inline-size: 44px;
+  inline-size: 48px;
   min-block-size: 48px;
   block-size: 48px;
   margin: 0;
-  padding: 0 4px;
-  gap: 5px;
-  border-radius: 0;
+  padding: 0;
+  gap: 0;
+  border-radius: 6px;
   white-space: nowrap;
   cursor: pointer;
   touch-action: manipulation;
@@ -687,7 +710,7 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 :where(html[data-layout='mobile']) .activity-bar__pill {
   display: block;
   position: absolute;
-  inset: 5px 3px;
+  inset: 2px;
   border-radius: 8px;
   background: transparent;
   pointer-events: none;
@@ -696,7 +719,6 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 }
 
 :where(html[data-layout='mobile']) .activity-bar__icon-wrap,
-:where(html[data-layout='mobile']) .activity-bar__label,
 :where(html[data-layout='mobile']) .activity-bar__dots {
   position: relative;
   z-index: 1;
@@ -712,13 +734,11 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   display: none;
 }
 
-/* 「···」只装一颗 17px 图标，不必和三颗「图标 + 两字标签」的面板格平分：
-   固定 48px（与通栏同高，仍 >= 44px 触控热区），余下宽度由三颗面板格均分。 */
 :where(html[data-layout='mobile']) .activity-bar__item--menu {
-  flex: 0 0 48px;
-  min-inline-size: 0;
+  flex: 0 0 auto;
+  min-inline-size: 44px;
   inline-size: 48px;
-  padding: 0 4px;
+  padding: 0;
 }
 
 /* 独立「组件」格：手机端整颗不渲染（组件入口并进「···」的合一底部 Sheet）。 */
@@ -733,18 +753,29 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 :where(html[data-layout='mobile']) .activity-bar__item.is-active {
   min-block-size: 48px;
   block-size: 48px;
-  border-radius: 0;
+  border-radius: 6px;
   background: transparent;
   box-shadow: none;
   color: var(--text);
 }
 
-:where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__pill {
-  background: var(--case-chip-bg);
+:where(html[data-layout='mobile']) .activity-bar__active-dot {
+  position: absolute;
+  left: 50%;
+  bottom: 4px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--text);
+  opacity: 0;
+  transform: translateX(-50%) scale(0.6);
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
 }
 
-:where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__label {
-  font-weight: 600;
+:where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__active-dot {
+  opacity: 0.9;
+  transform: translateX(-50%) scale(1);
 }
 
 :where(html[data-layout='mobile']) .activity-bar__item:active {
@@ -763,18 +794,13 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
   }
 }
 
-/* 短标签：桌面永久隐藏；手机端随图标同行，12.5px / 500 / nowrap（不许折行）。 */
+/* 短标签：全端隐藏，无障碍读数由 button 的 aria-label / title 承担。 */
 .activity-bar__label {
   display: none;
 }
 
 :where(html[data-layout='mobile']) .activity-bar__label {
-  display: inline;
-  font-family: var(--font-sans, system-ui);
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
+  display: none;
 }
 
 /* 合一浮层（快捷设置 Sheet）打开时胶囊整条隐藏（2026-12-12 收口）：浮层自己铺满
@@ -794,21 +820,17 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 
 :where(html[data-layout='mobile']) .activity-bar__dots {
   display: block;
+  width: 20px;
+  height: 20px;
 }
 
-/* ------------------------------------- 窄屏图标光学（2026-12-12 全屏画布重构）
+/* ------------------------------------- 手机端图标光学（1:1 24px / 2.05 粗描边）
 
-   胶囊里三颗统一 17px：pill 的高度是 36，21px 墨迹（桌面竖栏的校准）在 pill 里
-   顶天立地 —— 17px 下 Lucide 的描边有效粗细 = 2 × 17/24 ≈ 1.42px，三枚统一变细。
-   「···」那份 svg 也是 17×17（width/height 属性 + 这条 CSS 双保险）。
-   （transform 不影响布局：svg 是 inline-flex 的居中子项，scale 向四周均匀外扩。） */
-:where(html[data-layout='mobile']) .activity-bar__item svg {
-  width: 17px;
-  height: 17px;
-}
-
-:where(html[data-layout='mobile']) .activity-bar__item[data-panel='tests'] svg {
-  transform: scale(1.08);
+   中间 3 枚主视图图标统一 24px × 24px（24×24 viewBox 下 1:1 渲染线宽 2.05px），
+   在 52px 底栏的 48px 按钮盒内上下居中。 */
+:where(html[data-layout='mobile']) .activity-bar__group--panels .activity-bar__item svg {
+  width: 24px;
+  height: 24px;
 }
 
 .activity-bar__icon-wrap {
@@ -830,11 +852,9 @@ const isMobile = computed(() => layoutMode.value === 'mobile')
 }
 
 :where(html[data-layout='mobile']) .activity-bar__dot {
+  top: 1px;
+  right: 0;
   box-shadow: 0 0 0 1.5px var(--canvas-bg);
-}
-
-:where(html[data-layout='mobile']) .activity-bar__item.is-active .activity-bar__dot {
-  box-shadow: 0 0 0 1.5px var(--case-chip-bg);
 }
 
 .activity-bar__dot[data-tone='passed'] {

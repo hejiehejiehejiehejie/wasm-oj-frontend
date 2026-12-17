@@ -622,7 +622,7 @@ async function confirmEntry() {
   margin-right: 5px;
   color: var(--accent-text);
   font-family: var(--ui-font);
-  font-size: 9.5px;
+  font-size: var(--font-size-badge);
   font-weight: 700;
   letter-spacing: 0.06em;
   vertical-align: 1px;

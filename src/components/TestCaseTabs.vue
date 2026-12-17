@@ -30,7 +30,10 @@ import {
 } from '../services/caseSummary.js'
 import { isTestsPaneDragInteractive } from '../services/testsPaneDrag.js'
 import { testsRail } from '../services/editorPanes.js'
+import { layoutMode } from '../services/shellSettings.js'
 import { locale, t } from '../i18n/index.js'
+
+const isMobile = computed(() => layoutMode.value === 'mobile')
 
 const props = defineProps({
   cases: { type: Array, required: true },
@@ -903,7 +906,7 @@ function onWorkbenchListKeyDown(event) {
               :disabled="running"
               @click.stop="removeCaseById(item.id)"
             >
-              <AppIcon name="close" :size="9" />
+              <AppIcon name="close" :size="isMobile ? 13 : 9" :stroke-width="2" />
             </button>
           </AppTooltip>
         </div>
@@ -918,7 +921,7 @@ function onWorkbenchListKeyDown(event) {
             :disabled="running || Boolean(runBlocked)"
             @click="requestAdd"
           >
-            <AppIcon name="plus" :size="14" />
+            <AppIcon name="plus" :size="isMobile ? 17 : 14" :stroke-width="2" />
           </button>
         </AppTooltip>
 
@@ -1318,9 +1321,7 @@ function onWorkbenchListKeyDown(event) {
    也染过一档判定色（color-mix 兑 --ok / --fail / --err），但那圈线正是这次被点名去掉的东西；
    别再补回来，也别改成 `outline` / `box-shadow` 的环，那是同一根线换了个画法。 */
 .tab.is-active {
-  /* 2026-11-30：选中胶囊再降一档亮度 —— 与未选中的透明底拉开层次，但不至于又变成一块亮砖。
-     只作用在样例页签上，不动全局 --case-chip-bg（文件树 / 左轨也吃那个 token）。 */
-  background: color-mix(in srgb, var(--case-chip-bg) 78%, transparent);
+  background: color-mix(in srgb, var(--case-chip-bg) 84%, transparent);
   color: var(--text);
 }
 
@@ -1736,7 +1737,7 @@ function onWorkbenchListKeyDown(event) {
 .case-tabs .tab.is-active[data-tone] {
   background: color-mix(
     in srgb,
-    color-mix(in srgb, var(--tab-tone) 5%, var(--case-chip-bg)) 78%,
+    color-mix(in srgb, var(--tab-tone) 8%, var(--case-chip-bg)) 84%,
     transparent
   );
 }
@@ -1848,14 +1849,72 @@ function onWorkbenchListKeyDown(event) {
   background: var(--bg-hover);
 }
 
-:where(html:not(.is-hoverable)) .case-tabs .tab__close {
-  opacity: 0.55;
+:where(html:not(.is-hoverable)) .case-tabs .tab-tip:has(> .tab.is-active) .tab__close:not(:disabled) {
+  opacity: 0.72;
   pointer-events: auto;
 }
 
 .case-tabs .tab__close:disabled {
   opacity: 0;
   pointer-events: none;
+}
+
+/* 手机端评测页顶部样例页签：仅同步文件页页签的 32px 高度、13px 字号与 × 垂直居中，
+   保留评测页原本的透明未选中 / --case-chip-bg 选中 / 水印 / 幽灵「+」视觉样式。 */
+:where(html[data-layout='mobile']) .case-tabs,
+:where(html[data-layout='mobile']) .case-tabs.is-vertical {
+  gap: 6px;
+  height: auto;
+  min-height: 32px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs__track {
+  gap: 6px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs .tab {
+  height: 32px;
+  padding: 0 28px 0 12px;
+  font-size: 13px;
+}
+
+:where(html[data-layout='mobile']):where(html:not(.is-hoverable)) .case-tabs .tab:not(.is-active) {
+  padding: 0 12px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs.is-label-tight .tab,
+:where(html[data-layout='mobile']) .case-tabs.is-label-num .tab {
+  padding: 0 26px 0 10px;
+}
+
+:where(html[data-layout='mobile']):where(html:not(.is-hoverable)) .case-tabs.is-label-tight .tab:not(.is-active),
+:where(html[data-layout='mobile']):where(html:not(.is-hoverable)) .case-tabs.is-label-num .tab:not(.is-active) {
+  padding: 0 10px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs .tab--measure {
+  height: 32px;
+  padding: 0 28px 0 12px;
+  font-size: 13px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs .tab--measure.is-measure-mid {
+  padding: 0 26px 0 10px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs .tab__close {
+  top: 50%;
+  right: 3px;
+  transform: translateY(-50%);
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+
+:where(html[data-layout='mobile']) .case-tabs .tab-add {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
 }
 
 /* -------------------------------------------------------------- 窄容器让步 */
@@ -1986,7 +2045,7 @@ function onWorkbenchListKeyDown(event) {
 }
 
 .workbench__elapsed-unit {
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   font-weight: 400;
   color: var(--text-faint);
 }
@@ -2071,7 +2130,7 @@ function onWorkbenchListKeyDown(event) {
 }
 
 :root[data-scheme='dark'] .case-row.is-active {
-  background: color-mix(in srgb, var(--text) 10%, transparent);
+  background: color-mix(in srgb, var(--text) 12%, transparent);
 }
 
 .case-row:focus-visible {

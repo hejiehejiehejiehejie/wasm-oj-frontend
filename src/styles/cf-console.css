@@ -252,7 +252,7 @@
   background: var(--ok-face);
   color: var(--ok);
   font-family: var(--mono-font);
-  font-size: 9px;
+  font-size: var(--font-size-badge);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   letter-spacing: 0.04em;

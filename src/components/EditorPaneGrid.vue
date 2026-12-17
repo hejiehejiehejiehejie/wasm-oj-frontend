@@ -1178,7 +1178,7 @@ defineExpose({
   /* 圆角裁切：样例滚到边沿时按岛形收口，不越出边框 */
   overflow: hidden;
   border: none;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   background: var(--bg-raised);
   /* Z=2 浮岛：面比下方代码亮半格负责定边，阴影沿用 --menu-shadow 的多层落影；
      不画白线 / inset 环（contrast 主题的 --menu-shadow 自带实灰环）。 */
@@ -1201,7 +1201,7 @@ defineExpose({
   z-index: 130;
   transform: translate(-50%, calc(-100% - 12px));
   padding: 5px 10px;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   background: var(--menu-bg);
   color: var(--menu-text);
   box-shadow: var(--menu-shadow);

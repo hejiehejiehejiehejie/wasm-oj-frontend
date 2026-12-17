@@ -2587,7 +2587,7 @@ function onTablistKeyDown(event) {
      注意 border: none 必须留着 —— 全局 button 样式带着边框，去掉会露出系统描边。 */
   border: none;
   color: var(--text-dim);
-  font-size: 12.5px;
+  font-size: var(--font-size-caption);
   cursor: pointer;
   /* --------------------------------------------------------- 触屏（2026-10-10 补）
      拖动排序在鼠标下能用、到真机上「长按半天没反应」，差的就是这三条 ——

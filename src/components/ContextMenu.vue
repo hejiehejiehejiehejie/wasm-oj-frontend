@@ -232,7 +232,7 @@ function select(item) {
      别因为「看不出边」就补回来：一旦写了 border，哪怕 4% 白，也会被框成一个盒子。
      内联控件（主题芯片 / 复制钮 / 输入框）仍用 --menu-border。 */
   border: none;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   box-shadow: var(--menu-shadow);
   /* 微毛玻璃（2026-11-18 加）：面是深 0.72 / 浅 0.80 的半透明，这层滤镜才看得出「底下还有东西」。
      对比度主题把 --menu-backdrop 设成 none 就把玻璃关掉。 */
@@ -307,7 +307,7 @@ function select(item) {
   border: none;
   /* 胶囊式悬停（2026-11-18 改，原为通栏方形 block）：4px × 系数，全站三档圆角里的 4px 那档。
      配容器左右 --menu-pad-x，悬停色块四周都不贴边。 */
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   color: var(--menu-text);
   font-family: var(--font-sans, system-ui);
   font-size: calc(13px * var(--menu-scale));

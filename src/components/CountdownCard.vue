@@ -733,7 +733,7 @@ onBeforeUnmount(() => {
   outline: none;
   border-radius: 6px;
   background: var(--bg-raised);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--shadow-float);
   /* 圆角边之外一律不画：解锁胶囊、缩放手柄再怎么变，都不会漏到边框外面 */
   overflow: hidden;
   color: var(--text);
@@ -744,7 +744,7 @@ onBeforeUnmount(() => {
 }
 
 :root[data-scheme='light'] .cd-card {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-float);
 }
 
 .cd-card.is-dragging {
@@ -782,11 +782,11 @@ onBeforeUnmount(() => {
   outline: none;
   border-radius: 6px;
   background: var(--bg-raised);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--shadow-float);
 }
 
 :root[data-scheme='light'] .cd-card.is-run-bar {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-float);
 }
 
 /* 锁定：让出底、描边与阴影，只剩环与读数 */
@@ -909,7 +909,7 @@ onBeforeUnmount(() => {
   border: none;
   outline: none;
   border-radius: 999px;
-  background: var(--bg-sidebar-solid);
+  background: var(--bg-raised);
   backdrop-filter: none;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }

@@ -2510,9 +2510,8 @@ defineExpose({ syncHeight })
 
 .card__body.is-mini .field__count {
   flex: 0 0 auto;
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   color: var(--text-faint);
-  opacity: 0.7;
   white-space: nowrap;
 }
 
@@ -2549,7 +2548,7 @@ defineExpose({ syncHeight })
   flex: 0 0 auto;
   padding: 1px 5px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   font-weight: 600;
   line-height: 1.3;
   color: var(--verdict-tone, var(--text-dim));

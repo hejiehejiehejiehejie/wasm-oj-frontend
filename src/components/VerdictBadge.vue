@@ -35,12 +35,15 @@ const props = defineProps({
   spinnerSize: { type: Number, default: 10 },
   /** 显式指定圆环尺寸（px）；未传时按 spinnerSize 落默认两档（页头 15 / 底栏 17） */
   size: { type: Number, default: null },
+  /** 显式指定 16×16 viewBox 内的描边线宽；未传时使用默认 RING_STROKE（1.65） */
+  strokeWidth: { type: Number, default: null },
 })
 
 const hasRatio = computed(() => props.passed !== null && props.passed !== undefined)
 
-/** 独立圆环尺寸（方案二）：支持调用方显式指定（如悬浮/折叠迷你岛 20px），默认页头 15 / 底栏 17 */
+/** 独立圆环尺寸（方案二）：支持调用方显式指定（如悬浮/折叠迷你岛 20px、手机端底栏 24px），默认页头 15 / 底栏 17 */
 const ringSize = computed(() => props.size ?? (props.spinnerSize <= 9 ? 15 : 17))
+const ringStroke = computed(() => props.strokeWidth ?? RING_STROKE)
 
 /** 结论过期态：琥珀虚线环，不画实色分段 */
 const isStale = computed(() => props.tone === 'warn' && props.passed === '?')
@@ -129,7 +132,7 @@ const srText = computed(() => {
     <LoadingSpinner
       v-if="tone === 'info'"
       :size="ringSize"
-      :stroke-width="RING_STROKE"
+      :stroke-width="ringStroke"
       class="verdict__spin"
     />
     <span
@@ -152,7 +155,7 @@ const srText = computed(() => {
           cx="8"
           cy="8"
           :r="RING_RADIUS"
-          :stroke-width="RING_STROKE"
+          :stroke-width="ringStroke"
         />
         <circle
           v-for="seg in arcSegments"
@@ -162,7 +165,7 @@ const srText = computed(() => {
           cx="8"
           cy="8"
           :r="RING_RADIUS"
-          :stroke-width="RING_STROKE"
+          :stroke-width="ringStroke"
           :stroke-linecap="seg.linecap"
           transform="rotate(-90 8 8)"
           :stroke-dasharray="seg.dasharray"

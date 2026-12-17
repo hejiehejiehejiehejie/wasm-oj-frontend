@@ -144,7 +144,7 @@ async function action(id) {
   background: var(--menu-bg);
   /* 不画 border，也不画内环：边缘靠 --menu-shadow 首层那道虚化发丝影（见 base.css 那段说明） */
   border: none;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--menu-radius);
   box-shadow: var(--menu-shadow);
   /* 与右键菜单同一层微毛玻璃；卡里那颗命名框自己是实底的，读字不受影响 */
   backdrop-filter: var(--menu-backdrop);
@@ -184,7 +184,7 @@ async function action(id) {
   padding: calc(7px * var(--menu-scale)) calc(10px * var(--menu-scale));
   background: var(--bg-input);
   border: 1px solid var(--border);
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   color: var(--text);
   font-family: var(--font-sans, system-ui);
   font-size: calc(13px * var(--menu-scale));
@@ -247,7 +247,7 @@ async function action(id) {
   padding: calc(6px * var(--menu-scale)) calc(var(--menu-item-pad-x) * var(--menu-scale));
   background: transparent;
   border: none;
-  border-radius: calc(4px * var(--menu-scale));
+  border-radius: var(--menu-item-radius);
   color: var(--menu-text);
   font-family: var(--font-sans, system-ui);
   font-size: calc(13px * var(--menu-scale));

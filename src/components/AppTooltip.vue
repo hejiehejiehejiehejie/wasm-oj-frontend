@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
   max-width: min(260px, calc(100vw - 16px));
   /* 形状与字号跟右键菜单走同一把尺（--menu-scale），读起来是同一族浮层 */
   padding: 5px 9px;
-  border-radius: calc(6px * var(--menu-scale));
+  border-radius: var(--tooltip-radius);
   font-size: 12px;
   line-height: 1.4;
   letter-spacing: 0.01em;

@@ -147,10 +147,10 @@ onBeforeUnmount(() => {
 }
 
 /* 窄屏：压暗遮罩给贴底通栏让出一条（2026-12-17 改回）。
-   浮层打开时底栏保持可见：遮罩铺到 48px 通栏上沿为止，底栏不被压暗、保持可点；
+   浮层打开时底栏保持可见：遮罩铺到 52px 通栏上沿为止，底栏不被压暗、保持可点；
    软键盘弹起时底栏由 `.app.is-typing` 收起，`data-typing="1"` 命中后这条让位失效，
    遮罩回到底边铺满整屏。 */
 .menu-scrim.is-dimmed[data-fold-side='bottom']:not([data-typing='1']) {
-  bottom: calc(48px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(52px + env(safe-area-inset-bottom, 0px));
 }
 </style>

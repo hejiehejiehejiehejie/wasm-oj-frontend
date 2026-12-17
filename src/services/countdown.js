@@ -40,11 +40,11 @@ export const COUNTDOWN_COMPACT_H = 36
 
 /**
  * 胶囊默认落点要让开的底部那一条（设计 px）：--workspace-pad 8 + --island-gap 6 +
- * 窄屏图标栏 48 = 62，再加 8 的呼吸位。只影响窄屏（桌面不读它）——
+ * 窄屏图标栏 52 = 66，再加 8 的呼吸位。只影响窄屏（桌面不读它）——
  * 图标栏在窄屏是常驻的（2026-12-10 Step 1），胶囊 z110 压在它上面会挡掉最后两格。
  * ⚠️ 三个数分别来自 base.css 的两个 token 与 App.vue 的 `.activity-bar` 横排高度，改动要回来对一下。
  */
-export const COUNTDOWN_COMPACT_BOTTOM_INSET = 70
+export const COUNTDOWN_COMPACT_BOTTOM_INSET = 74
 
 const PHASES = ['setup', 'running', 'paused', 'done']
 const MAX_TOTAL_MS = 99 * 3600 * 1000

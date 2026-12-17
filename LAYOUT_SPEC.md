@@ -152,7 +152,7 @@
 
 | Token 语义 | `data-input="fine"` (鼠标端) | `data-input="coarse"` (触控端) |
 | :--- | :--- | :--- |
-| 文件树行高 (`--tree-row-h`) | `26px ~ 28px` | 不设固定下限（由全局 `--tree-row-h` 调优） |
+| 文件树行高 (`--tree-row-h`) | `24px` | 不设固定下限（由全局 `--tree-row-h` 调优） |
 | 常规按钮高度 (`--ctrl-h`) | `28px ~ 32px` | `>= 44px`（可点击热区 `>= 44×44px`） |
 | 正文 / 界面字号 (`--font-size-body`) | `13px ~ 14px` | `14px ~ 15px` |
 | 输入框 / Textarea 字号 (`--font-size-input`) | `13px` | `>= 16px`（防止 iOS Safari 聚焦时自动放大页面） |

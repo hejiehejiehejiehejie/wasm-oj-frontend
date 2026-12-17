@@ -124,6 +124,8 @@ export default {
       /** desktop-narrow 全宽三段式文件工作台浮层（LAYOUT_SPEC §3.2） */
       workbench: {
         title: '文件工作台',
+        openSection: '已打开',
+        filesSection: '文件',
         openTabsLabel: '已打开标签',
         noOpenTabs: '暂无已打开标签',
         closeTab: '关闭标签',
@@ -139,6 +141,7 @@ export default {
         copied: '已复制',
         openEdit: '编辑',
         previewEmpty: '单击文件或按 ↑↓ 预览代码',
+        previewPrefix: '预览：',
         previewLoading: '正在加载预览…',
         previewFailed: '无法读取文件内容',
         emptyFile: '（空文件）',
@@ -273,6 +276,8 @@ export default {
 
       workbench: {
         title: 'File Workbench',
+        openSection: 'Open',
+        filesSection: 'Files',
         openTabsLabel: 'Open tabs',
         noOpenTabs: 'No open tabs',
         closeTab: 'Close tab',
@@ -288,6 +293,7 @@ export default {
         copied: 'Copied',
         openEdit: 'Edit',
         previewEmpty: 'Click a file or use ↑↓ to preview',
+        previewPrefix: 'Preview: ',
         previewLoading: 'Loading preview…',
         previewFailed: 'Could not read file',
         emptyFile: '(Empty file)',

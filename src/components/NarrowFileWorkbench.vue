@@ -97,6 +97,8 @@ const previewHeightPx = usePersistentRef('cp.narrowWorkbench.previewHeight', 220
 /** mobile / coarse 预览区按需滑出态（每次进入默认收起，不污染桌面端持久化状态） */
 const mobilePreviewOpen = ref(false)
 const mobilePreviewExpanded = ref(false)
+const mobileSearchOpen = ref(false)
+let searchBlurTimer = null
 
 const isPreviewCollapsed = computed(() =>
   isTouch.value ? !mobilePreviewOpen.value : previewCollapsed.value,
@@ -190,6 +192,9 @@ const openTabGroups = computed(() => {
 })
 
 const hasAnyOpenTabs = computed(() => openTabGroups.value.length > 0)
+const openTabCount = computed(() =>
+  openTabGroups.value.reduce((sum, group) => sum + group.items.length, 0),
+)
 const isMultiPaneTabs = computed(() => openTabGroups.value.length > 1)
 
 function isTabPreviewing(tabId) {
@@ -400,6 +405,11 @@ const highlightedNode = computed(() => {
 
 /** 当前可预览的文件节点（目录不触发代码预览，保留或清空预览） */
 const previewFileNode = ref(null)
+const previewDirLabel = computed(() => {
+  const path = previewFileNode.value?.path
+  if (!path) return ''
+  return dirname(path).replace(/^\/+|\/+$/g, '')
+})
 
 watch(
   displayRows,
@@ -548,6 +558,7 @@ async function startCreate(type, explicitTarget = null) {
   actionSheetNode.value = null
   if (renaming.id) cancelRename()
   searchQuery.value = ''
+  if (isMobile.value) mobileSearchOpen.value = false
   if (isTouch.value) collapseMobilePreview()
   const selected =
     explicitTarget !== undefined && explicitTarget !== null
@@ -820,11 +831,52 @@ const actionSheetItems = computed(() => {
 function focusSearch() {
   contextMenu.value = null
   actionSheetNode.value = null
+  clearTimeout(searchBlurTimer)
+  if (isMobile.value) mobileSearchOpen.value = true
   if (isTouch.value) collapseMobilePreview()
+  searchInputRef.value?.focus()
   nextTick(() => {
     searchInputRef.value?.focus()
     searchInputRef.value?.select?.()
   })
+}
+
+function openMobileSearch() {
+  clearTimeout(searchBlurTimer)
+  mobileSearchOpen.value = true
+  if (mobilePreviewOpen.value) collapseMobilePreview()
+  searchInputRef.value?.focus()
+  nextTick(() => {
+    searchInputRef.value?.focus()
+  })
+}
+
+function closeMobileSearch() {
+  clearTimeout(searchBlurTimer)
+  searchQuery.value = ''
+  mobileSearchOpen.value = false
+  searchInputRef.value?.blur()
+}
+
+function onSearchClear() {
+  clearTimeout(searchBlurTimer)
+  if (isMobile.value && !searchQuery.value) {
+    closeMobileSearch()
+    return
+  }
+  searchQuery.value = ''
+  searchInputRef.value?.focus()
+}
+
+function onSearchBlur() {
+  if (!isMobile.value || searchQuery.value.length > 0) return
+  clearTimeout(searchBlurTimer)
+  searchBlurTimer = setTimeout(() => {
+    if (!isMobile.value || searchQuery.value.length > 0) return
+    const active = document.activeElement
+    if (active && active === searchInputRef.value) return
+    mobileSearchOpen.value = false
+  }, 120)
 }
 
 function handleMenuAction(id, node) {
@@ -1287,6 +1339,7 @@ function toggleMobilePreviewExpanded() {
 
 /** 软键盘避让：顶部搜索框聚焦或移动端软键盘弹起时，自动收起底部预览区 */
 function onSearchFocus() {
+  clearTimeout(searchBlurTimer)
   if (isTouch.value && mobilePreviewOpen.value) {
     collapseMobilePreview()
   }
@@ -1324,6 +1377,11 @@ const stopBackMobilePreview = watchBackLayer(
   computed(() => isTouch.value && mobilePreviewOpen.value),
   collapseMobilePreview,
   { priority: BACK_LAYER_PRIORITY.WORKBENCH_PREVIEW },
+)
+const stopBackMobileSearch = watchBackLayer(
+  computed(() => isMobile.value && mobileSearchOpen.value),
+  closeMobileSearch,
+  { priority: BACK_LAYER_PRIORITY.DEFAULT },
 )
 
 async function copyPreviewText() {
@@ -1478,6 +1536,10 @@ function onSearchKeydown(event) {
   if (event.key === 'Escape') {
     event.preventDefault()
     event.stopPropagation()
+    if (isMobile.value && mobileSearchOpen.value) {
+      closeMobileSearch()
+      return
+    }
     emit('close')
   }
 }
@@ -1637,6 +1699,8 @@ onBeforeUnmount(() => {
   stopBackCreate()
   stopBackActionSheet()
   stopBackMobilePreview()
+  stopBackMobileSearch()
+  clearTimeout(searchBlurTimer)
   clearLongPressTimer()
   clearTreeBlankPress()
   clearTimeout(previewTimer)
@@ -1666,66 +1730,112 @@ defineExpose({
       :aria-label="t('explorer.workbench.title')"
       tabindex="-1"
     >
-      <!-- 第一段：单行横向可滚动已打开标签胶囊条 -->
-      <div
-        class="nfw-tabs"
-        role="region"
-        :aria-label="t('explorer.workbench.openTabsLabel')"
-      >
-        <template v-if="hasAnyOpenTabs">
-          <template v-for="(group, gIdx) in openTabGroups" :key="group.paneId">
-            <span
-              v-if="isMultiPaneTabs && gIdx > 0"
-              class="nfw-tabs__divider"
-              aria-hidden="true"
-            ></span>
-            <span v-if="isMultiPaneTabs" class="nfw-tabs__pane-tag">
-              {{ t('explorer.workbench.paneLabel', { n: group.paneNumber }) }}
-            </span>
-            <div
-              v-for="tab in group.items"
-              :key="tab.id"
-              class="nfw-tab"
-              :class="{
-                'is-previewing': isTabPreviewing(tab.id),
-                'is-editor-active': tab.active,
-                'is-pane-active': tab.paneActive,
-              }"
-              :title="tab.title"
-            >
-              <button
-                type="button"
-                class="nfw-tab__main"
-                :aria-current="tab.active ? 'true' : undefined"
-                @click="onClickOpenTab(tab)"
-                @dblclick="onDoubleClickOpenTab(tab)"
-                @keydown="onTabKeydown($event, tab)"
-              >
-                <AppIcon :name="tab.icon" :size="13" class="nfw-tab__icon" :class="tab.iconClass" />
-                <span v-if="tab.active" class="nfw-tab__active-dot" aria-hidden="true"></span>
-                <span class="nfw-tab__label">{{ tab.label }}</span>
-                <span v-if="tab.dirty" class="nfw-tab__dirty" aria-hidden="true"></span>
-              </button>
-              <button
-                v-if="!isTouch || isTabPreviewing(tab.id)"
-                type="button"
-                class="nfw-tab__close"
-                :title="t('explorer.workbench.closeTab')"
-                :aria-label="`${t('explorer.workbench.closeTab')}: ${tab.label}`"
-                @click.stop="onCloseOpenTab(tab.id)"
-              >
-                <AppIcon name="close" :size="isTouch ? 14 : 11" />
-              </button>
-            </div>
-          </template>
-        </template>
-        <span v-else class="nfw-tabs__empty">
-          {{ t('explorer.workbench.noOpenTabs') }}
+      <!-- 第一段：已打开工作集（mobile 无已开页签时整块隐藏；标题 + 横向标签条，无分隔线） -->
+      <section v-if="!isMobile || hasAnyOpenTabs" class="nfw-open-section">
+        <span v-if="isMobile" class="nfw-section-title">
+          {{ t('explorer.workbench.openSection')
+          }}<span class="nfw-section-title__count">· {{ openTabCount }}</span>
         </span>
-      </div>
+        <div
+          class="nfw-tabs"
+          role="region"
+          :aria-label="t('explorer.workbench.openTabsLabel')"
+        >
+          <template v-if="hasAnyOpenTabs">
+            <template v-for="(group, gIdx) in openTabGroups" :key="group.paneId">
+              <span
+                v-if="isMultiPaneTabs && gIdx > 0"
+                class="nfw-tabs__divider"
+                aria-hidden="true"
+              ></span>
+              <span v-if="isMultiPaneTabs" class="nfw-tabs__pane-tag">
+                {{ t('explorer.workbench.paneLabel', { n: group.paneNumber }) }}
+              </span>
+              <div
+                v-for="tab in group.items"
+                :key="tab.id"
+                class="nfw-tab"
+                :class="{
+                  'is-previewing': isTabPreviewing(tab.id),
+                  'is-editor-active': tab.active,
+                  'is-pane-active': tab.paneActive,
+                }"
+                :title="tab.title"
+              >
+                <button
+                  type="button"
+                  class="nfw-tab__main"
+                  :aria-current="tab.active ? 'true' : undefined"
+                  @click="onClickOpenTab(tab)"
+                  @dblclick="onDoubleClickOpenTab(tab)"
+                  @keydown="onTabKeydown($event, tab)"
+                >
+                  <AppIcon :name="tab.icon" :size="13" class="nfw-tab__icon" :class="tab.iconClass" />
+                  <span v-if="tab.active" class="nfw-tab__active-dot" aria-hidden="true"></span>
+                  <span class="nfw-tab__label">{{ tab.label }}</span>
+                  <span v-if="tab.dirty" class="nfw-tab__dirty" aria-hidden="true"></span>
+                </button>
+                <button
+                  v-if="!isTouch || isTabPreviewing(tab.id)"
+                  type="button"
+                  class="nfw-tab__close"
+                  :title="t('explorer.workbench.closeTab')"
+                  :aria-label="`${t('explorer.workbench.closeTab')}: ${tab.label}`"
+                  @click.stop="onCloseOpenTab(tab.id)"
+                >
+                  <AppIcon name="close" :size="isTouch ? 14 : 11" />
+                </button>
+              </div>
+            </template>
+          </template>
+          <span v-else class="nfw-tabs__empty">
+            {{ t('explorer.workbench.noOpenTabs') }}
+          </span>
+        </div>
+      </section>
 
-      <!-- 顶部页头：固定 38px，带 1px 底部细分隔线（2026-12-17 移到标签轨下方） -->
-      <header class="nfw-header">
+      <!-- 主体容器：desktop-narrow 分隔 [树+预览]；mobile 承载 [文件目录岛 + 代码预览岛] -->
+      <div ref="bodyRef" class="nfw-body" :class="{ 'is-resizing': resizingPreview }">
+        <!-- 岛 2（mobile）：文件目录岛（页头 + 目录树；desktop-narrow 下透明透传，不改变浮层结构） -->
+        <div class="nfw-dir-island">
+          <!-- 目录页头：mobile 默认左「文件」+ 右 [搜索/新建文件/新建文件夹]；点击搜索原地切换为 36px 全宽搜索框 -->
+          <header class="nfw-header" :class="{ 'is-search-open': !isMobile || mobileSearchOpen }">
+        <div v-if="isMobile" class="nfw-header__dir" :aria-hidden="mobileSearchOpen ? 'true' : undefined">
+          <span class="nfw-section-title">{{ t('explorer.workbench.filesSection') }}</span>
+          <div class="nfw-header__actions">
+            <button
+              type="button"
+              class="nfw-icon-btn"
+              :tabindex="mobileSearchOpen ? -1 : 0"
+              :title="t('explorer.search.placeholder')"
+              :aria-label="t('explorer.search.placeholder')"
+              @click="openMobileSearch"
+            >
+              <AppIcon name="search" :size="17" />
+            </button>
+            <button
+              type="button"
+              class="nfw-icon-btn"
+              :tabindex="mobileSearchOpen ? -1 : 0"
+              :title="t('explorer.menu.newFile')"
+              :aria-label="t('explorer.menu.newFile')"
+              @click="startCreate('file')"
+            >
+              <AppIcon name="file-plus" :size="17" />
+            </button>
+            <button
+              type="button"
+              class="nfw-icon-btn"
+              :tabindex="mobileSearchOpen ? -1 : 0"
+              :title="t('explorer.menu.newFolder')"
+              :aria-label="t('explorer.menu.newFolder')"
+              @click="startCreate('directory')"
+            >
+              <AppIcon name="folder-plus" :size="17" />
+            </button>
+          </div>
+        </div>
+
         <div class="nfw-search">
           <AppIcon name="search" :size="14" class="nfw-search__icon" />
           <input
@@ -1733,26 +1843,30 @@ defineExpose({
             v-model="searchQuery"
             type="text"
             class="nfw-search__input"
+            :tabindex="isMobile && !mobileSearchOpen ? -1 : 0"
+            :aria-hidden="isMobile && !mobileSearchOpen ? 'true' : undefined"
             :placeholder="t('explorer.search.placeholder')"
             :aria-label="t('explorer.search.placeholder')"
             autocomplete="off"
             spellcheck="false"
             @focus="onSearchFocus"
+            @blur="onSearchBlur"
             @keydown="onSearchKeydown"
           />
           <button
-            v-if="searchQuery"
+            v-if="searchQuery || (isMobile && mobileSearchOpen)"
             type="button"
             class="nfw-search__clear"
             :title="t('app.cancel')"
             :aria-label="t('app.cancel')"
-            @click="searchQuery = ''; searchInputRef?.focus()"
+            @mousedown.prevent
+            @click.stop="onSearchClear"
           >
             <AppIcon name="close" :size="12" />
           </button>
         </div>
 
-        <div class="nfw-header__actions">
+        <div v-if="!isMobile" class="nfw-header__actions">
           <button
             type="button"
             class="nfw-icon-btn"
@@ -1774,8 +1888,6 @@ defineExpose({
         </div>
       </header>
 
-      <!-- 主体容器：第二段（文件树/搜索） + 分隔条 + 第三段（只读代码预览） -->
-      <div ref="bodyRef" class="nfw-body" :class="{ 'is-resizing': resizingPreview }">
         <!-- 第二段：100% 宽度文件树 / 扁平模糊搜索结果 -->
         <div
           ref="listRef"
@@ -1973,6 +2085,7 @@ defineExpose({
             {{ isSearching ? t('explorer.search.noResults') : t('explorer.emptyTree') }}
           </div>
         </div>
+        </div>
 
         <!-- 可拖拽分隔条 + [折叠/展开预览] 按钮（desktop-narrow 专属；mobile 由预览微页头按钮替代） -->
         <div
@@ -2019,9 +2132,14 @@ defineExpose({
           :style="previewStyle"
         >
           <header class="nfw-preview__head">
-            <span class="nfw-preview__path" :title="previewFileNode?.path || ''">
-              {{ previewFileNode ? previewFileNode.path : t('explorer.workbench.previewEmpty') }}
-            </span>
+            <div class="nfw-preview__path" :title="previewFileNode?.path || ''">
+              <template v-if="previewFileNode">
+                <span class="nfw-preview__prefix">{{ t('explorer.workbench.previewPrefix') }}</span>
+                <span class="nfw-preview__name">{{ previewFileNode.name }}</span>
+                <span v-if="previewDirLabel" class="nfw-preview__dir">{{ previewDirLabel }}</span>
+              </template>
+              <span v-else class="nfw-preview__empty">{{ t('explorer.workbench.previewEmpty') }}</span>
+            </div>
             <div v-if="!isTouch && previewFileNode" class="nfw-preview__actions">
               <button
                 type="button"
@@ -2047,6 +2165,11 @@ defineExpose({
               <button
                 type="button"
                 class="nfw-preview-btn nfw-preview-btn--touch"
+                :title="
+                  mobilePreviewExpanded
+                    ? t('explorer.workbench.halfPreview')
+                    : t('explorer.workbench.fullPreview')
+                "
                 :aria-label="
                   mobilePreviewExpanded
                     ? t('explorer.workbench.halfPreview')
@@ -2054,23 +2177,16 @@ defineExpose({
                 "
                 @click="toggleMobilePreviewExpanded"
               >
-                <AppIcon :name="mobilePreviewExpanded ? 'chevron' : 'chevron-up'" :size="14" />
-                <span>
-                  {{
-                    mobilePreviewExpanded
-                      ? t('explorer.workbench.halfPreview')
-                      : t('explorer.workbench.fullPreview')
-                  }}
-                </span>
+                <AppIcon :name="mobilePreviewExpanded ? 'chevron' : 'chevron-up'" :size="isMobile ? 17 : 16" :stroke-width="2" />
               </button>
               <button
                 type="button"
                 class="nfw-preview-btn nfw-preview-btn--touch"
+                :title="t('explorer.workbench.hidePreview')"
                 :aria-label="t('explorer.workbench.hidePreview')"
                 @click="collapseMobilePreview"
               >
-                <AppIcon name="close" :size="14" />
-                <span>{{ t('explorer.workbench.hidePreview') }}</span>
+                <AppIcon name="close" :size="isMobile ? 17 : 16" :stroke-width="2" />
               </button>
             </div>
           </header>
@@ -2285,7 +2401,7 @@ defineExpose({
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: none;
   border-radius: 10px;
   background: var(--bg-sidebar-solid);
   color: var(--text);
@@ -2311,7 +2427,6 @@ defineExpose({
   align-items: center;
   gap: 6px;
   padding: 0 8px 0 10px;
-  border-bottom: 1px solid var(--border-divider);
   background: var(--bg-panel-head);
   box-sizing: border-box;
 }
@@ -2319,7 +2434,7 @@ defineExpose({
 .nfw-search {
   flex: 1 1 auto;
   min-width: 0;
-  height: 26px;
+  height: var(--ctrl-h);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2385,8 +2500,8 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: var(--ctrl-h);
+  height: var(--ctrl-h);
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -2401,7 +2516,11 @@ defineExpose({
   color: var(--text);
 }
 
-/* ------------------------------------------------- 第一段：已打开标签胶囊条 */
+/* ------------------------------------------------- 第一段：已打开工作集与标签条 */
+
+.nfw-open-section {
+  flex: 0 0 auto;
+}
 
 .nfw-tabs {
   --nfw-scroll-thumb: var(--border);
@@ -2412,7 +2531,6 @@ defineExpose({
   flex-wrap: nowrap;
   gap: 4px;
   padding: 4px 10px;
-  border-bottom: 1px solid var(--border-divider);
   background: var(--bg-panel);
   overflow-x: auto;
   overflow-y: hidden;
@@ -2564,6 +2682,14 @@ defineExpose({
   user-select: none;
 }
 
+.nfw-dir-island {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 /* ------------------------------------------------- 第二段：全宽文件树 / 搜索列表 */
 
 .nfw-tree {
@@ -2713,8 +2839,6 @@ html .nfw-move__list .tree-item__row.is-selected {
   align-items: center;
   justify-content: space-between;
   padding: 0 10px;
-  border-top: 1px solid var(--border-divider);
-  border-bottom: 1px solid var(--border-divider);
   background: var(--bg-panel-head);
   cursor: row-resize;
   user-select: none;
@@ -2722,7 +2846,6 @@ html .nfw-move__list .tree-item__row.is-selected {
 
 .nfw-splitter.is-collapsed {
   cursor: default;
-  border-bottom: none;
 }
 
 .nfw-splitter__grip {
@@ -2783,18 +2906,55 @@ html .nfw-move__list .tree-item__row.is-selected {
   justify-content: space-between;
   gap: 8px;
   padding: 0 10px;
-  border-bottom: 1px solid var(--border-faint);
   background: var(--bg-panel);
 }
 
 .nfw-preview__path {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  white-space: nowrap;
+  font: 400 12px/1.3 var(--ui-font);
+  color: var(--text-dim);
+}
+
+.nfw-preview__prefix {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.nfw-preview__name {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font: 400 12px/1 var(--font-mono, ui-monospace, monospace);
-  color: var(--text-dim);
+  font-family: var(--mono-font);
+  font-weight: 500;
+  color: var(--text);
+}
+
+.nfw-preview__dir {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  color: var(--text-faint);
+}
+
+.nfw-preview__empty {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-faint);
 }
 
 .nfw-preview__actions {
@@ -2923,15 +3083,55 @@ html .nfw-move__list .tree-item__row.is-selected {
   flex-direction: column;
   align-items: stretch;
   justify-content: stretch;
-  overflow: hidden;
-  /* 手机端工作台作为岛：复用宽屏侧栏岛（.pane--tests）的岛面 / 圆角 / 外影 / 岛沿 */
-  border-radius: var(--island-radius);
-  background: var(--bg-sidebar);
-  box-shadow: var(--island-ambient, none);
+  overflow: visible;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+  box-sizing: border-box;
   touch-action: auto;
 }
 
-.nfw-scrim.is-mobile::after {
+.nfw-scrim.is-mobile .nfw-card {
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--island-gap);
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  overflow: visible;
+  animation: none;
+}
+
+.nfw-scrim.is-mobile .nfw-body {
+  gap: var(--island-gap);
+  overflow: visible;
+}
+
+.nfw-scrim.is-mobile .nfw-open-section,
+.nfw-scrim.is-mobile .nfw-dir-island,
+.nfw-scrim.is-mobile .nfw-preview {
+  position: relative;
+  z-index: 0;
+  border-radius: var(--island-radius);
+  background: var(--bg-panel);
+  overflow: hidden;
+  box-shadow: var(--island-ambient, none);
+}
+
+.nfw-scrim.is-mobile .nfw-open-section::after,
+.nfw-scrim.is-mobile .nfw-dir-island::after,
+.nfw-scrim.is-mobile .nfw-preview::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -2941,20 +3141,40 @@ html .nfw-move__list .tree-item__row.is-selected {
   box-shadow: var(--island-rim);
 }
 
-.nfw-scrim.is-mobile .nfw-card {
-  flex: 1 1 0;
-  width: 100%;
-  height: 100%;
-  max-height: none;
-  min-height: 0;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
-  padding-top: env(safe-area-inset-top, 0px);
-  padding-left: env(safe-area-inset-left, 0px);
-  padding-right: env(safe-area-inset-right, 0px);
-  box-sizing: border-box;
-  animation: none;
+.nfw-scrim.is-mobile .nfw-header,
+.nfw-scrim.is-mobile .nfw-tabs,
+.nfw-scrim.is-mobile .nfw-preview__head,
+.nfw-scrim.is-mobile .nfw-thumb-bar {
+  background: var(--bg-panel);
+}
+
+.nfw-scrim.is-mobile .nfw-open-section {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 0 9px;
+  margin-bottom: 0;
+}
+
+.nfw-scrim.is-mobile .nfw-section-title {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: 0.02em;
+  color: var(--text-dim);
+  user-select: none;
+}
+
+.nfw-scrim.is-mobile .nfw-section-title__count {
+  margin-left: 4px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
+}
+
+.nfw-scrim.is-mobile .nfw-open-section > .nfw-section-title {
+  padding: 0 14px;
 }
 
 .nfw-scrim.is-coarse .nfw-header {
@@ -2994,9 +3214,113 @@ html .nfw-move__list .tree-item__row.is-selected {
   border-radius: 6px;
 }
 
+.nfw-scrim.is-mobile .nfw-header {
+  position: relative;
+  min-height: 0;
+  height: auto;
+  gap: 0;
+  padding: 8px 14px 0;
+}
+
+.nfw-scrim.is-mobile .nfw-header.is-search-open {
+  padding-bottom: 6px;
+}
+
+.nfw-scrim.is-mobile .nfw-header__dir {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 28px;
+  overflow: visible;
+  transition:
+    opacity 160ms var(--ease-fade),
+    transform 200ms var(--ease-motion);
+}
+
+.nfw-scrim.is-mobile .nfw-header.is-search-open .nfw-header__dir {
+  opacity: 0;
+  transform: scale(0.98);
+  pointer-events: none;
+}
+
+.nfw-scrim.is-mobile .nfw-header__dir > .nfw-section-title {
+  padding: 0;
+}
+
+.nfw-scrim.is-mobile .nfw-header__actions {
+  gap: 2px;
+}
+
+.nfw-scrim.is-mobile .nfw-icon-btn {
+  min-width: 36px;
+  min-height: 36px;
+  width: 36px;
+  height: 36px;
+  margin-block: -4px;
+  color: var(--text-dim);
+}
+
+:where(html.is-hoverable) .nfw-scrim.is-mobile .nfw-icon-btn:hover,
+.nfw-scrim.is-mobile .nfw-icon-btn:active {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.nfw-scrim.is-mobile .nfw-icon-btn svg {
+  width: 17px;
+  height: 17px;
+}
+
+.nfw-scrim.is-mobile .nfw-search {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 6px;
+  flex: none;
+  min-height: 36px;
+  height: 36px;
+  gap: 6px;
+  padding: 0 6px 0 10px;
+  border-color: var(--border-soft);
+  border-radius: var(--menu-radius);
+  background: var(--bg-input);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(12px) scaleX(0.94);
+  transform-origin: right center;
+  transition:
+    opacity 180ms var(--ease-fade),
+    transform 240ms var(--ease-motion),
+    border-color 150ms var(--ease-fade);
+}
+
+.nfw-scrim.is-mobile .nfw-header.is-search-open .nfw-search {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translateX(0) scaleX(1);
+}
+
+.nfw-scrim.is-mobile .nfw-search__input {
+  font-size: var(--font-size-input, 16px);
+}
+
+.nfw-scrim.is-mobile .nfw-search__clear {
+  min-width: 30px;
+  min-height: 30px;
+  width: 30px;
+  height: 30px;
+}
+
 .nfw-scrim.is-coarse .nfw-tabs {
   min-height: 44px;
   padding: 6px 10px;
+  gap: 6px;
+}
+
+.nfw-scrim.is-mobile .nfw-tabs {
+  min-height: 0;
+  padding: 7px 14px 0;
   gap: 6px;
 }
 
@@ -3004,6 +3328,23 @@ html .nfw-move__list .tree-item__row.is-selected {
   height: 32px;
   max-width: 224px;
   border-radius: 6px;
+}
+
+.nfw-scrim.is-coarse .nfw-tab:not(.is-previewing) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 4.5%, transparent);
+  color: var(--text-dim);
+}
+
+.nfw-scrim.is-coarse .nfw-tab.is-editor-active:not(.is-previewing) {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+  color: var(--text);
+}
+
+:where(html.is-hoverable) .nfw-scrim.is-coarse .nfw-tab:not(.is-previewing):hover {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
 }
 
 .nfw-scrim.is-coarse .nfw-tab__main {
@@ -3033,7 +3374,8 @@ html .nfw-move__list .tree-item__row.is-selected {
 }
 
 .nfw-scrim.is-mobile .nfw-tree {
-  padding: 4px 6px calc(12px + 96px);
+  min-height: 64px;
+  padding: 0 6px calc(12px + 96px);
   scroll-padding-bottom: 12px;
 }
 
@@ -3054,13 +3396,27 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   height: 45%;
   min-height: 180px;
   max-height: 55%;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid color-mix(in srgb, var(--bg-ground) 65%, var(--bg-panel));
   animation: nfw-preview-slide-up 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .nfw-scrim.is-coarse .nfw-preview.is-mobile-expanded {
   height: 78%;
   max-height: 85%;
+}
+
+.nfw-scrim.is-mobile .nfw-preview {
+  border-top: none;
+}
+
+.nfw-scrim.is-mobile .nfw-preview.is-mobile-expanded {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
 }
 
 @keyframes nfw-preview-slide-up {
@@ -3074,15 +3430,55 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   flex: 0 0 auto;
   height: auto;
   min-height: 44px;
-  padding: 4px 8px 4px 12px;
+  padding: 0 14px;
+}
+
+.nfw-scrim.is-coarse .nfw-preview__actions {
+  gap: 0;
 }
 
 .nfw-preview-btn--touch {
-  min-height: 36px;
-  min-width: 36px;
-  padding: 0 10px;
+  justify-content: center;
+  width: 30px;
+  height: var(--ctrl-h, 44px);
+  min-height: var(--ctrl-h, 44px);
+  min-width: 30px;
+  padding: 0;
+  border: none;
   border-radius: 6px;
-  font-size: 12px;
+  background: transparent;
+  color: var(--text-dim);
+}
+
+:where(html.is-hoverable) .nfw-preview-btn--touch:hover,
+.nfw-preview-btn--touch:active {
+  border: none;
+  background: var(--icon-hover-bg);
+  color: var(--text);
+}
+
+.nfw-scrim.is-mobile .nfw-preview__actions {
+  gap: 2px;
+}
+
+.nfw-scrim.is-mobile .nfw-preview-btn--touch {
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  border-radius: 6px;
+  color: var(--text-dim);
+}
+
+:where(html.is-hoverable) .nfw-scrim.is-mobile .nfw-preview-btn--touch:hover,
+.nfw-scrim.is-mobile .nfw-preview-btn--touch:active {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.nfw-scrim.is-mobile .nfw-preview-btn--touch svg {
+  width: 17px;
+  height: 17px;
 }
 
 .nfw-thumb-bar {
@@ -3090,38 +3486,42 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  border-top: 1px solid var(--border-divider);
-  background: var(--bg-panel-head);
+  padding: 6px 14px 8px;
+  border-top: none;
+  background: var(--bg-panel);
 }
 
 .nfw-thumb-btn {
   flex: 1 1 0;
-  min-height: var(--ctrl-h, 44px);
+  height: 36px;
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
-  border: 1px solid var(--border-soft);
+  gap: 5px;
+  padding: 0 10px;
+  border: none;
   border-radius: 6px;
-  background: var(--bg-control);
+  background: color-mix(in srgb, var(--text) 6%, var(--bg-panel));
   color: var(--text);
   font: inherit;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
 
+:where(html.is-hoverable) .nfw-thumb-btn:not(.nfw-thumb-btn--primary):not(.is-copied):hover,
+.nfw-thumb-btn:not(.nfw-thumb-btn--primary):not(.is-copied):active {
+  background: color-mix(in srgb, var(--text) 12%, var(--bg-panel));
+}
+
 .nfw-thumb-btn.is-copied {
-  border-color: var(--ok-face);
   background: var(--ok-face);
   color: var(--ok);
 }
 
 .nfw-thumb-btn--primary {
-  border-color: var(--accent);
   background: var(--accent);
   color: var(--text-on-accent);
 }

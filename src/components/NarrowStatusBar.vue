@@ -365,11 +365,9 @@ const verdictSummary = computed(() => {
   color: var(--warn);
 }
 
-/* 评测摘要：常驻一枚中性轻量小圆角徽章（与样例选中胶囊同一套 --case-chip-bg 底色与 6px 圆角），
-   激活 / 悬停仍由上方 .nsb-btn 的通用态接管 */
+/* 评测摘要：与底栏其它入口统一保持幽灵透明底，悬停 / 激活仍由上方 .nsb-btn 的通用态接管 */
 .nsb-summary {
   gap: 5px;
-  background: color-mix(in srgb, var(--case-chip-bg) 78%, transparent);
 }
 
 .nsb-summary__dot {

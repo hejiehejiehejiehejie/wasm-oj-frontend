@@ -14,9 +14,11 @@ import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { formatCombo, useShortcutManager } from '../composables/useShortcutManager.js'
 import { mountConfetti, unmountConfetti } from '../services/confetti.js'
 import { onToolchainProgress } from '../services/runnoSandbox.js'
-import { CASE_VIEWS, caseView, setCaseView } from '../services/shellSettings.js'
+import { CASE_VIEWS, caseView, layoutMode, setCaseView } from '../services/shellSettings.js'
 import { subscribeStatus } from '../services/wasmRuntime.js'
 import { t } from '../i18n/index.js'
+
+const isMobile = computed(() => layoutMode.value === 'mobile')
 
 // 页头右侧的 verdict + 耗时经 Teleport 投进共享页头：侧栏场景是 Sidebar 的
 // `#sidebar-context`，评测岛场景是 TestsPane 页头的 `#tests-pane-context`（见 props.variant）。
@@ -578,6 +580,8 @@ const elapsedText = computed(() =>
             :label="verdict.label"
             :segments="verdict.segments"
             :spinner-size="10"
+            :size="isMobile ? 24 : null"
+            :stroke-width="isMobile ? 1.85 : null"
           />
           <span
             v-if="elapsedParts"
@@ -603,13 +607,13 @@ const elapsedText = computed(() =>
         </AppTooltip>
         <AppTooltip v-if="showTabs && !runBlocked" class="run-one-wrap" :text="runOneTitle">
           <button class="btn-run-one" :disabled="runDisabled" @click="runActiveCase">
-            <AppIcon name="play-solid" :size="13" />
+            <AppIcon name="play-solid" :size="isMobile ? 15 : 13" />
             <span class="btn-run-one__label"><span class="run-btn__text">{{ t('tests.panel.runOneLabel') }}</span></span>
           </button>
         </AppTooltip>
         <AppTooltip v-if="!runBlocked" class="run-all-wrap" :text="runTitle">
           <button class="btn-run-all" :disabled="runDisabled" @click="emit('run-all')">
-            <AppIcon name="list-video" :size="13" />
+            <AppIcon name="list-video" :size="isMobile ? 15 : 13" />
             <span class="btn-run-all__label"><span class="run-btn__text">{{ t('tests.panel.runAllLabel') }}</span></span>
           </button>
         </AppTooltip>
@@ -796,7 +800,7 @@ const elapsedText = computed(() =>
 }
 
 .elapsed__unit {
-  font-size: 10px;
+  font-size: var(--font-size-badge);
   font-weight: 400;
   color: var(--text-faint);
 }
@@ -1135,6 +1139,55 @@ button.empty__link {
 :where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical {
   padding: 8px var(--pane-px, 12px);
   border-top-color: transparent;
+}
+
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .panel__foot-status {
+  padding-left: 8px;
+}
+
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .panel__foot-actions {
+  gap: 8px;
+}
+
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .submit-inline {
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 6px;
+}
+
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-one,
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  column-gap: 5px;
+  border: none;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-one {
+  background: color-mix(in srgb, var(--text) 6%, var(--bg-panel));
+  color: var(--text);
+}
+
+:where(html.is-hoverable):where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-one:hover:not(:disabled),
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-one:active:not(:disabled) {
+  background: color-mix(in srgb, var(--text) 12%, var(--bg-panel));
+  color: var(--text);
+}
+
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all {
+  background: var(--run-green);
+  color: var(--text-on-accent);
+}
+
+:where(html.is-hoverable):where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all:hover:not(:disabled),
+:where(html[data-layout='mobile']) .panel.is-pane .panel__foot.is-vertical .btn-run-all:active:not(:disabled) {
+  background: var(--run-green-hover);
+  color: var(--text-on-accent);
 }
 
 /* 提交钮：降噪为幽灵图标，30×30 热区（比 28px 运行胶囊高 2px；

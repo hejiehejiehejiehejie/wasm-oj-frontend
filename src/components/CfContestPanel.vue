@@ -782,7 +782,7 @@ defineExpose({ openContest, navState, restoreNav })
   flex: 0 0 auto;
   margin-left: 2px;
   color: var(--text-faint);
-  font-size: 9.5px;
+  font-size: var(--font-size-badge);
   font-weight: 600;
   letter-spacing: 0.06em;
 }
@@ -818,7 +818,7 @@ defineExpose({ openContest, navState, restoreNav })
   margin-left: 2px;
   color: var(--accent-text);
   font-family: var(--mono-font);
-  font-size: 9.5px;
+  font-size: var(--font-size-badge);
   font-weight: 700;
   letter-spacing: 0.04em;
   white-space: nowrap;

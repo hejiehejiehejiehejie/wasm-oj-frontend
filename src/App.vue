@@ -670,7 +670,7 @@ const sidebarPanels = computed(() => {
     }
     items.push({
       id: 'code',
-      icon: 'code',
+      icon: 'braces',
       label: t('app.sidebar.code'),
       active: mobileActiveView.value === 'code',
       detached: false,
@@ -3859,7 +3859,6 @@ html[data-ambient='off'] .app {
   display: flex;
   overflow: hidden;
   border-radius: var(--island-radius);
-  border: 1px solid var(--border-soft);
   background: var(--bg-panel);
 }
 
@@ -4252,34 +4251,30 @@ html[data-ambient='off'] .app {
   min-height: 0;
   width: 100%;
   height: auto;
-  /* 岛与下方 48px 贴底通栏之间留一道主岛缝 */
-  margin-bottom: var(--island-gap);
 }
 
 :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .workspace .splitter {
   display: none;
 }
 
-/* ---- 手机端全站统一 48px 贴底通栏（LAYOUT_SPEC §4.1）----
-   位于外层纵向 Flex 文档流底部（flex-shrink: 0），内容高度 48px + env(safe-area-inset-bottom)，
-   全宽贴底，4 个入口（文件 / 代码 / 评测 / ···）等宽平分。
-   2026-12-17「无框落底布」：外壳不再铺 --bg-sidebar-solid、不再画贯穿全宽的 1px 顶线，
-   背景透明直接落在 .app 的深色画布上（含底部安全区）；左右内边距补回 --workspace-pad，
-   让首 / 末两颗入口的盒子与上方代码岛左右边沿对齐。选中态的内缩圆角胶囊见 ActivityBar。 */
+/* ---- 手机端全站统一 52px 贴底通栏（LAYOUT_SPEC §4.1）----
+   位于外层纵向 Flex 文档流底部（flex-shrink: 0），内容高度 52px + env(safe-area-inset-bottom)，
+   全宽贴底，透明落底布；内部三列网格布局（1fr auto 1fr）由 ActivityBar 自身控制：
+   中间列严格屏幕水平居中（文件 / 代码 / 评测 三枚纯图标），右侧列贴右单独放置「···」。
+   左右内边距补回 --workspace-pad，与上方圆角岛左右外缘对齐。 */
 :where(html[data-layout='mobile']) .workspace :deep(.activity-bar) {
   position: static;
   order: 2 !important;
   flex: 0 0 auto;
-  display: flex;
-  flex-direction: row;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  justify-content: stretch;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  justify-items: stretch;
   gap: 0;
   width: calc(100% + var(--workspace-pad) * 2);
   max-width: none;
   margin: 0 calc(-1 * var(--workspace-pad));
-  min-block-size: calc(48px + env(safe-area-inset-bottom, 0px));
+  min-block-size: calc(52px + env(safe-area-inset-bottom, 0px));
   block-size: auto;
   padding: 0 calc(var(--workspace-pad) + env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px)
     calc(var(--workspace-pad) + env(safe-area-inset-left, 0px));
@@ -4294,7 +4289,7 @@ html[data-ambient='off'] .app {
    ActivityBar 挂 is-capsule-hidden）；底栏让出的空间与遮罩避让见 SettingsMenu /
    ComponentsMenu 的移动端贴底几何与 MenuScrim 的 data-fold-side 规则。 */
 
-/* 主内容舞台：外层纵向 Flex 下通过 flex: 1 1 0; min-height: 0 自然紧贴 48px 贴底通栏顶部。 */
+/* 主内容舞台：外层纵向 Flex 下通过 flex: 1 1 0; min-height: 0 自然紧贴 52px 贴底通栏顶部。 */
 :where(html[data-layout='mobile']) .workspace .pane--editor {
   order: 1 !important;
   flex: 1 1 0 !important;
@@ -4310,17 +4305,8 @@ html[data-ambient='off'] .app {
   display: none;
 }
 
-/* 拆平分组（2026-12-12）：竖排里两个 group 是「上簇 / 下簇」的排版单元，胶囊横排
-   不需要它们 —— `display: contents` 让两组不再生成盒子，3 颗按钮 + 分割线直接成为
-   `.activity-bar` 的弹性子项（文件 / 评测 / ｜ / ··· 同一横排）。
-   副作用核查过：`.activity-bar__group` 基础规则只有 flex 三件套 + gap，没有边框、
-   底色、伪元素；那些 `::after` chevron 全挂在 **item** 上（`.activity-bar__group--panels
-   .activity-bar__item::after` 是后代选择器，display: contents 不影响选择器命中 ——
-   组元素还在 DOM 里，只是不画盒子），且窄屏那条本来就 display: none。悬停 / 选中态
-   都在 item 上，拆平后无任何视觉或命中差异。 */
-:where(html[data-layout='mobile']) .workspace :deep(.activity-bar__group) {
-  display: contents;
-}
+/* 手机端两簇直接落进 .activity-bar 的三列网格中（不再 display: contents 拆平）：
+   --panels 居中占据第 2 列（auto），--tools 贴右占据第 3 列（1fr）。 */
 
 /* 胶囊内按钮的几何（width/height/padding/gap/border-radius）与窄屏文字标签、
    分割线、··· 图标切换全在 ActivityBar.vue 的窄屏段（2026-12-12 全屏画布重构）——

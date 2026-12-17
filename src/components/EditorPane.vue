@@ -2077,7 +2077,7 @@ defineExpose({
 }
 
 .md-stat__unit {
-  font: 400 8px/1 var(--ui-font);
+  font: 400 var(--font-size-badge)/1 var(--ui-font);
   color: var(--text-faint);
 }
 
@@ -2183,7 +2183,7 @@ defineExpose({
 
 @container mdbar (max-width: 20rem) {
   .md-stat__num {
-    font-size: 10px;
+    font-size: var(--font-size-badge);
   }
 }
 
@@ -2235,13 +2235,13 @@ defineExpose({
 .md-insert__input {
   flex: 1 1 auto;
   min-width: 0;
-  height: 28px;
+  height: var(--ctrl-h);
   padding: 0 9px;
   background: var(--bg-input);
   border: 1px solid var(--border-soft);
   border-radius: 4px;
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--font-size-input);
 }
 
 .md-insert__input:focus {
@@ -2256,12 +2256,12 @@ defineExpose({
 
 .md-insert__btn {
   flex: 0 0 auto;
-  height: 28px;
+  height: var(--ctrl-h);
   padding: 0 12px;
   border-radius: 4px;
   color: var(--text);
   background: var(--bg-control);
-  font-size: 12.5px;
+  font-size: var(--font-size-caption);
 }
 
 :where(html.is-hoverable) .md-insert__btn:hover {
