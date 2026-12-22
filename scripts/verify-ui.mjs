@@ -256,24 +256,40 @@ async function step(name, fn) {
 }
 
 /* ---------------------------------------------------------------------------
- * 手机端三级工作台冒烟与全流程验收（390×844 + 触屏 + dpr 2）：
- *   1) Level 1 大厅（.mobile-hub：单行顶栏云同步+设置图标、文件树、底部活跃会话迷你条）；
- *   2) 点击设置图标打开独立全屏覆盖层（.mobile-overlay），验证返回关闭；
- *   3) 进入 Level 2 编码：验证三段式单行标签栏（.mobile-tab-bar，40~44px、无双层顶栏、无横向溢出、Monaco 高度 > 0）；
- *   4) 打开右侧标签总览下拉面板（.mobile-tab-popover）并关闭；
- *   5) Level 2 底部上下文执行栏（.mobile-context-bar）与 Level 3 评测 Bottom Sheet（.mobile-judge-sheet）
- *      在 'half'（上半屏代码仍可视）与 'full' 两档正常切换；
- *   6) 逐级点击返回按钮回到 Level 1 大厅，并验证从文件树点击文件直入 Level 2；
- *   7) 全程 console.error / pageerror 为 0，无横向溢出。
+ * 手机端三级工作台冒烟与全流程验收（390×844 + 触屏 + dpr 2，Edge-to-Edge）：
+ *   J0) 冷启动 Edge-to-Edge 基线（.workspace padding=0 / 无横向溢出 / Monaco 高度 > 0 / 0 报错）；
+ *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、全宽原生文件列表与右侧 ⋯ 预览抽屉、贴底活跃会话通栏）；
+ *   J2) 点击 ⚙ 打开扁平全屏覆盖层（.mobile-overlay：56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭；
+ *   J3) Level 2 编码：48px 无框三段式 .mobile-tab-bar + 水平轻扫标题区切换文件且不误弹下拉 + 底部直角无拖拽条 Peek Bar；
+ *   J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净；
+ *   J5) Level 3 .mobile-judge-sheet：'half'（44px 合并头部 / 内层 .tests-pane__title 隐藏 / 直角无圆角露底 / 上半屏代码可视）
+ *       ↔ 'full' 切换，及点击顶栏运行钮自动拉起 'half'；
+ *   J5b) 逐级返回到 Level 1 大厅 + 原生列表点选 main.py 进入 Level 2 + 0 报错无溢出。
  * ------------------------------------------------------------------------- */
 async function verifyNarrowSmoke(browser, url) {
   const context = await browser.createBrowserContext()
   const page = await context.newPage()
+  const cdp = await page.target().createCDPSession()
   const pageErrors = []
   const consoleErrors = []
 
   const hasOverflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)
+
+  const touchSwipeX = async (x, y, dx, steps = 8) => {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x, y, radiusX: 4, radiusY: 4, id: 1 }],
+    })
+    for (let i = 1; i <= steps; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: x + (dx * i) / steps, y, radiusX: 4, radiusY: 4, id: 1 }],
+      })
+      await wait(16)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
 
   try {
     await page.setViewport({
@@ -298,7 +314,7 @@ async function verifyNarrowSmoke(browser, url) {
       logs.push(`[mobile-pageerror] ${message}`)
     })
 
-    // ---- 冷启动清空存储并重载 ----
+    // ---- J0) 冷启动清空存储并重载：Edge-to-Edge 基线 ----
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 })
     await page.evaluate(() => localStorage.clear())
     pageErrors.length = 0
@@ -315,25 +331,34 @@ async function verifyNarrowSmoke(browser, url) {
     await wait(400)
 
     const coldStart = await page.evaluate(() => {
+      const ws = document.querySelector('.workspace')
+      const wsStyle = ws ? getComputedStyle(ws) : null
       const monacoBox = document.querySelector('.monaco-editor')?.getBoundingClientRect() ?? null
+      const peek = document.querySelector('.mobile-judge-sheet__peek')
       return {
         layout: document.documentElement.dataset.layout,
         input: document.documentElement.dataset.input,
         width: window.innerWidth,
         height: window.innerHeight,
+        wsPadding: wsStyle
+          ? [wsStyle.paddingTop, wsStyle.paddingRight, wsStyle.paddingBottom, wsStyle.paddingLeft]
+          : null,
         tabBarPresent: !!document.querySelector('.mobile-tab-bar'),
-        contextBarPresent: !!document.querySelector('.mobile-context-bar'),
+        contextBarAbsent: !document.querySelector('.mobile-context-bar'),
+        peekVisible: !!peek && peek.getClientRects().length > 0,
         activityBarCount: document.querySelectorAll('.activity-bar').length,
         monacoH: Math.round(monacoBox?.height ?? 0),
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
     })
     record(
-      'J0. 手机端基线（390×844）：data-layout=mobile / 无旧底栏 / Monaco 正常渲染',
+      'J0. 手机端 Edge-to-Edge 基线（390×844）：workspace padding=0 / 无旧底栏 / Monaco 正常渲染',
       coldStart.layout === 'mobile' &&
         coldStart.width === 390 &&
+        coldStart.wsPadding?.every((v) => v === '0px') &&
         coldStart.tabBarPresent &&
-        coldStart.contextBarPresent &&
+        coldStart.contextBarAbsent &&
+        coldStart.peekVisible &&
         coldStart.activityBarCount === 0 &&
         coldStart.monacoH > 0 &&
         !coldStart.horizontalScroll &&
@@ -342,7 +367,7 @@ async function verifyNarrowSmoke(browser, url) {
       { ...coldStart, pageErrors, consoleErrors },
     )
 
-    // ---- 1) 从 Level 2 点返回进入 Level 1 大厅 ----
+    // ---- J1) Level 1 .mobile-hub：56px 顶栏 + 原生全宽列表 + ⋯ 速览抽屉 + 贴底活跃会话通栏 ----
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
     await page.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
     await wait(350)
@@ -351,35 +376,54 @@ async function verifyNarrowSmoke(browser, url) {
       const hub = document.querySelector('.mobile-hub')
       const bar = document.querySelector('.mobile-hub__bar')
       const title = document.querySelector('.mobile-hub__title')
+      const searchBtn = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:nth-child(1)')
+      const createBtn = document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')
       const cloudBtn = document.querySelector('.mobile-hub__cloud-btn')
-      const gearBtn = document.querySelector('.mobile-hub__icon-btn')
-      const tree = document.querySelector('.nfw-tree')
-      const rows = [...document.querySelectorAll('.nfw-tree .tree-item__label')].map((el) =>
-        el.textContent.trim(),
-      )
+      const gearBtn = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')
+      const list = document.querySelector('.mobile-hub__list')
+      const rowEls = [...document.querySelectorAll('.mobile-hub__row')]
+      const rows = rowEls.map((el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() ?? '')
       const session = document.querySelector('.mobile-hub__session')
       const sessionName = document.querySelector('.mobile-hub__session-name')?.textContent.trim() ?? ''
       const barBox = bar?.getBoundingClientRect() ?? null
+      const titleBox = title?.getBoundingClientRect() ?? null
+      const searchBox = searchBtn?.getBoundingClientRect() ?? null
+      const createBox = createBtn?.getBoundingClientRect() ?? null
       const cloudBox = cloudBtn?.getBoundingClientRect() ?? null
       const gearBox = gearBtn?.getBoundingClientRect() ?? null
-      const titleBox = title?.getBoundingClientRect() ?? null
+      const listBox = list?.getBoundingClientRect() ?? null
+      const firstRowBox = rowEls[0]?.getBoundingClientRect() ?? null
       const sessionBox = session?.getBoundingClientRect() ?? null
       const centerY = (b) => (b ? Math.round(b.top + b.height / 2) : -1)
       return {
         hubVisible: !!hub && hub.getClientRects().length > 0,
         barHeight: Math.round(barBox?.height ?? 0),
+        barWidth: Math.round(barBox?.width ?? 0),
         singleRowTopBar:
           !!barBox &&
           !!titleBox &&
+          !!searchBox &&
+          !!createBox &&
           !!cloudBox &&
           !!gearBox &&
-          Math.abs(centerY(titleBox) - centerY(cloudBox)) <= 3 &&
+          Math.abs(centerY(titleBox) - centerY(searchBox)) <= 3 &&
+          Math.abs(centerY(searchBox) - centerY(createBox)) <= 3 &&
+          Math.abs(centerY(createBox) - centerY(cloudBox)) <= 3 &&
           Math.abs(centerY(cloudBox) - centerY(gearBox)) <= 3,
-        cloudVisible: !!cloudBox && cloudBox.width > 0 && cloudBox.height > 0,
-        gearVisible: !!gearBox && gearBox.width > 0 && gearBox.height > 0,
-        treeVisible: !!tree && tree.getClientRects().length > 0,
+        cloudIconOnly: !!cloudBtn && cloudBtn.textContent.trim() === '',
+        noLegacyNfwTree: !document.querySelector('.nfw-tree'),
+        listWidth: Math.round(listBox?.width ?? 0),
+        rowFullWidth: Math.round(firstRowBox?.width ?? 0) === window.innerWidth,
+        everyRowHasMore:
+          rowEls.length > 0 &&
+          rowEls.every((el) => {
+            const btn = el.querySelector('.mobile-hub__row-more')
+            return btn && btn.getBoundingClientRect().width >= 40
+          }),
         rows,
         sessionVisible: !!session && (sessionBox?.height ?? 0) > 0,
+        sessionFullWidth: Math.round(sessionBox?.width ?? 0) === window.innerWidth,
+        sessionRadius: session ? getComputedStyle(session).borderRadius : null,
         sessionName,
         sessionBottom: Math.round(sessionBox?.bottom ?? 0),
         viewportH: window.innerHeight,
@@ -391,32 +435,68 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
+    // 点击 main.cpp 右侧 ⋯ 弹出速览抽屉（MobileFilePreviewSheet: .mfps-sheet）并关闭
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+        (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp',
+      )
+      row?.querySelector('.mobile-hub__row-more')?.click()
+    })
+    await page.waitForSelector('.mfps-sheet', { visible: true, timeout: 10000 })
+    await wait(250)
+    const previewOpen = await page.evaluate(() => ({
+      visible: !!document.querySelector('.mfps-sheet'),
+      name: document.querySelector('.mfps-head__name')?.textContent.trim() ?? '',
+      codeText: document.querySelector('.mfps-preview__code')?.textContent ?? '',
+      actionCount: document.querySelectorAll('.mfps-action').length,
+      horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
+    }))
+    await page.evaluate(() => document.querySelector('.mfps-close')?.click())
+    await page.waitForFunction(() => !document.querySelector('.mfps-sheet'), { timeout: 10000 })
+    await wait(200)
+    const previewClosed = await page.evaluate(() => !document.querySelector('.mfps-sheet'))
+
     record(
-      'J1. 手机端 Level 1 大厅：单行顶栏（云同步+设置）、文件树、底部活跃会话迷你条',
+      'J1. 手机端 Level 1 大厅：56px 顶栏 4 图标 / 原生全宽列表与 ⋯ 预览抽屉 / 贴底活跃会话通栏',
       hubState.hubVisible &&
+        hubState.barHeight === 56 &&
+        hubState.barWidth === 390 &&
         hubState.singleRowTopBar &&
-        hubState.barHeight >= 36 &&
-        hubState.barHeight <= 56 &&
-        hubState.cloudVisible &&
-        hubState.gearVisible &&
-        hubState.treeVisible &&
+        hubState.cloudIconOnly &&
+        hubState.noLegacyNfwTree &&
+        hubState.listWidth === 390 &&
+        hubState.rowFullWidth &&
+        hubState.everyRowHasMore &&
         hubState.rows.includes('main.cpp') &&
+        hubState.rows.includes('main.py') &&
         hubState.sessionVisible &&
+        hubState.sessionFullWidth &&
+        hubState.sessionRadius === '0px' &&
         hubState.sessionName === 'main.cpp' &&
         hubState.sessionBottom <= hubState.viewportH &&
-        !hubState.horizontalScroll,
-      hubState,
+        !hubState.horizontalScroll &&
+        previewOpen.visible &&
+        previewOpen.name === 'main.cpp' &&
+        previewOpen.codeText.includes('include') &&
+        previewOpen.actionCount >= 4 &&
+        !previewOpen.horizontalScroll &&
+        previewClosed,
+      { hubState, previewOpen, previewClosed },
     )
 
-    // ---- 2) 点击设置图标打开独立全屏覆盖层（.mobile-overlay）并验证返回关闭 ----
-    await page.evaluate(() => document.querySelector('.mobile-hub__icon-btn')?.click())
+    // ---- J2) 点击 ⚙ 打开扁平 .mobile-overlay（56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭 ----
+    await page.evaluate(() =>
+      document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')?.click(),
+    )
     await page.waitForSelector('.mobile-overlay', { visible: true, timeout: 10000 })
     await wait(350)
 
     const overlayMore = await page.evaluate(() => {
       const overlay = document.querySelector('.mobile-overlay')
       const box = overlay?.getBoundingClientRect() ?? null
+      const bar = document.querySelector('.mobile-overlay__bar')
       const backBtn = document.querySelector('.mobile-overlay__back')
+      const allBtn = document.querySelector('.mobile-overlay__all-btn')
       const more = document.querySelector('.mobile-more')
       return {
         visible: !!overlay && overlay.getClientRects().length > 0,
@@ -424,8 +504,12 @@ async function verifyNarrowSmoke(browser, url) {
           !!box &&
           Math.round(box.width) === window.innerWidth &&
           Math.round(box.height) === window.innerHeight,
+        barHeight: Math.round(bar?.getBoundingClientRect().height ?? 0),
         backVisible: !!backBtn && backBtn.getClientRects().length > 0,
+        allBtnVisible: !!allBtn && allBtn.getClientRects().length > 0 && allBtn.textContent.trim().length > 0,
         moreVisible: !!more && more.getClientRects().length > 0,
+        isFlat: !!more?.classList.contains('is-flat'),
+        noDuplicateInnerHeader: !document.querySelector('.mobile-overlay .mobile-more__header'),
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
     })
@@ -434,13 +518,12 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
-    // 进一步点「全部设置」→ 验证设置面板也在 .mobile-overlay 内打开，逐级返回关闭
-    await page.evaluate(() => document.querySelector('.mobile-more__all-btn')?.click())
+    // 点顶栏右侧「全部设置」→ 验证设置面板在 .mobile-overlay 内打开，逐级返回关闭
+    await page.evaluate(() => document.querySelector('.mobile-overlay__all-btn')?.click())
     await page.waitForSelector('.mobile-overlay .settings-view', { visible: true, timeout: 15000 })
     await wait(350)
     const overlaySettings = await page.evaluate(() => ({
       settingsInOverlay: !!document.querySelector('.mobile-overlay .settings-view'),
-      settingsInEditorTabs: document.querySelectorAll('.mobile-tab-bar__tab').length,
       horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
     }))
     await page.screenshot({
@@ -469,11 +552,15 @@ async function verifyNarrowSmoke(browser, url) {
     }))
 
     record(
-      'J2. 手机端独立全屏覆盖层（.mobile-overlay）：设置/全部设置进入与逐级返回关闭',
+      'J2. 手机端扁平覆盖层（.mobile-overlay）：56px 顶栏全部设置 / 无重复内层标题 / 逐级返回关闭',
       overlayMore.visible &&
         overlayMore.fullscreen &&
+        overlayMore.barHeight === 56 &&
         overlayMore.backVisible &&
+        overlayMore.allBtnVisible &&
         overlayMore.moreVisible &&
+        overlayMore.isFlat &&
+        overlayMore.noDuplicateInnerHeader &&
         !overlayMore.horizontalScroll &&
         overlaySettings.settingsInOverlay &&
         !overlaySettings.horizontalScroll &&
@@ -486,7 +573,7 @@ async function verifyNarrowSmoke(browser, url) {
       { overlayMore, overlaySettings, backToMore, overlayClosed },
     )
 
-    // ---- 3) 点击活跃会话迷你条进入 Level 2 编码：三段式单行标签栏 + Monaco ----
+    // ---- J3) 进入 Level 2 编码：48px 无框三段式顶栏 + 水平轻扫切文件 + 底部直角无拖拽条 Peek Bar ----
     await page.evaluate(() => document.querySelector('.mobile-hub__session')?.click())
     await page.waitForFunction(() => !document.querySelector('.mobile-hub'), { timeout: 10000 })
     await page.waitForSelector('.mobile-tab-bar', { visible: true, timeout: 10000 })
@@ -495,41 +582,50 @@ async function verifyNarrowSmoke(browser, url) {
     const editorState = await page.evaluate(() => {
       const tabBar = document.querySelector('.mobile-tab-bar')
       const back = document.querySelector('.mobile-tab-bar__back')
-      const track = document.querySelector('.mobile-tab-bar__track')
-      const overview = document.querySelector('.mobile-tab-bar__overview')
-      const tabs = [...document.querySelectorAll('.mobile-tab-bar__tab')]
-      const activeTab = document.querySelector('.mobile-tab-bar__tab.is-active')
+      const doc = document.querySelector('.mobile-tab-bar__doc')
+      const run = document.querySelector('.mobile-tab-bar__run')
       const monacoEl = document.querySelector('.monaco-editor')
-      const contextBar = document.querySelector('.mobile-context-bar')
+      const sheet = document.querySelector('.mobile-judge-sheet')
+      const peek = document.querySelector('.mobile-judge-sheet__peek')
       const tabBarBox = tabBar?.getBoundingClientRect() ?? null
       const backBox = back?.getBoundingClientRect() ?? null
-      const trackBox = track?.getBoundingClientRect() ?? null
-      const overviewBox = overview?.getBoundingClientRect() ?? null
+      const docBox = doc?.getBoundingClientRect() ?? null
+      const runBox = run?.getBoundingClientRect() ?? null
       const monacoBox = monacoEl?.getBoundingClientRect() ?? null
+      const docStyle = doc ? getComputedStyle(doc) : null
+      const runStyle = run ? getComputedStyle(run) : null
+      const sheetStyle = sheet ? getComputedStyle(sheet) : null
       const cy = (b) => (b ? b.top + b.height / 2 : -1)
       return {
         tabBarVisible: !!tabBar && tabBar.getClientRects().length > 0,
         tabBarHeight: Math.round(tabBarBox?.height ?? 0),
         singleRowThreeSegs:
           !!backBox &&
-          !!trackBox &&
-          !!overviewBox &&
-          backBox.left < trackBox.left &&
-          trackBox.right <= overviewBox.left + 2 &&
-          Math.abs(cy(backBox) - cy(trackBox)) <= 2 &&
-          Math.abs(cy(trackBox) - cy(overviewBox)) <= 2,
+          !!docBox &&
+          !!runBox &&
+          backBox.right <= docBox.left + 2 &&
+          docBox.right <= runBox.left + 2 &&
+          Math.abs(cy(backBox) - cy(docBox)) <= 2 &&
+          Math.abs(cy(docBox) - cy(runBox)) <= 2,
+        docFrameless:
+          !!docStyle &&
+          docStyle.borderTopWidth === '0px' &&
+          docStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+        runFrameless:
+          !!runStyle &&
+          runStyle.borderTopWidth === '0px' &&
+          runStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
         noDoubleTopbar:
           !document.querySelector('.topbar') && !document.querySelector('.editor-tabs'),
-        tabCount: tabs.length,
-        activeTabTitle: activeTab?.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
-        onlyCodeTabs: tabs.every((el) => {
-          const id = el.dataset.tabId ?? ''
-          return id !== 'settings' && id !== 'codeforces'
-        }),
+        activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
+        hasChevron: !!document.querySelector('.mobile-tab-bar__doc-chevron'),
         monacoWidth: Math.round(monacoBox?.width ?? 0),
         monacoHeight: Math.round(monacoBox?.height ?? 0),
         codeLineCount: document.querySelectorAll('.view-line').length,
-        contextBarVisible: !!contextBar && contextBar.getClientRects().length > 0,
+        peekVisible: !!peek && peek.getClientRects().length > 0,
+        peekSquare: sheetStyle?.borderRadius === '0px',
+        noDragPillInPeek: !document.querySelector('.mobile-judge-sheet__pill'),
+        noGrayDotInPeek: !document.querySelector('.mobile-judge-sheet__peek-dot'),
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
     })
@@ -538,26 +634,62 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
+    // 打开第二个文件 main.py，再水平轻扫标题区切换回 main.cpp 并确认不误弹下拉
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
+    await page.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
+    await wait(200)
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+        (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.py',
+      )
+      row?.click()
+    })
+    await page.waitForFunction(
+      () =>
+        !document.querySelector('.mobile-hub') &&
+        document.querySelector('.mobile-tab-bar__title')?.textContent.trim() === 'main.py',
+      { timeout: 10000 },
+    )
+    await wait(300)
+
+    const docCenter = await page.evaluate(() => {
+      const r = document.querySelector('.mobile-tab-bar__doc').getBoundingClientRect()
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }
+    })
+    await touchSwipeX(docCenter.x - 50, docCenter.y, 110)
+    await wait(350)
+    const afterSwipe = await page.evaluate(() => ({
+      activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
+      countText: document.querySelector('.mobile-tab-bar__count')?.textContent.trim() ?? '',
+      popoverNotOpened: !document.querySelector('.mobile-tab-popover'),
+    }))
+
     record(
-      'J3. 手机端 Level 2 编码：三段式单行标签栏（40~44px/无双层顶栏）+ Monaco 高度 > 0',
+      'J3. 手机端 Level 2 编码：48px 无框三段式顶栏 / 轻扫切文件不误弹下拉 / 底部直角 Peek Bar',
       editorState.tabBarVisible &&
-        editorState.tabBarHeight >= 40 &&
-        editorState.tabBarHeight <= 44 &&
+        editorState.tabBarHeight === 48 &&
         editorState.singleRowThreeSegs &&
+        editorState.docFrameless &&
+        editorState.runFrameless &&
         editorState.noDoubleTopbar &&
-        editorState.tabCount >= 1 &&
-        editorState.activeTabTitle === 'main.cpp' &&
-        editorState.onlyCodeTabs &&
+        editorState.activeTitle === 'main.cpp' &&
+        editorState.hasChevron &&
         editorState.monacoWidth > 0 &&
         editorState.monacoHeight > 0 &&
         editorState.codeLineCount > 3 &&
-        editorState.contextBarVisible &&
-        !editorState.horizontalScroll,
-      editorState,
+        editorState.peekVisible &&
+        editorState.peekSquare &&
+        editorState.noDragPillInPeek &&
+        editorState.noGrayDotInPeek &&
+        !editorState.horizontalScroll &&
+        afterSwipe.activeTitle === 'main.cpp' &&
+        afterSwipe.countText === '2' &&
+        afterSwipe.popoverNotOpened,
+      { editorState, afterSwipe },
     )
 
-    // ---- 4) 打开右侧标签总览下拉面板并关闭 ----
-    await page.evaluate(() => document.querySelector('.mobile-tab-bar__overview')?.click())
+    // ---- J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净 ----
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
     await page.waitForSelector('.mobile-tab-popover', { visible: true, timeout: 10000 })
     await wait(300)
 
@@ -565,13 +697,17 @@ async function verifyNarrowSmoke(browser, url) {
       const pop = document.querySelector('.mobile-tab-popover')
       const scrim = document.querySelector('.mobile-tab-popover-scrim')
       const items = [...document.querySelectorAll('.mobile-tab-popover__item')]
+      const closeOthers = pop?.querySelector('.mobile-tab-popover__close-others') ?? null
       const popBox = pop?.getBoundingClientRect() ?? null
       return {
         visible: !!pop && pop.getClientRects().length > 0,
         scrimVisible: !!scrim && scrim.getClientRects().length > 0,
-        hasQuickSwitch: !!pop?.querySelector('.mobile-tab-popover__quick-switch'),
-        hasQuickStepper: !!pop?.querySelector('.mobile-tab-popover__quick-stepper'),
-        hasFooter: !!pop?.querySelector('.mobile-tab-popover__footer'),
+        noQuickSwitch: !pop?.querySelector('.mobile-tab-popover__quick-switch'),
+        noQuickStepper: !pop?.querySelector('.mobile-tab-popover__quick-stepper'),
+        noFooterNewBtn: !pop?.querySelector('.mobile-tab-popover__footer'),
+        noDuplicateTitleHeader: !pop?.querySelector('.mobile-tab-popover__header'),
+        closeOthersVisible: !!closeOthers && closeOthers.getClientRects().length > 0,
+        closeOthersFlat: !!closeOthers && getComputedStyle(closeOthers).backgroundColor === 'rgba(0, 0, 0, 0)',
         itemNames: items.map(
           (el) => el.querySelector('.mobile-tab-popover__item-name')?.textContent.trim() ?? '',
         ),
@@ -589,45 +725,76 @@ async function verifyNarrowSmoke(browser, url) {
       timeout: 10000,
     })
     await wait(250)
-    const popoverClosed = await page.evaluate(() => ({
+    const popoverClosedByScrim = await page.evaluate(() => ({
       gone: !document.querySelector('.mobile-tab-popover'),
       scrimGone: !document.querySelector('.mobile-tab-popover-scrim'),
     }))
 
+    // 重开并点「关闭其他」，验证关闭其他标签并干净收起下拉
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
+    await page.waitForSelector('.mobile-tab-popover__close-others', { visible: true, timeout: 10000 })
+    await wait(150)
+    await page.evaluate(() => document.querySelector('.mobile-tab-popover__close-others')?.click())
+    await page.waitForFunction(() => !document.querySelector('.mobile-tab-popover'), {
+      timeout: 10000,
+    })
+    await wait(200)
+    const afterCloseOthers = await page.evaluate(() => ({
+      popoverGone: !document.querySelector('.mobile-tab-popover'),
+      activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
+      countBadgeGone: !document.querySelector('.mobile-tab-bar__count'),
+    }))
+
     record(
-      'J4. 手机端标签总览下拉面板：打开展示快捷设置与标签列表、点击遮罩关闭',
+      'J4. 手机端紧凑标签下拉：纯净列表 + 底部文字型关闭其他（无快捷设置/大按钮/重复标题）+ 关闭干净',
       popoverOpen.visible &&
         popoverOpen.scrimVisible &&
-        popoverOpen.hasQuickSwitch &&
-        popoverOpen.hasQuickStepper &&
-        popoverOpen.hasFooter &&
+        popoverOpen.noQuickSwitch &&
+        popoverOpen.noQuickStepper &&
+        popoverOpen.noFooterNewBtn &&
+        popoverOpen.noDuplicateTitleHeader &&
+        popoverOpen.closeOthersVisible &&
+        popoverOpen.closeOthersFlat &&
         popoverOpen.itemNames.includes('main.cpp') &&
+        popoverOpen.itemNames.includes('main.py') &&
         popoverOpen.insideViewport &&
         !popoverOpen.horizontalScroll &&
-        popoverClosed.gone &&
-        popoverClosed.scrimGone,
-      { popoverOpen, popoverClosed },
+        popoverClosedByScrim.gone &&
+        popoverClosedByScrim.scrimGone &&
+        afterCloseOthers.popoverGone &&
+        afterCloseOthers.activeTitle === 'main.cpp' &&
+        afterCloseOthers.countBadgeGone,
+      { popoverOpen, popoverClosedByScrim, afterCloseOthers },
     )
 
-    // ---- 5) 底部上下文执行栏 → Level 3 评测 Bottom Sheet（'half' ↔ 'full'）----
-    await page.evaluate(() => document.querySelector('.mobile-context-bar__judge')?.click())
+    // ---- J5) Level 3 评测 Bottom Sheet（'half' ↔ 'full' + 顶栏运行钮自动拉起 'half'）----
+    await page.evaluate(() => document.querySelector('.mobile-judge-sheet__peek')?.click())
     await page.waitForSelector('.mobile-judge-sheet.is-half', { visible: true, timeout: 10000 })
     await wait(350)
 
     const judgeHalf = await page.evaluate(() => {
       const sheet = document.querySelector('.mobile-judge-sheet')
+      const bar = document.querySelector('.mobile-judge-sheet__bar')
+      const innerHead = document.querySelector('.mobile-tests-fullscreen .tests-pane__head')
+      const innerTitle = document.querySelector('.mobile-tests-fullscreen .tests-pane__title')
+      const innerPane = document.querySelector('.mobile-tests-fullscreen')
       const sheetBox = sheet?.getBoundingClientRect() ?? null
       const editorPane = document.querySelector('.pane--editor')?.getBoundingClientRect() ?? null
       const monacoBox = document.querySelector('.monaco-editor')?.getBoundingClientRect() ?? null
-      const contextBar = document.querySelector('.mobile-context-bar')
+      const peek = document.querySelector('.mobile-judge-sheet__peek')
       return {
         isHalf: !!sheet?.classList.contains('is-half'),
+        barHeight: Math.round(bar?.getBoundingClientRect().height ?? 0),
+        innerTitleHidden: !innerTitle || getComputedStyle(innerTitle).display === 'none',
+        innerHeadHeight: Math.round(innerHead?.getBoundingClientRect().height ?? -1),
+        sheetRadius: sheet ? getComputedStyle(sheet).borderRadius : null,
+        innerPaneRadius: innerPane ? getComputedStyle(innerPane).borderRadius : null,
         sheetH: Math.round(sheetBox?.height ?? 0),
         sheetTop: Math.round(sheetBox?.top ?? 0),
         editorVisibleH: Math.round(editorPane?.height ?? 0),
         monacoVisibleH: Math.round(monacoBox?.height ?? 0),
         editorAboveSheet: !!editorPane && !!sheetBox && editorPane.bottom <= sheetBox.top + 4,
-        contextBarHidden: !contextBar || contextBar.getClientRects().length === 0,
+        peekHidden: !peek || peek.getClientRects().length === 0,
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
     })
@@ -646,6 +813,7 @@ async function verifyNarrowSmoke(browser, url) {
       const sheetBox = sheet?.getBoundingClientRect() ?? null
       return {
         isFull: !!sheet?.classList.contains('is-full'),
+        sheetRadius: sheet ? getComputedStyle(sheet).borderRadius : null,
         sheetH: Math.round(sheetBox?.height ?? 0),
         viewportH: window.innerHeight,
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -656,7 +824,7 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
-    // 切回 'half'，再收起后测一次点击「运行」自动展开至 'half'
+    // 切回 'half'，再收起后点顶栏运行钮自动拉起至 'half'
     await page.evaluate(() => document.querySelectorAll('.mobile-judge-sheet__ctrl')[0]?.click())
     await page.waitForSelector('.mobile-judge-sheet.is-half', { visible: true, timeout: 10000 })
     await wait(300)
@@ -665,11 +833,9 @@ async function verifyNarrowSmoke(browser, url) {
     )
 
     await page.evaluate(() => document.querySelectorAll('.mobile-judge-sheet__ctrl')[1]?.click())
-    await page.waitForFunction(() => !document.querySelector('.mobile-judge-sheet'), {
-      timeout: 10000,
-    })
+    await page.waitForSelector('.mobile-judge-sheet.is-collapsed', { visible: true, timeout: 10000 })
     await wait(250)
-    await page.evaluate(() => document.querySelector('.mobile-context-bar__run')?.click())
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__run')?.click())
     await page.waitForSelector('.mobile-judge-sheet.is-half', { visible: true, timeout: 10000 })
     await wait(300)
     const openedByRun = await page.evaluate(
@@ -677,14 +843,20 @@ async function verifyNarrowSmoke(browser, url) {
     )
 
     record(
-      'J5. 手机端 Level 3 评测面板（.mobile-judge-sheet）：half 上半屏代码可视 ↔ full 全屏切换 + 运行拉起',
+      'J5. 手机端 Level 3 评测面板：44px 合并头部 / 内层标题隐藏 / 直角无圆角露底 / half↔full + 运行拉起',
       judgeHalf.isHalf &&
+        judgeHalf.barHeight === 44 &&
+        judgeHalf.innerTitleHidden &&
+        judgeHalf.innerHeadHeight === 0 &&
+        judgeHalf.sheetRadius === '0px' &&
+        judgeHalf.innerPaneRadius === '0px' &&
         judgeHalf.sheetH >= 200 &&
         judgeHalf.monacoVisibleH > 120 &&
         judgeHalf.editorAboveSheet &&
-        judgeHalf.contextBarHidden &&
+        judgeHalf.peekHidden &&
         !judgeHalf.horizontalScroll &&
         judgeFull.isFull &&
+        judgeFull.sheetRadius === '0px' &&
         judgeFull.sheetH >= judgeFull.viewportH * 0.8 &&
         !judgeFull.horizontalScroll &&
         backToHalfMonacoH > 120 &&
@@ -692,17 +864,15 @@ async function verifyNarrowSmoke(browser, url) {
       { judgeHalf, judgeFull, backToHalfMonacoH, openedByRun },
     )
 
-    // ---- 6) 逐级点击返回按钮回到 Level 1 大厅 + 文件树点选文件进入 Level 2 ----
-    // 第 1 次点击 ←：收起 Level 3 评测面板，留在 Level 2 编码
+    // ---- J5b) 逐级点击返回按钮回到 Level 1 大厅 + 原生列表点选 main.py 进入 Level 2 ----
+    // 第 1 次点击 ←：收起 Level 3 评测面板回到 collapsed Peek 态，留在 Level 2 编码
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
-    await page.waitForFunction(() => !document.querySelector('.mobile-judge-sheet'), {
-      timeout: 10000,
-    })
+    await page.waitForSelector('.mobile-judge-sheet.is-collapsed', { visible: true, timeout: 10000 })
     await wait(250)
     const afterBack1 = await page.evaluate(() => ({
-      sheetGone: !document.querySelector('.mobile-judge-sheet'),
+      sheetCollapsed: !!document.querySelector('.mobile-judge-sheet.is-collapsed'),
+      peekBack: !!document.querySelector('.mobile-judge-sheet__peek'),
       stillInEditor: !!document.querySelector('.mobile-tab-bar'),
-      contextBarBack: !!document.querySelector('.mobile-context-bar'),
     }))
 
     // 第 2 次点击 ←：退出 Level 2 回到 Level 1 大厅
@@ -715,36 +885,31 @@ async function verifyNarrowSmoke(browser, url) {
       horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
     }))
 
-    // 从文件树点击 main.py 进入 Level 2
+    // 从原生文件列表点击 main.py 进入 Level 2
     await page.evaluate(() => {
-      const label = [...document.querySelectorAll('.nfw-tree .tree-item__label')].find(
-        (el) => el.textContent.trim() === 'main.py',
+      const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+        (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.py',
       )
-      label?.closest('.tree-item__row')?.click()
+      row?.click()
     })
     await page.waitForFunction(() => !document.querySelector('.mobile-hub'), { timeout: 10000 })
     await page.waitForFunction(
-      () =>
-        document.querySelector('.mobile-tab-bar__tab.is-active .mobile-tab-bar__title')?.textContent.trim() ===
-        'main.py',
+      () => document.querySelector('.mobile-tab-bar__title')?.textContent.trim() === 'main.py',
       { timeout: 10000 },
     )
     await wait(350)
     const enteredFromTree = await page.evaluate(() => ({
-      activeTitle:
-        document.querySelector('.mobile-tab-bar__tab.is-active .mobile-tab-bar__title')?.textContent.trim() ??
-        '',
+      activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
       monacoH: Math.round(document.querySelector('.monaco-editor')?.getBoundingClientRect().height ?? 0),
       horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
     }))
 
-    // ---- 7) 全程 console.error / pageerror 为 0 ----
     const finalOverflow = await hasOverflow()
     record(
-      'J5b. 手机端逐级返回与文件树下钻：返回收起评测→退回大厅 + 文件树切 main.py + 0 报错无溢出',
-      afterBack1.sheetGone &&
+      'J5b. 手机端逐级返回与文件列表下钻：返回收起评测→退回大厅 + 列表切 main.py + 0 报错无溢出',
+      afterBack1.sheetCollapsed &&
+        afterBack1.peekBack &&
         afterBack1.stillInEditor &&
-        afterBack1.contextBarBack &&
         afterBack2.inHub &&
         afterBack2.sessionVisible &&
         !afterBack2.horizontalScroll &&
@@ -1610,7 +1775,9 @@ try {
       const inHub = await phone.evaluate(() => !!document.querySelector('.mobile-hub'))
 
       // 2) 大厅打开设置覆盖层 → history.back() 关闭覆盖层
-      await phone.evaluate(() => document.querySelector('.mobile-hub__icon-btn')?.click())
+      await phone.evaluate(() =>
+        document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')?.click(),
+      )
       await phone.waitForSelector('.mobile-overlay', { visible: true, timeout: 10000 })
       await wait(350)
       await phone.evaluate(() => window.history.back())
@@ -1627,7 +1794,7 @@ try {
       await phone.waitForSelector('.mobile-tab-bar', { visible: true, timeout: 10000 })
       await wait(300)
 
-      await phone.evaluate(() => document.querySelector('.mobile-tab-bar__overview')?.click())
+      await phone.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
       await phone.waitForSelector('.mobile-tab-popover', { visible: true, timeout: 10000 })
       await wait(300)
       await phone.evaluate(() => window.history.back())
@@ -1639,16 +1806,17 @@ try {
         () => !document.querySelector('.mobile-tab-popover') && !!document.querySelector('.mobile-tab-bar'),
       )
 
-      await phone.evaluate(() => document.querySelector('.mobile-context-bar__judge')?.click())
+      await phone.evaluate(() => document.querySelector('.mobile-judge-sheet__peek')?.click())
       await phone.waitForSelector('.mobile-judge-sheet.is-half', { visible: true, timeout: 10000 })
       await wait(300)
       await phone.evaluate(() => window.history.back())
-      await phone.waitForFunction(() => !document.querySelector('.mobile-judge-sheet'), {
-        timeout: 10000,
-      })
+      await phone.waitForSelector('.mobile-judge-sheet.is-collapsed', { visible: true, timeout: 10000 })
       await wait(300)
       const judgeBackOk = await phone.evaluate(
-        () => !document.querySelector('.mobile-judge-sheet') && !!document.querySelector('.mobile-tab-bar'),
+        () =>
+          !!document.querySelector('.mobile-judge-sheet.is-collapsed') &&
+          !!document.querySelector('.mobile-judge-sheet__peek') &&
+          !!document.querySelector('.mobile-tab-bar'),
       )
 
       await phone.evaluate(() => window.history.back())
@@ -1675,7 +1843,7 @@ try {
   /**
    * K. 手机端（390×844）：题解（.md）强制换行与运行按钮禁用，切回代码文件自动恢复。
    */
-  await step('K. 手机端（390×844）：题解强制换行 / 底部运行按钮禁用 / 代码文件恢复', async () => {
+  await step('K. 手机端（390×844）：题解强制换行 / 顶栏运行按钮禁用 / 代码文件恢复', async () => {
     const context = await browser.createBrowserContext()
     const phone = await context.newPage()
     try {
@@ -1716,18 +1884,17 @@ try {
           return monaco.editor.getEditors()[0]?.getRawOptions()?.wordWrap ?? null
         })
 
-      // 退回 Level 1 大厅新建 notes.md
+      // 退回 Level 1 大厅通过顶栏 + 新建 notes.md
       await phone.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
       await phone.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
       await wait(300)
 
+      await phone.evaluate(() => document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')?.click())
+      await phone.waitForSelector('.mobile-hub__create-menu', { visible: true, timeout: 5000 })
+      await phone.evaluate(() => document.querySelector('.mobile-hub__menu-item')?.click())
+      await phone.waitForSelector('.mobile-hub__inline-input', { timeout: 5000 })
       await phone.evaluate(() => {
-        const btn = document.querySelector('.nfw-icon-btn[aria-label="新建文件"]')
-        btn?.click()
-      })
-      await phone.waitForSelector('.create-row__input', { timeout: 5000 })
-      await phone.evaluate(() => {
-        const input = document.querySelector('.create-row__input')
+        const input = document.querySelector('.mobile-hub__inline-input')
         input.focus()
         input.select()
       })
@@ -1735,29 +1902,28 @@ try {
       await phone.keyboard.press('Enter')
       await phone.waitForFunction(
         () =>
-          [...document.querySelectorAll('.nfw-tree .tree-item__label')].some(
+          [...document.querySelectorAll('.mobile-hub__row-name')].some(
             (el) => el.textContent.trim() === 'notes.md',
           ),
         { timeout: 10000 },
       )
       await wait(150)
       await phone.evaluate(() => {
-        const label = [...document.querySelectorAll('.nfw-tree .tree-item__label')].find(
-          (el) => el.textContent.trim() === 'notes.md',
+        const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+          (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'notes.md',
         )
-        label?.closest('.tree-item__row')?.click()
+        row?.click()
       })
       await phone.waitForFunction(
         () =>
           !document.querySelector('.mobile-hub') &&
-          document.querySelector('.mobile-tab-bar__tab.is-active .mobile-tab-bar__title')?.textContent.trim() ===
-            'notes.md',
+          document.querySelector('.mobile-tab-bar__title')?.textContent.trim() === 'notes.md',
         { timeout: 20000 },
       )
       await wait(500)
 
       const inMarkdown = await phone.evaluate(() => {
-        const runBtn = document.querySelector('.mobile-context-bar__run')
+        const runBtn = document.querySelector('.mobile-tab-bar__run')
         const mdTools = document.querySelector('.md-tools')
         return {
           mdToolsVisible: !!mdTools && mdTools.getClientRects().length > 0,
@@ -1771,21 +1937,20 @@ try {
         captureBeyondViewport: false,
       })
 
-      // 返回大厅切回 main.cpp：wordWrap 恢复为 'off'，运行按钮重新可用
+      // 返回大厅切回 main.cpp：wordWrap 恢复为 'off'，顶栏运行按钮重新可用
       await phone.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
       await phone.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
       await wait(250)
       await phone.evaluate(() => {
-        const label = [...document.querySelectorAll('.nfw-tree .tree-item__label')].find(
-          (el) => el.textContent.trim() === 'main.cpp',
+        const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+          (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp',
         )
-        label?.closest('.tree-item__row')?.click()
+        row?.click()
       })
       await phone.waitForFunction(
         () =>
           !document.querySelector('.mobile-hub') &&
-          document.querySelector('.mobile-tab-bar__tab.is-active .mobile-tab-bar__title')?.textContent.trim() ===
-            'main.cpp',
+          document.querySelector('.mobile-tab-bar__title')?.textContent.trim() === 'main.cpp',
         { timeout: 20000 },
       )
       await wait(400)
@@ -1793,7 +1958,7 @@ try {
       const inCode = {
         wrap: await wrapOf(),
         runDisabled: await phone.evaluate(
-          () => document.querySelector('.mobile-context-bar__run')?.disabled ?? null,
+          () => document.querySelector('.mobile-tab-bar__run')?.disabled ?? null,
         ),
         horizontalScroll: await phone.evaluate(
           () => document.documentElement.scrollWidth > window.innerWidth + 1,
