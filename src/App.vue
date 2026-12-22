@@ -1,5 +1,5 @@
 <script setup>
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import AppDialog from './components/AppDialog.vue'
 import AppIcon from './components/AppIcon.vue'
 import EditorPaneGrid from './components/EditorPaneGrid.vue'
@@ -10,7 +10,6 @@ import TestPanel from './components/TestPanel.vue'
 import TestsPane from './components/TestsPane.vue'
 import Sidebar from './components/Sidebar.vue'
 import ActivityBar from './components/ActivityBar.vue'
-import MobileContextBar from './components/MobileContextBar.vue'
 import MobileHub from './components/MobileHub.vue'
 import MobileJudgeSheet from './components/MobileJudgeSheet.vue'
 import MobileOverlay from './components/MobileOverlay.vue'
@@ -2243,6 +2242,28 @@ async function runAll() {
   }
 }
 
+/**
+ * 移动端单文件名顶栏运行入口：
+ * 非停止态且未被运行闸门阻塞时，若评测抽屉处于收起露头态（collapsed），自动拉起至半屏（half）并触发 Monaco 重排。
+ */
+function runFromMobileHeader() {
+  if (!running.value && !runBlockedReason.value) {
+    if (mobileJudgeSheetState.value === 'collapsed') {
+      setMobileJudgeSheet('half')
+    }
+    nextTick(() => editorPane.value?.layout())
+  }
+  return runAll()
+}
+
+provide('mobileRunContext', {
+  cases: testCases,
+  running,
+  elapsed,
+  runBlocked: runBlockedReason,
+  triggerRunAll: () => runFromMobileHeader(),
+})
+
 async function runOne(target) {
   if (running.value || !target) return
   if (!activeLanguage.value) return // 同 runAll：UI 已置灰，这里是兜底
@@ -3292,23 +3313,11 @@ onBeforeUnmount(() => {
         <span class="ide-splitter__grip"></span>
       </div>
 
-      <!-- 手机端（mobile）Level 2 底部上下文执行栏（软键盘收起且非横屏竖条态时显示） -->
-      <MobileContextBar
-        v-if="isMobileLayout && mobileLevel === 'editor' && !showTouchAccessoryBar && !keyboardUp && !mdFullscreen && !accessoryVertical"
-        :cases="testCases"
-        :running="running"
-        :elapsed="elapsed"
-        :run-blocked="runBlockedReason"
-        :show-submit="showSubmit"
-        :submitting="submitting"
-        @run-all="runAll"
-        @submit="requestSubmitConfirmation"
-      />
-
-      <!-- 手机端（mobile）Level 3 评测 Bottom Sheet -->
+      <!-- 手机端（mobile）Level 3 评测 Bottom Sheet（常驻贴底挂载：collapsed 露头态 → half → full） -->
       <MobileJudgeSheet
-        v-if="isMobileLayout && mobileLevel === 'editor' && mobileJudgeSheetState !== 'collapsed' && !mdFullscreen"
+        v-if="isMobileLayout && mobileLevel === 'editor' && !mdFullscreen"
         :state="mobileJudgeSheetState"
+        :keyboard-up="keyboardUp"
         :cases="testCases"
         :running="running"
         :elapsed="elapsed"
@@ -4248,14 +4257,18 @@ html[data-ambient='off'] .app {
    2026-10-13 从 @media 挪进 JS：键盘会把布局视口削矮、`orientation: portrait` 随之翻面）。
    上面那块与下面这一整块都用 `:where(html.is-narrow)` 包着它 —— `:where()` 不贡献特异性，
    所以下面注释里那些 (0,x,0) 算式、「压得住 ActivityBar.vue 里那条 (0,2,0)」逐条照旧。 */
-/* 手机端全站统一固定 48px 贴底通栏（LAYOUT_SPEC §4.1）：
-   统一为外层纵向 Flex 容器（上方主内容舞台 flex: 1; min-height: 0，下方 48px 全宽通栏 flex-shrink: 0），
-   不再受左右停靠的 order 翻转影响。 */
+/* 手机端全宽画布基座（Edge-to-Edge）：
+   外层纵向 Flex 容器，去掉外留白、圆角浮岛与岛间间隙，以 1px 发丝线（--border-hairline）分隔。
+   严格限定在 :where(html[data-layout='mobile']) 下，不影响 desktop-wide / desktop-narrow。 */
 :where(html[data-layout='mobile']) .workspace,
 :where(html[data-layout='mobile']) .workspace.is-fold-bottom.is-left,
 :where(html[data-layout='mobile']) .workspace.is-fold-bottom.is-right {
+  --workspace-pad: 0px;
+  --workspace-bottom-pad: 0px;
+  --island-gap: 0px;
   flex-direction: column;
-  padding-bottom: 0;
+  padding: 0;
+  gap: 0;
 }
 
 /* 手机端文件 / 评测主视图：主舞台保留与代码视图一致的 --workspace-pad 外留白，
@@ -4322,12 +4335,92 @@ html[data-ambient='off'] .app {
   display: none;
 }
 
-/* 手机端主内容舞台：外层纵向 Flex 下通过 flex: 1 1 0; min-height: 0 自然承接顶部区域与底部上下文栏。 */
+/* 手机端主内容舞台：全宽铺满、去浮岛、以 1px 发丝线分隔 */
 :where(html[data-layout='mobile']) .workspace .pane--editor {
   order: 1 !important;
   flex: 1 1 0 !important;
   min-height: 0;
   width: 100%;
+  gap: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor.is-bar-flush-bottom {
+  margin-bottom: 0;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor::after {
+  display: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor > .pane__inner,
+:where(html[data-layout='mobile']) .workspace .pane--editor > :deep(.editor-grid),
+:where(html[data-layout='mobile']) .workspace .pane--editor.is-has-vertical-bar:not(.is-split) > :deep(.editor-grid),
+:where(html[data-layout='mobile']) .workspace .pane--editor.is-has-bottom-bar:not(.is-split) > :deep(.editor-grid) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor > :deep(.touch-accessory-bar) {
+  border: none;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor > :deep(.touch-accessory-bar.is-flush-bottom) {
+  border-radius: 0;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor > :deep(.touch-accessory-bar)::after {
+  display: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor > :deep(.touch-accessory-bar.is-vertical) {
+  border-top: none;
+  border-right: 1px solid var(--border-hairline);
+  border-radius: 0;
+}
+
+:where(html[data-layout='mobile']) .workspace .pane--editor.is-bar-right > :deep(.touch-accessory-bar.is-vertical) {
+  border-right: none;
+  border-left: 1px solid var(--border-hairline);
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-card),
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-body) {
+  gap: 0;
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__bar),
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__install),
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__session),
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-dir-island),
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-open-section),
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-preview) {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__bar)::after,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__install)::after,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__session)::after,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-dir-island)::after,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-open-section)::after,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-preview)::after {
+  display: none;
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__bar) {
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__session) {
+  border-top: 1px solid var(--border-hairline);
 }
 
 /* 软键盘弹起：评测页脚（.panel__foot）收起，全部可视高度让给当前输入区。

@@ -425,6 +425,10 @@ export default {
         compileErrorBadge: 'CE',
         compileErrorLine: '第 {line} 行',
         compileErrorJump: '点击定位到第 {line} 行编译错误',
+        peekOpen: '上滑或点击展开评测',
+        expandDrawer: '展开评测抽屉',
+        collapsePanel: '收起评测面板',
+        expandFullscreen: '全屏查看评测',
       },
 
     },
@@ -713,6 +717,10 @@ export default {
         compileErrorBadge: 'CE',
         compileErrorLine: 'Line {line}',
         compileErrorJump: 'Tap to jump to compile error at line {line}',
+        peekOpen: 'Swipe up or tap to open judge',
+        expandDrawer: 'Expand judge drawer',
+        collapsePanel: 'Collapse judge panel',
+        expandFullscreen: 'Expand judge full screen',
       },
 
     },
