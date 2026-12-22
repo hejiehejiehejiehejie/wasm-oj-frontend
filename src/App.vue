@@ -4718,14 +4718,21 @@ html[data-ambient='off'] .app {
 }
 
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet),
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor,
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet) {
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor {
   position: relative;
   z-index: 38;
   pointer-events: none;
   will-change: transform;
   transform: translate3d(calc((1 - var(--mobile-stage-reveal, 1)) * 100%), 0, 0);
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet),
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet) {
+  z-index: 39;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transform: translate3d(0, calc((1 - var(--mobile-stage-reveal, 1)) * 100%), 0);
+  opacity: var(--mobile-stage-reveal, 1);
 }
 
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
@@ -4734,24 +4741,10 @@ html[data-ambient='off'] .app {
   box-shadow: -8px 0 24px rgba(0, 0, 0, 0.22);
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet__peek),
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet__peek) {
-  transform: translate3d(0, calc((1 - var(--mobile-stage-reveal, 1)) * 56px), 0);
-  opacity: var(--mobile-stage-reveal, 1);
-  will-change: transform, opacity;
-}
-
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet__feather),
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet__feather) {
-  opacity: var(--mobile-stage-reveal, 1);
-}
-
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .mobile-files-stage,
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-hub__fab),
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet),
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet__peek),
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet__feather) {
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet) {
   transition: none;
 }
 
@@ -4767,15 +4760,10 @@ html[data-ambient='off'] .app {
     filter 240ms var(--ease-fade);
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet),
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet__peek) {
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet) {
   transition:
     transform 240ms var(--ease-motion),
     opacity 240ms var(--ease-fade);
-}
-
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet__feather) {
-  transition: opacity 240ms var(--ease-fade);
 }
 
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-enter-active {
@@ -4800,25 +4788,20 @@ html[data-ambient='off'] .app {
   transition: transform 240ms var(--ease-motion);
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet) {
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor {
   position: relative;
   z-index: 38;
   will-change: transform;
   animation: mobile-editor-cover-in 280ms var(--ease-motion) both;
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet__peek) {
-  animation: mobile-judge-peek-rise-in 280ms var(--ease-motion) 40ms both;
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet) {
+  z-index: 39;
   will-change: transform, opacity;
+  animation: mobile-judge-peek-rise-in 300ms var(--ease-motion) 40ms both;
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet__feather) {
-  animation: mobile-judge-feather-in 240ms var(--ease-fade) 40ms both;
-}
-
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor,
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet) {
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor {
   position: relative;
   z-index: 38;
   pointer-events: none;
@@ -4826,13 +4809,11 @@ html[data-ambient='off'] .app {
   animation: mobile-editor-cover-out 260ms var(--ease-motion) both;
 }
 
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet__peek) {
-  animation: mobile-judge-peek-retract-out 220ms var(--ease-motion) both;
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet) {
+  z-index: 39;
+  pointer-events: none;
   will-change: transform, opacity;
-}
-
-:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet__feather) {
-  animation: mobile-judge-feather-out 200ms var(--ease-fade) both;
+  animation: mobile-judge-peek-retract-out 220ms var(--ease-motion) both;
 }
 
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
@@ -4905,7 +4886,7 @@ html[data-ambient='off'] .app {
 
 @keyframes mobile-judge-peek-rise-in {
   from {
-    transform: translate3d(0, calc(100% + 20px), 0);
+    transform: translate3d(0, 100%, 0);
     opacity: 0;
   }
   to {
@@ -4920,25 +4901,7 @@ html[data-ambient='off'] .app {
     opacity: 1;
   }
   to {
-    transform: translate3d(0, calc(100% + 20px), 0);
-    opacity: 0;
-  }
-}
-
-@keyframes mobile-judge-feather-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
-@keyframes mobile-judge-feather-out {
-  from {
-    opacity: 1;
-  }
-  to {
+    transform: translate3d(0, 100%, 0);
     opacity: 0;
   }
 }
@@ -4950,12 +4913,8 @@ html[data-ambient='off'] .app {
   :where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-leave-active :deep(.mobile-hub__fab),
   :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
   :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet),
-  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet__peek),
-  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet__feather),
   :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor,
-  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet),
-  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet__peek),
-  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet__feather) {
+  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet) {
     animation: none;
   }
 }
