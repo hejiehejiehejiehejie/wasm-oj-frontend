@@ -101,6 +101,10 @@ const PILL_OK = [
   /\.mobile-more\.is-flat \.mobile-more__all-btn/,
   /\.mobile-more__cloud-badge/,
   /\.mobile-more__switch/,
+  // 手机端居中悬浮窗（题目信息 / 删除确认）：圆盘 × 与底部双胶囊动作按钮
+  /\.app-dialog--mcenter \.app-dialog__close/,
+  /data-layout.*\.app-dialog__foot > \.app-dialog__btn/,
+  /data-layout.*\.confirm-action\b/,
 ]
 
 /** 圆角按 §1.A「刻意不迁的形状」放行的选择器（值本身不在三档里，但有几何理由） */
@@ -142,6 +146,9 @@ const RADIUS_OK = [
   /\.mobile-more\.is-flat \.mobile-more__card/,
   /\.mobile-tab-popover__card/,
   /\.mobile-more__disc/,
+  // 手机端居中悬浮窗：22px 大圆角卡与 14px 柔和路径块（仅 layout=mobile）
+  /\.app-dialog--mcenter \.app-dialog__card/,
+  /data-layout.*\.confirm-list/,
 ]
 
 const RULES = {

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { pushBackLayer } from '../services/backStack.js'
+import { t } from '../i18n/index.js'
 import AppIcon from './AppIcon.vue'
 
 /**
@@ -33,6 +34,10 @@ const props = defineProps({
   floating: { type: Boolean, default: false },
   /** 取消后是否把焦点还给打开前的元素；调用方自己接管时关掉 */
   restoreFocus: { type: Boolean, default: true },
+  /** 仅手机端（layout=mobile）：改为无边框大圆角居中悬浮窗；桌面端 / 窄屏完全不受影响 */
+  mobileCentered: { type: Boolean, default: false },
+  /** 仅手机端 + mobileCentered：头部右上角显示圆盘 × 关闭钮（其它布局下不渲染可见） */
+  mobileClose: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close'])
@@ -45,6 +50,9 @@ let previousFocus = null
 let releaseBack = null
 let closedEmitted = false
 let pressedOutside = false
+let leaveTimer = 0
+const leaving = ref(false)
+const LEAVE_MS = 190
 
 const widthClass = computed(() => `app-dialog__card--${props.size}`)
 // 危险动作只染图标块与主按钮，标题保持正常前景色 —— 整行红字太重，
@@ -79,11 +87,23 @@ function focusInitial() {
   resolveInitialTarget()?.focus({ preventScroll: true })
 }
 
+function shouldAnimateLeave() {
+  if (!props.mobileCentered || typeof window === 'undefined') return false
+  if (document.documentElement.dataset.layout !== 'mobile') return false
+  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+}
+
 function requestClose() {
   if (closedEmitted) return
   closedEmitted = true
   releaseBack?.()
   releaseBack = null
+  // 手机端居中浮窗：先播完退场（scale + opacity），再通知父级卸载
+  if (shouldAnimateLeave() && dialogRef.value?.open) {
+    leaving.value = true
+    leaveTimer = window.setTimeout(() => emit('close'), LEAVE_MS)
+    return
+  }
   emit('close')
 }
 
@@ -140,6 +160,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.clearTimeout(leaveTimer)
   releaseBack?.()
   releaseBack = null
   const el = dialogRef.value
@@ -155,7 +176,11 @@ onBeforeUnmount(() => {
     <dialog
       ref="dialogRef"
       class="app-dialog"
-      :class="{ 'app-dialog--floating': floating }"
+      :class="{
+        'app-dialog--floating': floating,
+        'app-dialog--mcenter': mobileCentered,
+        'is-leaving': leaving,
+      }"
       :role="role === 'alertdialog' ? 'alertdialog' : undefined"
       :closedby="closeOnBackdrop ? 'any' : 'closerequest'"
       :aria-labelledby="titleId"
@@ -185,6 +210,19 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <slot name="head-extra" />
+          <button
+            v-if="mobileCentered && mobileClose"
+            type="button"
+            class="app-dialog__close"
+            :aria-label="t('app.mobile.close')"
+            :title="t('app.mobile.close')"
+            @click="requestClose"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+              <path d="M6.5 6.5L17.5 17.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+              <path d="M17.5 6.5L6.5 17.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+            </svg>
+          </button>
         </header>
 
         <div class="app-dialog__body">
@@ -351,12 +389,12 @@ onBeforeUnmount(() => {
 
 /* 窄屏（含触屏竖屏）：默认底部抽屉。上圆角 + safe-area，水平方向最宽 520px，
    平板竖屏不会拉成一整条；带 floating 标记的弹窗（如题目信息）保持居中浮窗。 */
-:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating)[open] {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating):not(.app-dialog--mcenter)[open] {
   align-items: flex-end;
   padding: 0;
 }
 
-:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating) .app-dialog__card {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating):not(.app-dialog--mcenter) .app-dialog__card {
   width: min(520px, 100%);
   max-height: min(88dvh, 760px);
   border-radius: 12px 12px 0 0;
@@ -374,8 +412,159 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating) .app-dialog__card {
+  :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating):not(.app-dialog--mcenter) .app-dialog__card {
     animation-name: app-dialog-sheet;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   手机端居中悬浮窗（mobileCentered）：无边框大圆角卡 + 轻量 scale/opacity 过渡。
+   全部以 html[data-layout='mobile'] 起头，桌面宽 / 窄屏不会命中。
+   --------------------------------------------------------------------------- */
+.app-dialog__close {
+  display: none;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter {
+  padding: 16px 22px;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter::backdrop {
+  background: var(--drawer-scrim);
+  backdrop-filter: none;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__card {
+  width: min(calc(100vw - 48px), 336px);
+  max-height: calc(100dvh - 32px);
+  padding: 20px 18px 18px;
+  border: none;
+  border-radius: 22px;
+  background: var(--menu-bg, var(--bg-raised));
+  box-shadow: none;
+  backdrop-filter: none;
+  animation: none;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__card--md {
+  width: min(calc(100vw - 44px), 400px);
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__icon {
+  display: none;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__head {
+  align-items: center;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__title {
+  font-size: 17px;
+  font-weight: 700;
+  text-wrap: pretty;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__subtitle {
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  color: var(--text-faint);
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  line-height: 0;
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  background: var(--bg-control);
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-motion), transform 120ms var(--ease-motion);
+}
+
+html[data-layout='mobile'][data-scheme='light'] .app-dialog--mcenter .app-dialog__close {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__close:active {
+  transform: scale(0.94);
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__close:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__body {
+  margin-top: 14px;
+  scrollbar-width: none;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__body::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__foot {
+  gap: 10px;
+  margin-top: 18px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__card {
+    animation: app-dialog-mcenter-in 240ms var(--ease-motion) both;
+  }
+
+  html[data-layout='mobile'] .app-dialog--mcenter::backdrop {
+    animation: app-dialog-fade 240ms var(--ease-motion) both;
+  }
+
+  html[data-layout='mobile'] .app-dialog--mcenter.is-leaving .app-dialog__card {
+    animation: app-dialog-mcenter-out 190ms var(--ease-motion) both;
+  }
+
+  html[data-layout='mobile'] .app-dialog--mcenter.is-leaving::backdrop {
+    animation: app-dialog-fade-out 190ms var(--ease-motion) both;
+  }
+}
+
+@keyframes app-dialog-mcenter-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes app-dialog-mcenter-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes app-dialog-fade-out {
+  to {
+    opacity: 0;
   }
 }
 

@@ -1202,8 +1202,7 @@ async function verifyNarrowSmoke(browser, url) {
       const monacoBox = document.querySelector('.monaco-editor')?.getBoundingClientRect() ?? null
       const peek = document.querySelector('.mobile-judge-sheet__peek')
       const scrim = document.querySelector('.mobile-judge-scrim')
-      const ctrls = [...document.querySelectorAll('.mobile-judge-sheet__ctrl')].map((el) => el.getBoundingClientRect())
-      const titleBox = document.querySelector('.mobile-judge-sheet__title')?.getBoundingClientRect() ?? null
+      const handleBox = document.querySelector('.mobile-judge-sheet__handle')?.getBoundingClientRect() ?? null
       const sheetStyle = sheet ? getComputedStyle(sheet) : null
       return {
         isHalf: !!sheet?.classList.contains('is-half'),
@@ -1212,10 +1211,12 @@ async function verifyNarrowSmoke(browser, url) {
         topRadius: parseFloat(sheetStyle?.borderTopLeftRadius ?? '0'),
         bottomRadius: parseFloat(sheetStyle?.borderBottomLeftRadius ?? '0'),
         sheetBorderTop: sheetStyle?.borderTopWidth ?? null,
-        ctrlSizes: ctrls.map((b) => [Math.round(b.width), Math.round(b.height)]),
-        titleCentered:
-          !!titleBox && ctrls.length === 2 &&
-          Math.abs((titleBox.left + titleBox.right) / 2 - window.innerWidth / 2) <= 2,
+        headerRemoved:
+          !document.querySelector('.mobile-judge-sheet__bar') &&
+          !document.querySelector('.mobile-judge-sheet__ctrl') &&
+          !document.querySelector('.mobile-judge-sheet__title'),
+        handleCentered:
+          !!handleBox && Math.abs((handleBox.left + handleBox.right) / 2 - window.innerWidth / 2) <= 2,
         innerTitleHidden: !innerTitle || getComputedStyle(innerTitle).display === 'none',
         innerHeadHeight: Math.round(innerHead?.getBoundingClientRect().height ?? -1),
         sheetRadius: sheet ? getComputedStyle(sheet).borderRadius : null,
@@ -1236,7 +1237,7 @@ async function verifyNarrowSmoke(browser, url) {
     })
 
     // 切换到 'full'
-    await page.evaluate(() => document.querySelectorAll('.mobile-judge-sheet__ctrl')[0]?.click())
+    await page.evaluate(() => document.querySelector('.mobile-judge-sheet__handle')?.click())
     await page.waitForSelector('.mobile-judge-sheet.is-full', { visible: true, timeout: 10000 })
     await wait(350)
 
@@ -1257,14 +1258,14 @@ async function verifyNarrowSmoke(browser, url) {
     })
 
     // 切回 'half'，再收起后点顶栏运行钮自动拉起至 'half'
-    await page.evaluate(() => document.querySelectorAll('.mobile-judge-sheet__ctrl')[0]?.click())
+    await page.evaluate(() => document.querySelector('.mobile-judge-sheet__handle')?.click())
     await page.waitForSelector('.mobile-judge-sheet.is-half', { visible: true, timeout: 10000 })
     await wait(300)
     const backToHalfMonacoH = await page.evaluate(
       () => Math.round(document.querySelector('.monaco-editor')?.getBoundingClientRect().height ?? 0),
     )
 
-    await page.evaluate(() => document.querySelectorAll('.mobile-judge-sheet__ctrl')[1]?.click())
+    await page.evaluate(() => document.querySelector('.mobile-judge-scrim')?.click())
     await page.waitForSelector('.mobile-judge-sheet.is-collapsed', { visible: true, timeout: 10000 })
     await wait(250)
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__run')?.click())
@@ -1275,16 +1276,14 @@ async function verifyNarrowSmoke(browser, url) {
     )
 
     record(
-      'J5. 手机端 Level 3 评测抽屉：对称头部 / 内层标题隐藏 / 顶部大圆角 + 压暗遮罩 / half↔full + 运行拉起',
+      'J5. 手机端 Level 3 评测抽屉：仅拖拽条（无标题栏与按钮） / 内层标题隐藏 / 顶部大圆角 + 压暗遮罩 / half↔full + 运行拉起',
       judgeHalf.isHalf &&
-        judgeHalf.barHeight >= 36 &&
         judgeHalf.scrimVisible &&
         judgeHalf.topRadius >= 16 &&
         judgeHalf.bottomRadius === 0 &&
         judgeHalf.sheetBorderTop === '0px' &&
-        judgeHalf.ctrlSizes.length === 2 &&
-        judgeHalf.ctrlSizes.every(([w, h]) => w === 36 && h === 36) &&
-        judgeHalf.titleCentered &&
+        judgeHalf.headerRemoved &&
+        judgeHalf.handleCentered &&
         judgeHalf.innerTitleHidden &&
         judgeHalf.innerHeadHeight === 0 &&
         judgeHalf.innerPaneRadius === '0px' &&
@@ -2640,6 +2639,156 @@ try {
           !inCode.horizontalScroll &&
           errors.length === 0,
         { inMarkdown, inCode, errors },
+      )
+
+      // ---- L) 手机端「题目信息」/「删除确认」：居中无边框悬浮窗（桌面端不受影响，由其它段落覆盖） ----
+      await phone.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
+      await phone.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
+      await wait(250)
+      const openRowMenuItem = async (label) => {
+        await phone.evaluate(() => {
+          const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+            (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp',
+          )
+          const r = row.getBoundingClientRect()
+          row.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: r.left + r.width / 2,
+              clientY: r.top + r.height / 2,
+            }),
+          )
+        })
+        await phone.waitForSelector('.context-menu', { visible: true, timeout: 10000 })
+        await wait(400)
+        await phone.evaluate((text) => {
+          const item = [...document.querySelectorAll('.context-menu__item')].find((el) =>
+            el.textContent.trim().includes(text),
+          )
+          item?.click()
+        }, label)
+        await phone.waitForSelector('.app-dialog--mcenter[open]', { visible: true, timeout: 10000 })
+        await wait(320)
+      }
+      const dialogGeometry = () =>
+        phone.evaluate(() => {
+          const dlg = document.querySelector('.app-dialog--mcenter')
+          const card = dlg?.querySelector('.app-dialog__card')
+          const r = card?.getBoundingClientRect()
+          const cs = card ? getComputedStyle(card) : null
+          const btns = [...(dlg?.querySelectorAll('.app-dialog__foot > .app-dialog__btn') ?? [])]
+          const boxes = btns.map((b) => b.getBoundingClientRect())
+          const inputs = [...(dlg?.querySelectorAll('.meta-input') ?? [])]
+          const list = dlg?.querySelector('.confirm-list')
+          const closeBtn = dlg?.querySelector('.app-dialog__close')
+          const closeBox = closeBtn?.getBoundingClientRect()
+          const closeCs = closeBtn ? getComputedStyle(closeBtn) : null
+          const mid = r ? r.top + r.height / 2 : 0
+          return {
+            centered:
+              !!r &&
+              Math.abs(r.left + r.width / 2 - window.innerWidth / 2) <= 2 &&
+              Math.abs(mid - window.innerHeight / 2) <= 24,
+            sideGap: r ? Math.round(r.left) : 0,
+            fits: !!r && r.top >= 0 && r.bottom <= window.innerHeight,
+            radius: cs ? parseFloat(cs.borderTopLeftRadius) : 0,
+            cardBorder: cs ? cs.borderTopWidth : '',
+            btnCount: btns.length,
+            btnHeights: boxes.map((b) => Math.round(b.height)),
+            btnEqual: boxes.length === 2 && Math.abs(boxes[0].width - boxes[1].width) <= 1,
+            btnBorderless: btns.every((b) => getComputedStyle(b).borderTopWidth === '0px'),
+            inputsBorderless: inputs.every((i) => getComputedStyle(i).borderTopWidth === '0px'),
+            inputFontPx: inputs.length ? Math.min(...inputs.map((i) => parseFloat(getComputedStyle(i).fontSize))) : 16,
+            listBorderless: list ? getComputedStyle(list).borderTopWidth === '0px' : true,
+            closeOk:
+              closeBtn === null
+                ? 'none'
+                : Math.round(closeBox.width) === 36 &&
+                  Math.round(closeBox.height) === 36 &&
+                  closeCs.borderTopWidth === '0px',
+            horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
+          }
+        })
+      const setTheme = async (scheme, theme) => {
+        await phone.evaluate(
+          (sc, th) => {
+            const el = document.documentElement
+            if (sc === 'dark') el.removeAttribute('data-scheme')
+            else el.dataset.scheme = sc
+            if (th) el.dataset.theme = th
+            else el.removeAttribute('data-theme')
+          },
+          scheme,
+          theme,
+        )
+        await wait(120)
+      }
+
+      await openRowMenuItem('题目信息')
+      const metaGeo = await dialogGeometry()
+      for (const [name, scheme, theme] of [
+        ['dark', 'dark', ''],
+        ['light', 'light', ''],
+        ['paper', 'light', 'paper'],
+        ['oled', 'dark', 'oled'],
+      ]) {
+        await setTheme(scheme, theme)
+        await phone.screenshot({ path: `${SHOTS}cp-18-mobile-meta-${name}.png`, captureBeyondViewport: false })
+      }
+      await setTheme('dark', '')
+      await phone.evaluate(() => document.querySelector('.app-dialog__close')?.click())
+      await wait(450)
+      const metaClosed = await phone.evaluate(() => document.querySelectorAll('.app-dialog').length === 0)
+
+      await openRowMenuItem('删除')
+      const delGeo = await dialogGeometry()
+      for (const [name, scheme, theme] of [
+        ['dark', 'dark', ''],
+        ['light', 'light', ''],
+        ['paper', 'light', 'paper'],
+        ['oled', 'dark', 'oled'],
+      ]) {
+        await setTheme(scheme, theme)
+        await phone.screenshot({ path: `${SHOTS}cp-19-mobile-delete-${name}.png`, captureBeyondViewport: false })
+      }
+      await setTheme('dark', '')
+      // 点遮罩（卡片外）关闭；随后文件仍在
+      await phone.mouse.click(4, 4)
+      await wait(450)
+      const delClosed = await phone.evaluate(() => document.querySelectorAll('.app-dialog').length === 0)
+      const fileStillThere = await phone.evaluate(() =>
+        [...document.querySelectorAll('.mobile-hub__row-name')].some((el) => el.textContent.trim() === 'main.cpp'),
+      )
+
+      record(
+        'L. 手机端：题目信息 / 删除确认为居中无边框悬浮窗（双等宽胶囊、圆盘 ×、无硬线输入框），遮罩/× 可关闭',
+        metaGeo.centered &&
+          metaGeo.fits &&
+          metaGeo.sideGap >= 20 &&
+          metaGeo.radius >= 20 &&
+          metaGeo.cardBorder === '0px' &&
+          metaGeo.btnCount === 2 &&
+          metaGeo.btnEqual &&
+          metaGeo.btnHeights.every((h) => h === 44) &&
+          metaGeo.btnBorderless &&
+          metaGeo.inputsBorderless &&
+          metaGeo.inputFontPx >= 16 &&
+          metaGeo.closeOk === true &&
+          !metaGeo.horizontalScroll &&
+          metaClosed &&
+          delGeo.centered &&
+          delGeo.fits &&
+          delGeo.radius >= 20 &&
+          delGeo.btnCount === 2 &&
+          delGeo.btnEqual &&
+          delGeo.btnBorderless &&
+          delGeo.listBorderless &&
+          !delGeo.horizontalScroll &&
+          delClosed &&
+          fileStillThere &&
+          errors.length === 0,
+        { metaGeo, metaClosed, delGeo, delClosed, fileStillThere, errors },
       )
     } finally {
       await context.close()

@@ -587,33 +587,6 @@ onBeforeUnmount(clearCeFlash)
           >
             <span class="mobile-judge-sheet__pill" aria-hidden="true"></span>
           </button>
-
-          <div class="mobile-judge-sheet__bar">
-            <button
-              type="button"
-              class="mobile-judge-sheet__ctrl"
-              :aria-label="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
-              :title="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
-              @click="updateState(state === 'full' ? 'half' : 'full')"
-            >
-              <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="18" :stroke-width="2.25" />
-            </button>
-
-            <h2 class="mobile-judge-sheet__title" v-on="dragListeners">{{ t('tests.pane.title') }}</h2>
-
-            <button
-              type="button"
-              class="mobile-judge-sheet__ctrl"
-              :aria-label="t('tests.mobile.collapsePanel')"
-              :title="t('tests.mobile.collapsePanel')"
-              @click="updateState('collapsed')"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
-                <path d="M6.5 6.5L17.5 17.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
-                <path d="M17.5 6.5L6.5 17.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
-              </svg>
-            </button>
-          </div>
         </div>
 
         <div
@@ -910,8 +883,8 @@ onBeforeUnmount(clearCeFlash)
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: 22px;
-  padding: 10px 0 4px;
+  height: 32px;
+  padding: 10px 0 12px;
   box-sizing: border-box;
   border: none;
   background: transparent;
@@ -935,75 +908,6 @@ onBeforeUnmount(clearCeFlash)
 .mobile-judge-sheet.is-dragging .mobile-judge-sheet__pill {
   width: 44px;
   background: color-mix(in srgb, var(--text-dim) 56%, transparent);
-}
-
-/* 对称单行标题栏：左 圆形全屏/半屏钮 · 中 居中标题 · 右 圆形 × 关闭钮 */
-.mobile-judge-sheet__bar {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 36px;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 16px 12px;
-}
-
-.mobile-judge-sheet__title {
-  margin: 0;
-  font-family: var(--font-sans, system-ui);
-  font-size: 16.5px;
-  font-weight: 600;
-  line-height: 1.25;
-  color: var(--text);
-  text-align: center;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  touch-action: none;
-  user-select: none;
-}
-
-.mobile-judge-sheet__ctrl {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 0;
-  line-height: 0;
-  border: none;
-  border-radius: 999px;
-  box-shadow: none;
-  background: var(--bg-control);
-  color: var(--text);
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 140ms var(--ease-fade),
-    transform 120ms var(--ease-motion);
-}
-
-html[data-scheme='light'] .mobile-judge-sheet__ctrl {
-  background: color-mix(in srgb, var(--text) 8%, transparent);
-}
-
-:where(html.is-hoverable) .mobile-judge-sheet__ctrl:hover,
-.mobile-judge-sheet__ctrl:active {
-  background: var(--bg-control-hover);
-  color: var(--text);
-}
-
-html[data-scheme='light']:where(html.is-hoverable) .mobile-judge-sheet__ctrl:hover,
-html[data-scheme='light'] .mobile-judge-sheet__ctrl:active {
-  background: color-mix(in srgb, var(--text) 14%, transparent);
-}
-
-.mobile-judge-sheet__ctrl:active {
-  transform: scale(0.94);
-}
-
-.mobile-judge-sheet__ctrl:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 
 .mobile-judge-sheet__ce {

@@ -25,6 +25,7 @@ defineProps({
     v-if="actions.pendingDelete.value.length"
     role="alertdialog"
     size="sm"
+    mobile-centered
     describedby="confirm-desc"
     initial-focus=".js-cancel"
     :restore-focus="false"
@@ -115,6 +116,8 @@ defineProps({
     icon="file"
     size="md"
     floating
+    mobile-centered
+    mobile-close
     initial-focus=".js-meta-url"
     :title="t('explorer.meta.title')"
     @close="actions.cancelMeta"
@@ -397,5 +400,140 @@ defineProps({
   color: var(--danger-text);
   font-size: 11.5px;
   line-height: 16px;
+}
+</style>
+
+<style scoped>
+/* ---- 手机端（layout=mobile）：删除确认 / 题目信息的柔和表单与动作胶囊。桌面端不命中 ---- */
+html[data-layout='mobile'] .app-dialog__foot > .app-dialog__btn {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+  font-family: var(--font-sans, system-ui);
+  font-size: 14px;
+  font-weight: 600;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html[data-layout='mobile'] .app-dialog__foot > .app-dialog__btn--primary {
+  background: var(--accent-strong, var(--accent));
+  color: var(--text-on-accent);
+}
+
+html[data-layout='mobile'] .app-dialog__foot > .app-dialog__btn:active {
+  transform: scale(0.98);
+}
+
+html[data-layout='mobile'] .app-dialog__foot > .app-dialog__btn--primary:active {
+  background: var(--accent-hover, var(--accent));
+}
+
+html[data-layout='mobile'] .confirm-desc {
+  text-align: center;
+}
+
+html[data-layout='mobile'] .confirm-list {
+  padding: 4px 12px;
+  max-height: 168px;
+  border: none;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  text-align: left;
+  scrollbar-width: none;
+}
+
+html[data-layout='mobile'] .confirm-list::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-layout='mobile'] .confirm-list li {
+  padding: 5px 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+html[data-layout='mobile'] .confirm-list li + li {
+  border-top: none;
+}
+
+html[data-layout='mobile'] .confirm-more {
+  text-align: center;
+}
+
+html[data-layout='mobile'] .confirm-warning {
+  border-radius: 10px;
+  text-align: left;
+}
+
+html[data-layout='mobile'] .confirm-action {
+  border: none;
+  border-radius: 999px;
+}
+
+html[data-layout='mobile'] .app-dialog__foot > .confirm-action--cancel {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+  color: var(--text);
+}
+
+html[data-layout='mobile'] .app-dialog__foot > .confirm-action--danger {
+  background: color-mix(in srgb, var(--fail) 20%, transparent);
+  color: var(--fail);
+}
+
+html[data-layout='mobile'] .confirm-action--cancel:active,
+html[data-layout='mobile'] .confirm-action--cancel:focus-visible {
+  background: color-mix(in srgb, var(--text) 15%, transparent);
+  color: var(--text);
+}
+
+html[data-layout='mobile'] .confirm-action--danger:active,
+html[data-layout='mobile'] .confirm-action--danger:focus-visible {
+  background: color-mix(in srgb, var(--fail) 30%, transparent);
+}
+
+html[data-layout='mobile'] .meta-form {
+  gap: 14px;
+}
+
+html[data-layout='mobile'] .meta-label {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+html[data-layout='mobile'] .meta-input {
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color-scheme: dark;
+}
+
+html[data-layout='mobile'][data-scheme='light'] .meta-input {
+  color-scheme: light;
+}
+
+html[data-layout='mobile'] .meta-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+  box-shadow: none;
+}
+
+html[data-layout='mobile'] .meta-select select {
+  padding-right: 32px;
+}
+
+html[data-layout='mobile'] .meta-error {
+  border-radius: 10px;
 }
 </style>
