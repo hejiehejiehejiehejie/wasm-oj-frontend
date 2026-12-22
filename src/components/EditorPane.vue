@@ -437,6 +437,12 @@ const keymapRows = computed(() =>
 
 /** 手机端空态分流（LAYOUT_SPEC §4.3）：隐藏键盘快捷键提示，改用触控大按钮 */
 const isMobileLayout = computed(() => layoutMode.value === 'mobile')
+/** 移动端顶部悬浮三胶囊是否直接覆在编辑舞台之上（非全屏、非题解双工具栏占位场景） */
+const MOBILE_HEADER_TOP_PADDING = 58
+const mobileFloatingHeaderActive = computed(() => isMobileLayout.value && !mdFullscreen.value)
+const mobileStagePaddingActive = computed(
+  () => mobileFloatingHeaderActive.value && !mdBarVisible.value,
+)
 
 /**
  * 外部文件正被拖在页面上时，顶上那枚线框亮一档、微微放大 —— 这是空态唯一的拖拽反馈。
@@ -520,7 +526,7 @@ function syncGutterCompact() {
  * 逐个改五处迟早漏掉一处，症状是「切了文件 / 转了屏，某一格没跟着变」。
  */
 function currentEditorOptions(settings = props.settings, scale = props.uiScale) {
-  return editorOptions(settings, scale, {
+  const base = editorOptions(settings, scale, {
     markdown: mdFileActive.value,
     narrow: narrowLayout.value,
     paneWidth,
@@ -529,6 +535,15 @@ function currentEditorOptions(settings = props.settings, scale = props.uiScale) 
     // setModel 那条路径会把选项重发一遍
     lineCount: editor.value?.getModel()?.getLineCount() ?? 1,
   })
+  if (!mobileStagePaddingActive.value) return base
+  const mobileTop = Math.round(MOBILE_HEADER_TOP_PADDING * scale)
+  return {
+    ...base,
+    padding: {
+      ...base.padding,
+      top: Math.max(base.padding?.top ?? 0, mobileTop),
+    },
+  }
 }
 
 /**
@@ -1058,6 +1073,12 @@ watch(narrowLayout, () => {
   editor.value?.updateOptions(currentEditorOptions())
 })
 
+// 移动端悬浮页头显隐或从 mobile 切回桌面端时，刷新 Monaco 顶部留白并重排（切回非移动端恢复默认 padding.top）
+watch(mobileStagePaddingActive, () => {
+  editor.value?.updateOptions(currentEditorOptions())
+  nextTick(() => editor.value?.layout())
+})
+
 // 行号栏换档：窄屏 / 宽屏切换（旋屏、拖窗口跨过 600px）、窗格被拖宽拖窄、题解切双栏，
 // 只要「该用哪一档」翻面就重下发一次（判据见 editorOptions.js 的 gutterIsCompact）。
 // updateOptions 会自己重排，不用补 layout —— 容器的宽高这一下没变。
@@ -1283,7 +1304,12 @@ defineExpose({
        is-md 类掉不掉就全看这一个口径 -->
   <div
     class="editor-pane"
-    :class="{ 'is-md': mdActive, 'is-tight': gutterCompact, 'is-status-off': !settings.statusBar }"
+    :class="{
+      'is-md': mdActive,
+      'is-tight': gutterCompact,
+      'is-status-off': !settings.statusBar,
+      'is-mobile-header': mobileFloatingHeaderActive,
+    }"
   >
     <!-- 全屏编辑时页签栏整条让位（Esc 或再点一次那颗按钮退出）；
          条带里一张页签都没有了才收掉那条空横条（判据见 stripEmpty —— 不是「有没有活跃文件」，
@@ -1766,6 +1792,18 @@ defineExpose({
      NotificationCenter（toast），收进去会连带改变它的层叠语义（见 App.vue 抽屉那段）。
      弹窗 / 菜单不在这里 —— 它们各自 Teleport 到 body，本来就在根层叠上下文里高于抽屉。 */
   isolation: isolate;
+}
+
+.editor-pane.is-mobile-header {
+  position: relative;
+}
+
+.editor-pane.is-mobile-header .editor-pane__bar {
+  margin-top: calc(56px + env(safe-area-inset-top, 0px));
+}
+
+.editor-pane.is-mobile-header .editor-pane__empty {
+  padding-top: calc(56px + env(safe-area-inset-top, 0px));
 }
 
 .editor-pane__stage {

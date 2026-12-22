@@ -260,7 +260,7 @@ async function step(name, fn) {
  *   J0) 冷启动 Edge-to-Edge 基线（.workspace padding=0 / 无横向溢出 / Monaco 高度 > 0 / 0 报错）；
  *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、去噪文件树、长按/contextmenu 共用 ContextMenu 浮层、贴底活跃会话通栏）；
  *   J2) 点击 ⚙ 打开扁平全屏覆盖层（.mobile-overlay：56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭；
- *   J3) Level 2 编码：48px 无框三段式 .mobile-tab-bar + 水平轻扫标题区切换文件且不误弹下拉 + 底部直角无拖拽条 Peek Bar；
+ *   J3) Level 2 编码：悬浮三胶囊 .mobile-tab-bar + 双层羽化遮罩 + 水平轻扫标题区切换文件且不误弹下拉 + 底部直角无拖拽条 Peek Bar；
  *   J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净；
  *   J5) Level 3 .mobile-judge-sheet：'half'（44px 合并头部 / 内层 .tests-pane__title 隐藏 / 直角无圆角露底 / 上半屏代码可视）
  *       ↔ 'full' 切换，及点击顶栏运行钮自动拉起 'half'；
@@ -774,7 +774,7 @@ async function verifyNarrowSmoke(browser, url) {
       { overlayMore, overlaySettings, backToMore, overlayClosed },
     )
 
-    // ---- J3) 进入 Level 2 编码：48px 无框三段式顶栏 + 水平轻扫切文件 + 底部直角无拖拽条 Peek Bar ----
+    // ---- J3) 进入 Level 2 编码：悬浮三胶囊顶栏 + 双层羽化模糊遮罩 + 水平轻扫切文件 + 底部直角无拖拽条 Peek Bar ----
     await page.evaluate(() => document.querySelector('.mobile-hub__fab-main')?.click())
     await page.waitForFunction(() => !document.querySelector('.mobile-hub'), { timeout: 10000 })
     await page.waitForSelector('.mobile-tab-bar', { visible: true, timeout: 10000 })
@@ -782,9 +782,12 @@ async function verifyNarrowSmoke(browser, url) {
 
     const editorState = await page.evaluate(() => {
       const tabBar = document.querySelector('.mobile-tab-bar')
+      const backdropBlur = document.querySelector('.mobile-tab-bar__backdrop-blur')
+      const backdropTint = document.querySelector('.mobile-tab-bar__backdrop-tint')
       const back = document.querySelector('.mobile-tab-bar__back')
       const doc = document.querySelector('.mobile-tab-bar__doc')
       const run = document.querySelector('.mobile-tab-bar__run')
+      const hostEl = document.querySelector('.editor-pane__host')
       const monacoEl = document.querySelector('.monaco-editor')
       const sheet = document.querySelector('.mobile-judge-sheet')
       const peek = document.querySelector('.mobile-judge-sheet__peek')
@@ -792,7 +795,15 @@ async function verifyNarrowSmoke(browser, url) {
       const backBox = back?.getBoundingClientRect() ?? null
       const docBox = doc?.getBoundingClientRect() ?? null
       const runBox = run?.getBoundingClientRect() ?? null
+      const hostBox = hostEl?.getBoundingClientRect() ?? null
       const monacoBox = monacoEl?.getBoundingClientRect() ?? null
+      const firstLineTop = [...document.querySelectorAll('.view-line')]
+        .map((el) => el.getBoundingClientRect().top)
+        .reduce((min, top) => Math.min(min, top), Infinity)
+      const tabBarStyle = tabBar ? getComputedStyle(tabBar) : null
+      const blurStyle = backdropBlur ? getComputedStyle(backdropBlur) : null
+      const tintStyle = backdropTint ? getComputedStyle(backdropTint) : null
+      const backStyle = back ? getComputedStyle(back) : null
       const docStyle = doc ? getComputedStyle(doc) : null
       const runStyle = run ? getComputedStyle(run) : null
       const sheetStyle = sheet ? getComputedStyle(sheet) : null
@@ -800,7 +811,20 @@ async function verifyNarrowSmoke(browser, url) {
       return {
         tabBarVisible: !!tabBar && tabBar.getClientRects().length > 0,
         tabBarHeight: Math.round(tabBarBox?.height ?? 0),
-        singleRowThreeSegs:
+        tabBarFloating:
+          !!tabBarStyle &&
+          tabBarStyle.position === 'absolute' &&
+          tabBarStyle.pointerEvents === 'none' &&
+          Math.round(tabBarBox?.top ?? -1) === 0,
+        backdropFeathered:
+          !!blurStyle &&
+          !!tintStyle &&
+          blurStyle.pointerEvents === 'none' &&
+          tintStyle.pointerEvents === 'none' &&
+          blurStyle.backdropFilter.includes('blur') &&
+          (blurStyle.maskImage.includes('gradient') || blurStyle.webkitMaskImage.includes('gradient')) &&
+          tintStyle.backgroundImage.includes('gradient'),
+        singleRowThreePills:
           !!backBox &&
           !!docBox &&
           !!runBox &&
@@ -808,14 +832,25 @@ async function verifyNarrowSmoke(browser, url) {
           docBox.right <= runBox.left + 2 &&
           Math.abs(cy(backBox) - cy(docBox)) <= 2 &&
           Math.abs(cy(docBox) - cy(runBox)) <= 2,
-        docFrameless:
+        backCircleCapsule:
+          !!backStyle &&
+          Math.round(backBox?.width ?? 0) === Math.round(backBox?.height ?? 0) &&
+          parseFloat(backStyle.borderRadius) >= 100 &&
+          backStyle.borderTopWidth === '1px' &&
+          backStyle.backdropFilter.includes('blur'),
+        docCapsule:
           !!docStyle &&
-          docStyle.borderTopWidth === '0px' &&
-          docStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
-        runFrameless:
+          parseFloat(docStyle.borderRadius) >= 100 &&
+          docStyle.borderTopWidth === '1px' &&
+          docStyle.backdropFilter.includes('blur'),
+        runCircleCapsule:
           !!runStyle &&
-          runStyle.borderTopWidth === '0px' &&
-          runStyle.backgroundColor === 'rgba(0, 0, 0, 0)',
+          Math.round(runBox?.width ?? 0) === Math.round(runBox?.height ?? 0) &&
+          parseFloat(runStyle.borderRadius) >= 100 &&
+          runStyle.borderTopWidth === '1px' &&
+          runStyle.backdropFilter.includes('blur'),
+        hostStartsAtTop: !!hostBox && Math.round(hostBox.top) === 0,
+        firstLineClear: Number.isFinite(firstLineTop) && !!docBox && firstLineTop >= docBox.bottom + 4,
         noDoubleTopbar:
           !document.querySelector('.topbar') && !document.querySelector('.editor-tabs'),
         activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
@@ -866,12 +901,18 @@ async function verifyNarrowSmoke(browser, url) {
     }))
 
     record(
-      'J3. 手机端 Level 2 编码：48px 无框三段式顶栏 / 轻扫切文件不误弹下拉 / 底部直角 Peek Bar',
+      'J3. 手机端 Level 2 编码：悬浮三胶囊顶栏 / 双层羽化遮罩 / 首行不遮挡 / 轻扫切文件',
       editorState.tabBarVisible &&
-        editorState.tabBarHeight === 48 &&
-        editorState.singleRowThreeSegs &&
-        editorState.docFrameless &&
-        editorState.runFrameless &&
+        editorState.tabBarHeight >= 46 &&
+        editorState.tabBarHeight <= 56 &&
+        editorState.tabBarFloating &&
+        editorState.backdropFeathered &&
+        editorState.singleRowThreePills &&
+        editorState.backCircleCapsule &&
+        editorState.docCapsule &&
+        editorState.runCircleCapsule &&
+        editorState.hostStartsAtTop &&
+        editorState.firstLineClear &&
         editorState.noDoubleTopbar &&
         editorState.activeTitle === 'main.cpp' &&
         editorState.hasChevron &&

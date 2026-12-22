@@ -1,14 +1,15 @@
 <script setup>
 /**
- * MobileTabBar —— 移动端 Level 2 极简单文件名文档顶栏（48px 全宽单行）。
+ * MobileTabBar —— 移动端 Level 2 悬浮三胶囊页头（参考 Gemini 移动端浮空风格）。
  *
- * 1. 左固定区（44×44）：返回按钮（←），调用 handleMobileBack() 并向上 emit 'back'。
- * 2. 中单文件名文档标题区（flex: 1; min-width: 0）：
- *    展示当前活跃代码文件图标 + 单行省略文件名 + 未保存圆点 + 已打开文件数轻提示（>1）+ 下拉箭头，
- *    支持点击展开/收起全宽贴顶下拉面板（mobileTabPopoverOpen），
- *    并支持左右手势滑动（|dx| > 40 && |dx| > |dy| * 1.4）快速切换上/下一个已打开代码文件。
- * 3. 右固定区（48×40）：高辨识度运行/停止按钮（▶ / ■），读取 props 或 inject('mobileRunContext')，
- *    点击触发 runCtx?.triggerRunAll?.() 并向上 emit 'run-all'。
+ * 1. 外层容器 `position: absolute; top: 0` 悬浮在编辑区顶部，自身透明且 `pointer-events: none`，
+ *    胶囊之间的空白透传触摸与滚动事件给编辑器。
+ * 2. 底部双层羽化遮罩（色相渐隐 + backdrop-filter 渐隐模糊）自然溶解滚动经过的代码。
+ * 3. 三枚独立毛玻璃悬浮胶囊（`pointer-events: auto`）：
+ *    - 左胶囊（正圆）：返回大厅按钮（←），调用 handleMobileBack() 并 emit 'back'。
+ *    - 中胶囊（椭圆自适应居中）：语言图标 + 单行省略文件名 + 数量微标 + ⌄，支持点击展开文件总览
+ *      及左右轻扫（|dx| > 40 && |dx| > |dy| * 1.4）快速切换上/下一个已打开代码文件。
+ *    - 右胶囊（正圆）：高辨识度运行/停止按钮（▶ / ■），触发 runCtx?.triggerRunAll?.() 并 emit 'run-all'。
  */
 import { computed, inject, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
@@ -58,7 +59,8 @@ const emit = defineEmits([
 const runCtx = inject('mobileRunContext', null)
 
 const headerRef = ref(null)
-const popoverPos = ref({ top: 48, maxHeight: 260 })
+const docRef = ref(null)
+const popoverPos = ref({ top: 56, maxHeight: 260 })
 
 const dragOffsetX = ref(0)
 const isDragging = ref(false)
@@ -160,9 +162,16 @@ function prefersReducedMotion() {
 }
 
 function updatePopoverPosition() {
-  const rect = headerRef.value?.getBoundingClientRect?.()
+  const docRect = docRef.value?.getBoundingClientRect?.()
+  const headerRect = headerRef.value?.getBoundingClientRect?.()
+  const anchorBottom =
+    docRect && docRect.bottom > 0
+      ? docRect.bottom
+      : headerRect && headerRect.bottom > 0
+        ? headerRect.bottom
+        : 48
   const box = appViewportBox()
-  const top = rect && rect.bottom > 0 ? Math.round(rect.bottom) : 48
+  const top = Math.round(anchorBottom + 8)
   const viewportBottom = box && box.bottom > 0 ? box.bottom : window.innerHeight || 640
   const maxHeight = Math.min(280, Math.max(160, Math.round((viewportBottom - top) * 0.48)))
   popoverPos.value = { top, maxHeight }
@@ -441,76 +450,84 @@ function onCloseOtherTabs() {
 
 <template>
   <header ref="headerRef" class="mobile-tab-bar" :aria-label="t('app.mobile.tabsLabel')">
-    <button
-      type="button"
-      class="mobile-tab-bar__btn mobile-tab-bar__back"
-      :aria-label="t('app.mobile.backToHub')"
-      :title="t('app.mobile.backToHub')"
-      @click="onBackClick"
-    >
-      <AppIcon name="chevron" :size="16" class="mobile-tab-bar__back-icon" />
-    </button>
+    <div class="mobile-tab-bar__backdrop" aria-hidden="true">
+      <div class="mobile-tab-bar__backdrop-blur"></div>
+      <div class="mobile-tab-bar__backdrop-tint"></div>
+    </div>
 
-    <button
-      type="button"
-      class="mobile-tab-bar__doc"
-      :class="{ 'is-open': mobileTabPopoverOpen }"
-      :aria-expanded="mobileTabPopoverOpen"
-      aria-haspopup="dialog"
-      :aria-label="docAriaLabel"
-      :title="docTitleAttr"
-      @pointerdown="onDocPointerDown"
-      @pointermove="onDocPointerMove"
-      @pointerup="onDocPointerUp"
-      @pointercancel="onDocPointerCancel"
-      @touchstart.passive="onDocTouchStart"
-      @touchmove.passive="onDocTouchMove"
-      @touchend="onDocTouchEnd"
-      @touchcancel="onDocTouchCancel"
-      @click="onDocClick"
-    >
-      <span
-        class="mobile-tab-bar__doc-inner"
-        :class="{
-          'is-dragging': isDragging,
-          'is-switch-next': switchAnim === 'next',
-          'is-switch-prev': switchAnim === 'prev',
-        }"
-        :style="docDragStyle"
+    <div class="mobile-tab-bar__row">
+      <button
+        type="button"
+        class="mobile-tab-bar__pill mobile-tab-bar__back"
+        :aria-label="t('app.mobile.backToHub')"
+        :title="t('app.mobile.backToHub')"
+        @click="onBackClick"
+      >
+        <AppIcon name="chevron" :size="16" class="mobile-tab-bar__back-icon" />
+      </button>
+
+      <button
+        ref="docRef"
+        type="button"
+        class="mobile-tab-bar__pill mobile-tab-bar__doc"
+        :class="{ 'is-open': mobileTabPopoverOpen }"
+        :aria-expanded="mobileTabPopoverOpen"
+        aria-haspopup="dialog"
+        :aria-label="docAriaLabel"
+        :title="docTitleAttr"
+        @pointerdown="onDocPointerDown"
+        @pointermove="onDocPointerMove"
+        @pointerup="onDocPointerUp"
+        @pointercancel="onDocPointerCancel"
+        @touchstart.passive="onDocTouchStart"
+        @touchmove.passive="onDocTouchMove"
+        @touchend="onDocTouchEnd"
+        @touchcancel="onDocTouchCancel"
+        @click="onDocClick"
+      >
+        <span
+          class="mobile-tab-bar__doc-inner"
+          :class="{
+            'is-dragging': isDragging,
+            'is-switch-next': switchAnim === 'next',
+            'is-switch-prev': switchAnim === 'prev',
+          }"
+          :style="docDragStyle"
+        >
+          <AppIcon
+            :name="activeDocIcon"
+            :size="15"
+            class="mobile-tab-bar__icon"
+            :class="`is-${activeDocIcon}`"
+          />
+          <span class="mobile-tab-bar__title">{{ activeDocName }}</span>
+          <span
+            v-if="activeDocDirty"
+            class="mobile-tab-bar__dirty"
+            :title="t('app.tabs.dirty')"
+            aria-hidden="true"
+          ></span>
+          <span v-if="codeTabs.length > 1" class="mobile-tab-bar__count">{{ codeTabs.length }}</span>
+          <AppIcon name="chevron" :size="13" class="mobile-tab-bar__doc-chevron" />
+        </span>
+      </button>
+
+      <button
+        type="button"
+        class="mobile-tab-bar__pill mobile-tab-bar__run"
+        :class="{ 'is-running': runningValue }"
+        :disabled="isRunDisabled"
+        :aria-label="runAriaLabel"
+        :title="runTitle"
+        @click="onRunClick"
       >
         <AppIcon
-          :name="activeDocIcon"
+          :name="runningValue ? 'stop' : 'play-solid'"
           :size="15"
-          class="mobile-tab-bar__icon"
-          :class="`is-${activeDocIcon}`"
+          class="mobile-tab-bar__run-icon"
         />
-        <span class="mobile-tab-bar__title">{{ activeDocName }}</span>
-        <span
-          v-if="activeDocDirty"
-          class="mobile-tab-bar__dirty"
-          :title="t('app.tabs.dirty')"
-          aria-hidden="true"
-        ></span>
-        <span v-if="codeTabs.length > 1" class="mobile-tab-bar__count">{{ codeTabs.length }}</span>
-        <AppIcon name="chevron" :size="13" class="mobile-tab-bar__doc-chevron" />
-      </span>
-    </button>
-
-    <button
-      type="button"
-      class="mobile-tab-bar__btn mobile-tab-bar__run"
-      :class="{ 'is-running': runningValue }"
-      :disabled="isRunDisabled"
-      :aria-label="runAriaLabel"
-      :title="runTitle"
-      @click="onRunClick"
-    >
-      <AppIcon
-        :name="runningValue ? 'stop' : 'play-solid'"
-        :size="15"
-        class="mobile-tab-bar__run-icon"
-      />
-    </button>
+      </button>
+    </div>
 
     <Teleport to="body">
       <div
@@ -593,94 +610,127 @@ function onCloseOtherTabs() {
 
 <style scoped>
 .mobile-tab-bar {
-  --mobile-header-bg: var(--bg-editor-pane);
-  position: relative;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  gap: 4px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
   width: 100%;
-  height: 48px;
-  padding: 0 4px;
+  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 0;
   box-sizing: border-box;
-  background: var(--mobile-header-bg);
+  background: transparent;
   border-bottom: none;
-  border-radius: 0;
-  flex: 0 0 auto;
+  pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
 }
 
-.mobile-tab-bar::after {
-  content: '';
+.mobile-tab-bar__backdrop {
   position: absolute;
+  top: 0;
   left: 0;
   right: 0;
-  top: 100%;
-  height: 12px;
-  background: linear-gradient(
-    to bottom,
-    var(--mobile-header-bg) 0%,
-    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
-  );
+  height: calc(68px + env(safe-area-inset-top, 0px));
+  z-index: 0;
   pointer-events: none;
 }
 
-.mobile-tab-bar__btn {
+.mobile-tab-bar__backdrop-blur,
+.mobile-tab-bar__backdrop-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mobile-tab-bar__backdrop-blur {
+  backdrop-filter: blur(8px);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 42%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 42%, rgba(0, 0, 0, 0) 100%);
+}
+
+.mobile-tab-bar__backdrop-tint {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--bg-editor-pane) 92%, transparent) 0%,
+    color-mix(in srgb, var(--bg-editor-pane) 62%, transparent) 55%,
+    color-mix(in srgb, var(--bg-editor-pane) 0%, transparent) 100%
+  );
+}
+
+.mobile-tab-bar__row {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  pointer-events: none;
+}
+
+.mobile-tab-bar__pill {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: none;
-  border-radius: var(--menu-item-radius);
-  background: transparent;
-  color: var(--text-dim);
+  height: 40px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-fab, var(--bg-raised)) 82%, transparent);
+  color: var(--text);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-float);
+  box-sizing: border-box;
   flex: 0 0 auto;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+  transition:
+    background-color 140ms var(--ease-fade),
+    border-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade),
+    transform 120ms var(--ease-motion),
+    opacity 140ms var(--ease-fade);
 }
 
 .mobile-tab-bar__back {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  padding: 0;
+  color: var(--text-dim);
 }
 
 .mobile-tab-bar__back-icon {
   transform: rotate(90deg);
 }
 
-:where(html.is-hoverable) .mobile-tab-bar__back:hover {
-  background: var(--icon-hover-bg);
+:where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__back:hover {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
   color: var(--text);
 }
 
-.mobile-tab-bar__back:active {
-  background: var(--icon-hover-bg);
+.mobile-tab-bar__pill.mobile-tab-bar__back:active {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
   color: var(--text);
+  transform: scale(0.94);
 }
 
 .mobile-tab-bar__doc {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1 1 0;
-  min-width: 0;
-  height: 40px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
+  flex: 0 1 auto;
+  min-width: 96px;
+  max-width: calc(100% - 100px);
+  padding: 0 14px;
   overflow: hidden;
-  cursor: pointer;
   touch-action: pan-y;
-  -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.12s ease;
 }
 
-.mobile-tab-bar__doc:active {
-  background: var(--icon-hover-bg);
+:where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__doc:hover,
+.mobile-tab-bar__pill.mobile-tab-bar__doc.is-open {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+}
+
+.mobile-tab-bar__pill.mobile-tab-bar__doc:active {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  transform: scale(0.985);
 }
 
 .mobile-tab-bar__doc-inner {
@@ -791,44 +841,45 @@ function onCloseOtherTabs() {
   transform: rotate(180deg);
 }
 
-.mobile-tab-bar__run {
-  width: 44px;
-  height: 40px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+.mobile-tab-bar__pill.mobile-tab-bar__run {
+  width: 40px;
+  padding: 0;
   color: var(--run-fg);
 }
 
-:where(html.is-hoverable) .mobile-tab-bar__run:not(:disabled):not(.is-running):hover {
-  background: var(--icon-hover-bg);
+:where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__run:not(:disabled):not(.is-running):hover {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
   color: var(--run-accent);
 }
 
-.mobile-tab-bar__run:not(:disabled):not(.is-running):active {
-  background: var(--icon-hover-bg);
+.mobile-tab-bar__pill.mobile-tab-bar__run:not(:disabled):not(.is-running):active {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
   color: var(--run-accent);
-  transform: scale(0.92);
+  transform: scale(0.94);
 }
 
-.mobile-tab-bar__run:focus-visible {
-  outline: 2px solid var(--run-accent);
-  outline-offset: -2px;
+.mobile-tab-bar__pill.mobile-tab-bar__run:focus-visible,
+.mobile-tab-bar__pill:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
-.mobile-tab-bar__run.is-running {
-  background: transparent;
+.mobile-tab-bar__pill.mobile-tab-bar__run:focus-visible {
+  outline-color: var(--run-accent);
+}
+
+.mobile-tab-bar__pill.mobile-tab-bar__run.is-running {
   color: var(--info);
 }
 
-:where(html.is-hoverable) .mobile-tab-bar__run.is-running:not(:disabled):hover,
-.mobile-tab-bar__run.is-running:not(:disabled):active {
-  background: var(--icon-hover-bg);
+:where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__run.is-running:not(:disabled):hover,
+.mobile-tab-bar__pill.mobile-tab-bar__run.is-running:not(:disabled):active {
+  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
   color: var(--info);
 }
 
-.mobile-tab-bar__run.is-running:not(:disabled):active {
-  transform: scale(0.92);
+.mobile-tab-bar__pill.mobile-tab-bar__run.is-running:not(:disabled):active {
+  transform: scale(0.94);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -847,14 +898,16 @@ function onCloseOtherTabs() {
   }
 }
 
-.mobile-tab-bar__run:disabled {
-  opacity: 0.35;
-  background: transparent;
+.mobile-tab-bar__pill.mobile-tab-bar__run:disabled {
   color: var(--text-faint);
   cursor: default;
 }
 
-/* ---- 全宽贴顶下拉面板（Teleport 到 body） ---- */
+.mobile-tab-bar__pill.mobile-tab-bar__run:disabled .mobile-tab-bar__run-icon {
+  opacity: 0.38;
+}
+
+/* ---- 胶囊下方浮空文件总览面板（Teleport 到 body） ---- */
 .mobile-tab-popover-scrim {
   position: fixed;
   inset: 0;
@@ -866,15 +919,13 @@ function onCloseOtherTabs() {
 
 .mobile-tab-popover {
   position: fixed;
-  left: 0;
-  right: 0;
+  left: 12px;
+  right: 12px;
   z-index: 125;
-  width: 100%;
   display: flex;
   flex-direction: column;
-  border: none;
-  border-bottom: 1px solid var(--border-soft);
-  border-radius: 0 0 10px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
   background: var(--bg-sidebar-solid, var(--menu-bg));
   box-shadow: var(--menu-shadow);
   overflow: hidden;
