@@ -69,6 +69,8 @@ const props = defineProps({
   mode: { type: String, default: 'docked' },
   /** narrow-bottom 形态下是否处于最大化态 */
   maximized: Boolean,
+  /** 是否内嵌于外层容器（如 MobileJudgeSheet）：去除重复圆角/外影与固定 100% 高度 */
+  embedded: { type: Boolean, default: false },
 })
 
 const emit = defineEmits([
@@ -371,6 +373,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
       'is-narrow-bottom': isNarrowBottom,
       'is-maximized': isNarrowBottom && maximized,
       'is-mobile-fullscreen': isMobileFullscreen,
+      'is-embedded': embedded,
     }"
     :aria-label="t('tests.pane.ariaLabel')"
     @click="onSectionClick"
@@ -1383,6 +1386,23 @@ onBeforeUnmount(() => railObserver?.disconnect())
 
 .tests-pane.is-mobile-fullscreen .tests-pane__tabs {
   padding-right: 0;
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded::after {
+  display: none;
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded .tests-pane__head {
+  padding-top: 4px;
 }
 
 </style>
