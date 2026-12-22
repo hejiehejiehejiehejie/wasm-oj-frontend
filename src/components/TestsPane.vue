@@ -1389,6 +1389,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
 }
 
 .tests-pane.is-mobile-fullscreen.is-embedded {
+  --head-h: 36px;
   flex: 1 1 0;
   height: auto;
   min-height: 0;
@@ -1402,7 +1403,7 @@ onBeforeUnmount(() => railObserver?.disconnect())
 }
 
 .tests-pane.is-mobile-fullscreen.is-embedded .tests-pane__head {
-  padding-top: 4px;
+  padding: 2px var(--pane-px) 4px;
 }
 
 </style>

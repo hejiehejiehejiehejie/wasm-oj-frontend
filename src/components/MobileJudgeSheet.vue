@@ -1,13 +1,16 @@
 <script setup>
 /**
- * MobileJudgeSheet —— 移动端 Level 3 评测 Bottom Sheet。
+ * MobileJudgeSheet —— 移动端连续贴底评测抽屉（Level 2 Peek Bar ↔ Level 3 Bottom Sheet）。
  *
- * - `'half'`：作为 `.workspace` 纵向 Flex 底部兄弟项（`clamp(260px, 46dvh, 52dvh)`），
- *   自然压缩上方 `.pane--editor` 并保持代码区可视与可滚动；
- * - `'full'`：覆盖工作区主舞台的近全屏布局，便于样例批量编辑、长 Diff 对比与提交；
- * - 支持顶部把手上下拖拽与点击切换、右侧展开/收起按钮双保险，以及编译错误行号跳转。
+ * 单一连续容器贯穿三态：
+ * - `'collapsed'`（Peek Bar 露头态）：作为 `.workspace` 纵向 Flex 底部兄弟项贴底露头
+ *   （`40px + env(safe-area-inset-bottom)`），展示状态指示点、评测摘要与轻量上箭头；
+ *   当软键盘弹起（`keyboardUp === true`）时整条自动隐藏让位；点击或上滑 `>= 24px` 展开至 `'half'`；
+ * - `'half'`（约 `46dvh`）：作为 `.workspace` 纵向 Flex 底部兄弟项，为上方代码区保留可视与滚动空间；
+ * - `'full'`（`92dvh`）：全宽覆盖工作区主舞台，便于样例编辑、长 Diff 对比与提交；
+ * - 支持顶部把手拖拽/点击切换、右侧切换/收起按钮双保险、CE 行号跳转以及过渡后编辑器 `layout()` 同步。
  */
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import TestsPane from './TestsPane.vue'
 import { t } from '../i18n/index.js'
@@ -16,6 +19,7 @@ import { modelManager } from '../services/monaco/modelManager.js'
 import { setMobileJudgeSheet } from '../services/mobileNav.js'
 import { workspace } from '../services/vfs/workspaceStore.js'
 
+const SWIPE_UP_THRESHOLD = 24
 const DRAG_MOVE_SLOP = 6
 const DRAG_COMMIT_THRESHOLD = 36
 const MAX_CE_CHIPS = 4
@@ -25,7 +29,9 @@ const PY_LINE_RE = /(?:^|[\s,])line\s+(\d+)/gim
 
 const props = defineProps({
   /** 面板展开态：'collapsed' | 'half' | 'full' */
-  state: { type: String, default: 'half' },
+  state: { type: String, default: 'collapsed' },
+  /** 软键盘是否弹起（collapsed 态下隐藏露头条，避免与 TouchAccessoryBar 重叠） */
+  keyboardUp: { type: Boolean, default: false },
   /** 测试用例列表 */
   cases: { type: Array, default: () => [] },
   /** 是否正在运行评测 */
@@ -70,6 +76,11 @@ let dragStartHeight = 0
 let didDrag = false
 let suppressNextClick = false
 
+let swipeStartY = null
+let swipeSource = ''
+let swipeTriggered = false
+let suppressPeekClick = false
+
 let ceFlashCollection = null
 let ceFlashTimer = 0
 
@@ -79,11 +90,134 @@ function updateState(nextState) {
   if (nextState === 'collapsed') emit('close')
 }
 
+const hasCompileError = computed(() =>
+  props.cases.some(
+    (item) => item && !item.stale && (item.verdict === 'CE' || item.status === 'ce'),
+  ),
+)
+
+const peekSummary = computed(() => {
+  const total = props.cases.length
+  if (props.running) {
+    return { tone: 'info', text: t('tests.mobile.running'), ce: false }
+  }
+  if (!total) {
+    return { tone: 'idle', text: t('tests.mobile.viewCases'), ce: false }
+  }
+  if (hasCompileError.value) {
+    return { tone: 'fail', text: t('tests.mobile.compileErrorTitle'), ce: true }
+  }
+
+  let passed = 0
+  let hasError = false
+  let hasWarn = false
+  let hasFailed = false
+  let hasStale = false
+  for (const item of props.cases) {
+    if (!item) continue
+    if (item.stale) {
+      hasStale = true
+      continue
+    }
+    const verdict = item.verdict
+    if (item.status === 'passed' || verdict === 'AC') {
+      passed += 1
+    } else if (item.status === 'error' || verdict === 'RE' || verdict === 'ERR') {
+      if (verdict === 'TLE' || verdict === 'MLE') hasWarn = true
+      else hasError = true
+    } else if (item.status === 'failed' || verdict === 'WA') {
+      hasFailed = true
+    }
+  }
+
+  let tone = 'idle'
+  if (hasError || ((hasFailed || hasWarn) && passed === 0)) {
+    tone = 'fail'
+  } else if (passed === total && !hasStale) {
+    tone = 'ok'
+  } else if (passed > 0 || hasFailed || hasWarn || hasStale) {
+    tone = 'warn'
+  }
+
+  return {
+    tone,
+    text: t('tests.mobile.caseSummary', { passed, total }),
+    ce: false,
+  }
+})
+
+function startSwipe(y, source) {
+  if (typeof y !== 'number' || Number.isNaN(y)) return
+  swipeStartY = y
+  swipeSource = source
+  swipeTriggered = false
+}
+
+function moveSwipe(y, source) {
+  if (swipeStartY === null || swipeSource !== source || swipeTriggered) return
+  if (typeof y !== 'number' || Number.isNaN(y)) return
+  if (swipeStartY - y >= SWIPE_UP_THRESHOLD) {
+    swipeTriggered = true
+    suppressPeekClick = true
+    swipeStartY = null
+    swipeSource = ''
+    updateState('half')
+  }
+}
+
+function endSwipe(source) {
+  if (swipeSource !== source) return
+  swipeStartY = null
+  swipeSource = ''
+  if (swipeTriggered) {
+    swipeTriggered = false
+    setTimeout(() => {
+      suppressPeekClick = false
+    }, 0)
+  }
+}
+
+function onPeekPointerDown(event) {
+  if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return
+  startSwipe(event.clientY, `p:${event.pointerId ?? '0'}`)
+}
+
+function onPeekPointerMove(event) {
+  moveSwipe(event.clientY, `p:${event.pointerId ?? '0'}`)
+}
+
+function onPeekPointerEnd(event) {
+  endSwipe(`p:${event.pointerId ?? '0'}`)
+}
+
+function onPeekTouchStart(event) {
+  if (swipeStartY !== null) return
+  const y = event.touches?.[0]?.clientY
+  startSwipe(y, 'touch')
+}
+
+function onPeekTouchMove(event) {
+  const y = event.touches?.[0]?.clientY
+  moveSwipe(y, 'touch')
+}
+
+function onPeekTouchEnd() {
+  endSwipe('touch')
+}
+
+function onPeekClick() {
+  if (suppressPeekClick) {
+    suppressPeekClick = false
+    return
+  }
+  updateState('half')
+}
+
 const dragStyle = computed(() => {
   if (!isDragging.value || !didDrag) return null
   if (props.state === 'half' && dragStartHeight > 0) {
-    const nextHeight = Math.max(140, Math.round(dragStartHeight - dragDeltaY.value))
-    return { flexBasis: `${nextHeight}px` }
+    const nextHeight = Math.max(40, Math.round(dragStartHeight - dragDeltaY.value))
+    return { flexBasis: `${nextHeight}px`, height: `${nextHeight}px` }
   }
   if (props.state === 'full') {
     const offset = Math.max(0, Math.round(dragDeltaY.value))
@@ -130,12 +264,17 @@ function finishDrag(cancelled = false) {
     suppressNextClick = false
   }, 0)
 
-  if (cancelled) return
+  if (cancelled) {
+    nextTick().then(nextFrame).then(relayoutEditors)
+    return
+  }
   if (props.state === 'half') {
     if (dy <= -DRAG_COMMIT_THRESHOLD) updateState('full')
     else if (dy >= DRAG_COMMIT_THRESHOLD) updateState('collapsed')
+    else nextTick().then(nextFrame).then(relayoutEditors)
   } else if (props.state === 'full') {
     if (dy >= DRAG_COMMIT_THRESHOLD) updateState('half')
+    else nextTick().then(nextFrame).then(relayoutEditors)
   }
 }
 
@@ -268,6 +407,46 @@ function findActiveCodeEditor() {
   )
 }
 
+function relayoutEditors() {
+  const editors = monaco.editor.getEditors?.() ?? []
+  if (!editors.length) return
+  const active = findActiveCodeEditor()
+  if (active) active.layout?.()
+  for (const ed of editors) {
+    if (ed !== active && ed?.getDomNode?.()?.offsetParent !== null) {
+      ed?.layout?.()
+    }
+  }
+}
+
+function onSheetTransitionEnd(event) {
+  if (event.target !== sheetRef.value) return
+  if (
+    event.propertyName === 'flex-basis' ||
+    event.propertyName === 'height' ||
+    event.propertyName === 'transform'
+  ) {
+    relayoutEditors()
+  }
+}
+
+watch(
+  () => props.state,
+  async () => {
+    isDragging.value = false
+    dragDeltaY.value = 0
+    dragPointerId = null
+    dragTouchOnly = false
+    didDrag = false
+    swipeStartY = null
+    swipeSource = ''
+    swipeTriggered = false
+    await nextTick()
+    await nextFrame()
+    relayoutEditors()
+  },
+)
+
 function clearCeFlash() {
   if (ceFlashTimer) {
     clearTimeout(ceFlashTimer)
@@ -324,102 +503,143 @@ onBeforeUnmount(clearCeFlash)
 
 <template>
   <section
+    v-show="!(state === 'collapsed' && keyboardUp)"
     ref="sheetRef"
     class="mobile-judge-sheet"
-    :class="{
-      'is-full': state === 'full',
-      'is-half': state === 'half',
-      'is-dragging': isDragging,
-    }"
+    :class="[
+      `is-${state}`,
+      { 'is-dragging': isDragging },
+    ]"
     :style="dragStyle"
     :aria-label="t('tests.mobile.sheetLabel')"
+    @transitionend="onSheetTransitionEnd"
   >
-    <div class="mobile-judge-sheet__bar">
-      <button
-        type="button"
-        class="mobile-judge-sheet__handle"
-        :aria-label="t('tests.mobile.sheetDragHandle')"
-        :title="t('tests.mobile.sheetDragHandle')"
-        @pointerdown="onHandlePointerDown"
-        @pointermove="onHandlePointerMove"
-        @pointerup="onHandlePointerUp"
-        @pointercancel="onHandlePointerCancel"
-        @touchstart.passive="onHandleTouchStart"
-        @touchmove.passive="onHandleTouchMove"
-        @touchend="onHandleTouchEnd"
-        @touchcancel="onHandleTouchCancel"
-        @click="onHandleClick"
-      >
-        <span class="mobile-judge-sheet__pill"></span>
-      </button>
-
-      <div class="mobile-judge-sheet__controls">
-        <button
-          type="button"
-          class="mobile-judge-sheet__ctrl"
-          :aria-label="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFull')"
-          :title="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFull')"
-          @click="updateState(state === 'full' ? 'half' : 'full')"
-        >
-          <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="15" />
-        </button>
-
-        <button
-          type="button"
-          class="mobile-judge-sheet__ctrl"
-          :aria-label="t('tests.mobile.collapseSheet')"
-          :title="t('tests.mobile.collapseSheet')"
-          @click="updateState('collapsed')"
-        >
-          <AppIcon name="close" :size="15" />
-        </button>
-      </div>
-    </div>
-
-    <div
-      v-if="compileErrorLines.length"
-      class="mobile-judge-sheet__ce"
-      role="region"
-      :aria-label="t('tests.mobile.compileErrorTitle')"
+    <button
+      v-if="state === 'collapsed'"
+      type="button"
+      class="mobile-judge-sheet__peek"
+      :aria-label="t('tests.mobile.peekOpen')"
+      :title="t('tests.mobile.peekOpen')"
+      @pointerdown="onPeekPointerDown"
+      @pointermove="onPeekPointerMove"
+      @pointerup="onPeekPointerEnd"
+      @pointercancel="onPeekPointerEnd"
+      @touchstart.passive="onPeekTouchStart"
+      @touchmove.passive="onPeekTouchMove"
+      @touchend="onPeekTouchEnd"
+      @touchcancel="onPeekTouchEnd"
+      @click="onPeekClick"
     >
-      <span class="mobile-judge-sheet__ce-badge">
-        {{ t('tests.mobile.compileErrorBadge') }}
+      <span class="mobile-judge-sheet__peek-grab" aria-hidden="true">
+        <span class="mobile-judge-sheet__pill"></span>
       </span>
-      <div class="mobile-judge-sheet__ce-chips">
-        <button
-          v-for="entry in compileErrorLines"
-          :key="entry.line"
-          type="button"
-          class="mobile-judge-sheet__ce-chip"
-          :title="t('tests.mobile.compileErrorJump', { line: entry.line })"
-          :aria-label="t('tests.mobile.compileErrorJump', { line: entry.line })"
-          @click="jumpToCompileError(entry)"
-        >
-          {{ t('tests.mobile.compileErrorLine', { line: entry.line }) }}
-        </button>
-      </div>
-    </div>
+      <span class="mobile-judge-sheet__peek-main">
+        <span class="mobile-judge-sheet__peek-left">
+          <span
+            class="mobile-judge-sheet__dot"
+            :class="`is-${peekSummary.tone}`"
+            aria-hidden="true"
+          ></span>
+          <AppIcon name="cases" :size="14" class="mobile-judge-sheet__peek-icon" />
+          <span v-if="peekSummary.ce" class="mobile-judge-sheet__peek-ce">
+            {{ t('tests.mobile.compileErrorBadge') }}
+          </span>
+          <span class="mobile-judge-sheet__peek-text">{{ peekSummary.text }}</span>
+        </span>
+        <span class="mobile-judge-sheet__peek-arrow" aria-hidden="true">
+          <AppIcon name="chevron" :size="15" />
+        </span>
+      </span>
+    </button>
 
-    <div class="mobile-judge-sheet__body">
-      <TestsPane
-        mode="mobile-fullscreen"
-        embedded
-        class="mobile-tests-fullscreen"
-        :cases="cases"
-        :running="running"
-        :elapsed="elapsed"
-        :run-blocked="runBlocked"
-        :notice="notice"
-        :show-submit="showSubmit"
-        :submitting="submitting"
-        @add="emit('add')"
-        @remove="emit('remove', $event)"
-        @run-one="emit('run-one', $event)"
-        @run-all="emit('run-all')"
-        @submit="emit('submit')"
-        @close="updateState('collapsed')"
-      />
-    </div>
+    <template v-else>
+      <div class="mobile-judge-sheet__bar">
+        <button
+          type="button"
+          class="mobile-judge-sheet__handle"
+          :aria-label="t('tests.mobile.sheetDragHandle')"
+          :title="t('tests.mobile.sheetDragHandle')"
+          @pointerdown="onHandlePointerDown"
+          @pointermove="onHandlePointerMove"
+          @pointerup="onHandlePointerUp"
+          @pointercancel="onHandlePointerCancel"
+          @touchstart.passive="onHandleTouchStart"
+          @touchmove.passive="onHandleTouchMove"
+          @touchend="onHandleTouchEnd"
+          @touchcancel="onHandleTouchCancel"
+          @click="onHandleClick"
+        >
+          <span class="mobile-judge-sheet__pill"></span>
+        </button>
+
+        <div class="mobile-judge-sheet__controls">
+          <button
+            type="button"
+            class="mobile-judge-sheet__ctrl"
+            :aria-label="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
+            :title="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
+            @click="updateState(state === 'full' ? 'half' : 'full')"
+          >
+            <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="15" />
+          </button>
+
+          <button
+            type="button"
+            class="mobile-judge-sheet__ctrl"
+            :aria-label="t('tests.mobile.collapsePanel')"
+            :title="t('tests.mobile.collapsePanel')"
+            @click="updateState('collapsed')"
+          >
+            <AppIcon name="close" :size="15" />
+          </button>
+        </div>
+      </div>
+
+      <div
+        v-if="compileErrorLines.length"
+        class="mobile-judge-sheet__ce"
+        role="region"
+        :aria-label="t('tests.mobile.compileErrorTitle')"
+      >
+        <span class="mobile-judge-sheet__ce-badge">
+          {{ t('tests.mobile.compileErrorBadge') }}
+        </span>
+        <div class="mobile-judge-sheet__ce-chips">
+          <button
+            v-for="entry in compileErrorLines"
+            :key="entry.line"
+            type="button"
+            class="mobile-judge-sheet__ce-chip"
+            :title="t('tests.mobile.compileErrorJump', { line: entry.line })"
+            :aria-label="t('tests.mobile.compileErrorJump', { line: entry.line })"
+            @click="jumpToCompileError(entry)"
+          >
+            {{ t('tests.mobile.compileErrorLine', { line: entry.line }) }}
+          </button>
+        </div>
+      </div>
+
+      <div class="mobile-judge-sheet__body">
+        <TestsPane
+          mode="mobile-fullscreen"
+          :embedded="true"
+          class="mobile-tests-fullscreen"
+          :cases="cases"
+          :running="running"
+          :elapsed="elapsed"
+          :run-blocked="runBlocked"
+          :notice="notice"
+          :show-submit="showSubmit"
+          :submitting="submitting"
+          @add="emit('add')"
+          @remove="emit('remove', $event)"
+          @run-one="emit('run-one', $event)"
+          @run-all="emit('run-all')"
+          @submit="emit('submit')"
+          @close="updateState('collapsed')"
+        />
+      </div>
+    </template>
   </section>
 </template>
 
@@ -428,61 +648,188 @@ onBeforeUnmount(clearCeFlash)
   position: relative;
   display: flex;
   flex-direction: column;
+  width: 100%;
   min-width: 0;
   min-height: 0;
+  margin: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
   background: var(--bg-panel);
-  border-radius: var(--island-radius);
-  box-shadow: var(--island-ambient, none);
+  border-top: 1px solid var(--border-soft);
+  border-right: none;
+  border-bottom: none;
+  border-left: none;
+  border-radius: 10px 10px 0 0;
   overflow: hidden;
   z-index: 38;
   transition:
-    flex-basis 180ms var(--ease-motion),
-    transform 180ms var(--ease-motion);
+    flex-basis 200ms var(--ease-motion),
+    height 200ms var(--ease-motion),
+    transform 200ms var(--ease-motion),
+    background-color 180ms var(--ease-fade);
 }
 
-.mobile-judge-sheet::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  border-radius: var(--island-radius);
-  box-shadow: var(--island-rim, none);
+.mobile-judge-sheet.is-collapsed {
+  position: static;
+  order: 2;
+  flex: 0 0 auto;
 }
 
 .mobile-judge-sheet.is-half {
   position: static;
   order: 2;
   flex: 0 0 clamp(260px, 46dvh, 52dvh);
-  width: 100%;
-  max-height: calc(100% - var(--island-gap) - var(--workspace-pad) - env(safe-area-inset-bottom, 0px));
-  margin: var(--island-gap) 0 calc(var(--workspace-pad) + env(safe-area-inset-bottom, 0px));
+  height: clamp(260px, 46dvh, 52dvh);
+  max-height: calc(100% - 44px);
 }
 
 .mobile-judge-sheet.is-full {
   position: absolute;
-  inset: var(--workspace-pad) var(--workspace-pad) calc(var(--workspace-pad) + env(safe-area-inset-bottom, 0px));
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 92dvh;
+  max-height: 92dvh;
   z-index: 90;
   flex: none;
-  height: auto;
-  margin: 0;
   background: var(--bg-raised);
-  box-shadow: var(--menu-shadow, var(--island-ambient, none));
+  box-shadow: var(--menu-shadow, none);
 }
 
 .mobile-judge-sheet.is-dragging {
   transition: none;
 }
 
-.mobile-judge-sheet__bar {
+.mobile-judge-sheet__peek {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  width: 100%;
+  height: 40px;
+  padding: 4px 14px 5px;
+  box-sizing: border-box;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .mobile-judge-sheet__peek:hover {
+  background: var(--bg-hover-soft);
+}
+
+.mobile-judge-sheet__peek:active {
+  background: var(--bg-hover);
+}
+
+.mobile-judge-sheet__peek-grab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 0 0 auto;
+}
+
+.mobile-judge-sheet__peek-main {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 36px;
+  min-width: 0;
+  width: 100%;
+}
+
+.mobile-judge-sheet__peek-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.mobile-judge-sheet__dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-faint);
+}
+
+.mobile-judge-sheet__dot.is-idle {
+  background: var(--text-faint);
+}
+
+.mobile-judge-sheet__dot.is-ok {
+  background: var(--ok);
+}
+
+.mobile-judge-sheet__dot.is-warn {
+  background: var(--warn);
+}
+
+.mobile-judge-sheet__dot.is-fail {
+  background: var(--fail);
+}
+
+.mobile-judge-sheet__dot.is-info {
+  background: var(--info);
+  animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
+}
+
+.mobile-judge-sheet__peek-icon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.mobile-judge-sheet__peek-ce {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--fail-face);
+  color: var(--fail);
+  font-family: var(--mono-font);
+  font-size: var(--font-size-badge);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.mobile-judge-sheet__peek-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.mobile-judge-sheet__peek-arrow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  transform: rotate(180deg);
+}
+
+.mobile-judge-sheet__bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
   padding: 0 8px;
-  background: var(--bg-panel-head);
-  border-bottom: 1px solid var(--border-hairline);
+  background: transparent;
   flex: 0 0 auto;
 }
 
@@ -502,8 +849,8 @@ onBeforeUnmount(clearCeFlash)
 }
 
 .mobile-judge-sheet__pill {
-  width: 38px;
-  height: 4px;
+  width: 32px;
+  height: 3px;
   border-radius: 4px;
   background: var(--border);
   transition:
@@ -512,15 +859,18 @@ onBeforeUnmount(clearCeFlash)
 }
 
 .mobile-judge-sheet.is-dragging .mobile-judge-sheet__pill {
-  width: 48px;
+  width: 44px;
   background: var(--text-dim);
 }
 
 .mobile-judge-sheet__controls {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex: 0 0 auto;
 }
 
 .mobile-judge-sheet__ctrl {
@@ -550,6 +900,7 @@ onBeforeUnmount(clearCeFlash)
   gap: 8px;
   padding: 6px 12px;
   background: var(--fail-face);
+  border-top: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -605,6 +956,28 @@ onBeforeUnmount(clearCeFlash)
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+@keyframes mobile-sheet-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-judge-sheet,
+  .mobile-judge-sheet__pill,
+  .mobile-judge-sheet__peek {
+    transition: none;
+  }
+
+  .mobile-judge-sheet__dot.is-info {
+    animation: none;
+  }
 }
 </style>
 
