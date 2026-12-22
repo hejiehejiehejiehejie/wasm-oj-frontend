@@ -1674,15 +1674,11 @@ defineExpose({
   --hub-bg: var(--bg-panel);
   --hub-fab-bg: color-mix(
     in srgb,
-    color-mix(in srgb, var(--bg-panel-head) 74%, var(--bg-raised)) 86%,
+    color-mix(in srgb, var(--bg-control) 82%, var(--bg-panel)) 94%,
     transparent
   );
-  --hub-fab-bg-active: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--bg-panel-head) 42%, var(--bg-raised)) 92%,
-    transparent
-  );
-  --hub-fab-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  --hub-fab-bg-active: color-mix(in srgb, var(--bg-control-hover) 96%, transparent);
+  --hub-fab-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1696,14 +1692,10 @@ defineExpose({
   box-sizing: border-box;
 }
 
-:root[data-scheme='light'] .mobile-hub {
-  --hub-fab-bg: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--bg-control) 68%, var(--bg-control-hover)) 92%,
-    transparent
-  );
-  --hub-fab-bg-active: color-mix(in srgb, var(--bg-control-hover) 95%, transparent);
-  --hub-fab-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+html[data-scheme='light'] .mobile-hub {
+  --hub-fab-bg: color-mix(in srgb, var(--bg-raised) 96%, transparent);
+  --hub-fab-bg-active: color-mix(in srgb, var(--bg-control) 94%, transparent);
+  --hub-fab-shadow: 0 3px 12px rgba(0, 0, 0, 0.08);
 }
 
 /* ---- 唯一全宽悬浮顶栏（含安全区/挖孔避让与毛玻璃模糊透出） ---- */
@@ -2365,11 +2357,11 @@ defineExpose({
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 16px;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 18px;
   font: inherit;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
@@ -2385,16 +2377,22 @@ defineExpose({
 }
 
 .mobile-hub__fab-file {
-  display: flex;
+  display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
 }
 
 .mobile-hub__fab-icon,
 .mobile-hub__fab-plus {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 1;
   color: var(--text-dim);
 }
 
@@ -2427,15 +2425,15 @@ defineExpose({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-family: var(--mono-font);
-  font-size: var(--font-size-body);
-  font-weight: 600;
+  font-family: var(--font-sans, system-ui);
+  font-size: 14.5px;
+  font-weight: 500;
   line-height: 1.3;
   color: var(--text);
 }
 
 .mobile-hub__fab-main.is-empty .mobile-hub__fab-name {
-  font-family: inherit;
+  font-family: var(--font-sans, system-ui);
   font-weight: 500;
 }
 
@@ -2463,6 +2461,7 @@ defineExpose({
   min-width: 0;
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   gap: 8px;
   padding: 0 10px 0 16px;
 }
