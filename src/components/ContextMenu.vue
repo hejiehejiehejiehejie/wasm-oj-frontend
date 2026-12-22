@@ -81,6 +81,11 @@ const props = defineProps({
    * 给了就以它为准，`x` / `y` / `anchorRect` 只在旧口径里生效。
    */
   policy: { type: Object, default: null },
+  /**
+   * 可选：挂载后的误触保护时间窗（ms，默认 0 不启用）。
+   * 移动端长按弹出菜单后，松手瞬间在同一触点附近派发的 `click` 不应触发刚落到手指下的条目。
+   */
+  openGuardMs: { type: Number, default: 0 },
   /** @type {MenuItem[]} */
   items: { type: Array, required: true },
 })
@@ -108,6 +113,17 @@ const { root, position, ready, flipped } = usePopoverLayer({
 })
 
 let previousFocus = null
+let guardUntil = 0
+
+function isInOpenGuard() {
+  return guardUntil > 0 && performance.now() < guardUntil
+}
+
+function onGuardedClickCapture(event) {
+  if (!isInOpenGuard()) return
+  event.preventDefault()
+  event.stopPropagation()
+}
 
 function enabledButtons() {
   if (!root.value) return []
@@ -142,6 +158,7 @@ function onMenuKeyDown(event) {
 }
 
 onMounted(() => {
+  guardUntil = props.openGuardMs > 0 ? performance.now() + props.openGuardMs : 0
   previousFocus = document.activeElement
   window.addEventListener('keydown', onMenuKeyDown)
 })
@@ -154,7 +171,7 @@ onBeforeUnmount(() => {
 })
 
 function select(item) {
-  if (!item || item.disabled || item.divider) return
+  if (!item || item.disabled || item.divider || isInOpenGuard()) return
   emit('select', item.id)
 }
 </script>
@@ -171,6 +188,7 @@ function select(item) {
       :class="{ 'context-menu--ready': ready, 'context-menu--flip': flipped }"
       :style="position"
       role="menu"
+      @click.capture="onGuardedClickCapture"
     >
       <template v-for="(item, index) in items" :key="item.id ?? index">
         <hr v-if="item.divider" class="context-menu__divider" aria-hidden="true" />
@@ -182,7 +200,10 @@ function select(item) {
           v-else
           type="button"
           class="context-menu__item"
-          :class="{ 'context-menu__item--checked': item.checked }"
+          :class="{
+            'context-menu__item--checked': item.checked,
+            'context-menu__item--danger': item.danger,
+          }"
           :disabled="item.disabled"
           :role="typeof item.checked === 'boolean' ? 'menuitemcheckbox' : 'menuitem'"
           :aria-checked="typeof item.checked === 'boolean' ? Boolean(item.checked) : undefined"
@@ -242,6 +263,9 @@ function select(item) {
   overflow-y: auto;
   /* 滚到边界别再带着背后的页面一起滚 */
   overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   /* 弹开时从鼠标点那个角长出来（模板同）。被匣到锚点上方时翻到下半边，见 --flip */
   transform-origin: top left;
 }
@@ -342,6 +366,17 @@ function select(item) {
   .context-menu__item {
     min-height: 33px;
   }
+}
+
+/* 移动端危险项（如删除）保持清晰语义警示，不改变桌面与横屏外观 */
+:where(html[data-layout='mobile']) .context-menu__item--danger {
+  color: var(--fail);
+}
+
+:where(html[data-layout='mobile']) .context-menu__item--danger:active:not(:disabled),
+:where(html[data-layout='mobile']) .context-menu__item--danger:focus-visible {
+  background: var(--fail-face);
+  color: var(--fail);
 }
 
 /* 悬停 / 键盘聚焦时快捷键也跟着提亮一档 —— 深蓝底上原本那档灰会糊掉 */

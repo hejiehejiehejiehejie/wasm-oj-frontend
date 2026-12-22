@@ -258,7 +258,7 @@ async function step(name, fn) {
 /* ---------------------------------------------------------------------------
  * 手机端三级工作台冒烟与全流程验收（390×844 + 触屏 + dpr 2，Edge-to-Edge）：
  *   J0) 冷启动 Edge-to-Edge 基线（.workspace padding=0 / 无横向溢出 / Monaco 高度 > 0 / 0 报错）；
- *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、去噪文件树、长按/contextmenu 预览抽屉、贴底活跃会话通栏）；
+ *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、去噪文件树、长按/contextmenu 共用 ContextMenu 浮层、贴底活跃会话通栏）；
  *   J2) 点击 ⚙ 打开扁平全屏覆盖层（.mobile-overlay：56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭；
  *   J3) Level 2 编码：48px 无框三段式 .mobile-tab-bar + 水平轻扫标题区切换文件且不误弹下拉 + 底部直角无拖拽条 Peek Bar；
  *   J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净；
@@ -367,7 +367,7 @@ async function verifyNarrowSmoke(browser, url) {
       { ...coldStart, pageErrors, consoleErrors },
     )
 
-    // ---- J1) Level 1 .mobile-hub：56px 顶栏 + 对齐桌面 FileExplorer 的去噪文件树 + 长按/contextmenu 速览抽屉 + 贴底活跃会话通栏 ----
+    // ---- J1) Level 1 .mobile-hub：56px 顶栏 + 对齐桌面 FileExplorer 的去噪文件树 + 长按/contextmenu 共用 ContextMenu + 贴底活跃会话通栏 ----
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
     await page.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
     await wait(350)
@@ -489,7 +489,7 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
-    // 真实触屏长按 main.cpp（> 420ms）弹出速览抽屉（MobileFilePreviewSheet: .mfps-sheet）并关闭
+    // 真实触屏长按 main.cpp（> 420ms）就近弹出共用 ContextMenu 浮层，松手瞬间无误触，点遮罩关闭
     const mainRowCenter = await page.evaluate(() => {
       const row = [...document.querySelectorAll('.mobile-hub__row')].find(
         (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp',
@@ -503,21 +503,53 @@ async function verifyNarrowSmoke(browser, url) {
     })
     await wait(460)
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-    await page.waitForSelector('.mfps-sheet', { visible: true, timeout: 10000 })
-    await wait(250)
-    const previewOpen = await page.evaluate(() => ({
-      visible: !!document.querySelector('.mfps-sheet'),
-      name: document.querySelector('.mfps-head__name')?.textContent.trim() ?? '',
-      codeText: document.querySelector('.mfps-preview__code')?.textContent ?? '',
-      actionCount: document.querySelectorAll('.mfps-action').length,
-      horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
-    }))
-    await page.evaluate(() => document.querySelector('.mfps-close')?.click())
-    await page.waitForFunction(() => !document.querySelector('.mfps-sheet'), { timeout: 10000 })
+    await page.waitForSelector('.context-menu', { visible: true, timeout: 10000 })
+    // 在 280ms 误触保护窗内立即点击首个菜单条目，确认不会误触发菜单项或意外关闭
+    const guardHeld = await page.evaluate(() => {
+      document.querySelector('.context-menu__item')?.click()
+      return (
+        !!document.querySelector('.context-menu') &&
+        document.querySelectorAll('.app-dialog').length === 0 &&
+        !document.querySelector('.mobile-hub__inline-input')
+      )
+    })
+    await wait(300)
+    const contextMenuOpen = await page.evaluate(() => {
+      const el = document.querySelector('.context-menu')
+      const r = el?.getBoundingClientRect() ?? null
+      const items = [...document.querySelectorAll('.context-menu__item')]
+      return {
+        visible: !!el && el.getClientRects().length > 0,
+        role: el?.getAttribute('role') ?? '',
+        inViewport:
+          !!r &&
+          r.width > 0 &&
+          r.height > 0 &&
+          r.left >= 0 &&
+          r.right <= window.innerWidth &&
+          r.top >= 0 &&
+          r.bottom <= window.innerHeight,
+        itemCount: items.length,
+        noAccidentalDialog: document.querySelectorAll('.app-dialog').length === 0,
+        noAccidentalRename: !document.querySelector('.mobile-hub__inline-input'),
+        horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
+      }
+    })
+    const scrimTapPoint = await page.evaluate(() => {
+      const r = document.querySelector('.context-menu')?.getBoundingClientRect()
+      if (!r) return { x: 10, y: 10 }
+      return r.top > 40 ? { x: 16, y: 16 } : { x: 16, y: Math.min(window.innerHeight - 16, Math.round(r.bottom + 24)) }
+    })
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: scrimTapPoint.x, y: scrimTapPoint.y, radiusX: 4, radiusY: 4, id: 1 }],
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForFunction(() => !document.querySelector('.context-menu'), { timeout: 10000 })
     await wait(200)
-    const previewClosed = await page.evaluate(() => !document.querySelector('.mfps-sheet'))
+    const contextMenuClosed = await page.evaluate(() => !document.querySelector('.context-menu'))
 
-    // 兼容 contextmenu 事件在目录行触发速览抽屉
+    // 兼容 contextmenu 事件在目录行触发共用 ContextMenu
     await page.evaluate(() => {
       const row = [...document.querySelectorAll('.mobile-hub__row')].find(
         (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'contest',
@@ -533,17 +565,32 @@ async function verifyNarrowSmoke(browser, url) {
         }),
       )
     })
-    await page.waitForSelector('.mfps-sheet', { visible: true, timeout: 10000 })
+    await page.waitForSelector('.context-menu', { visible: true, timeout: 10000 })
     await wait(200)
-    const dirContextOpen = await page.evaluate(
-      () => document.querySelector('.mfps-head__name')?.textContent.trim() ?? '',
-    )
-    await page.evaluate(() => document.querySelector('.mfps-close')?.click())
-    await page.waitForFunction(() => !document.querySelector('.mfps-sheet'), { timeout: 10000 })
+    const dirContextMenu = await page.evaluate(() => {
+      const el = document.querySelector('.context-menu')
+      const r = el?.getBoundingClientRect() ?? null
+      const items = [...document.querySelectorAll('.context-menu__item')]
+      return {
+        visible: !!el && el.getClientRects().length > 0,
+        role: el?.getAttribute('role') ?? '',
+        inViewport:
+          !!r &&
+          r.width > 0 &&
+          r.height > 0 &&
+          r.left >= 0 &&
+          r.right <= window.innerWidth &&
+          r.top >= 0 &&
+          r.bottom <= window.innerHeight,
+        itemCount: items.length,
+      }
+    })
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(() => !document.querySelector('.context-menu'), { timeout: 10000 })
     await wait(200)
 
     record(
-      'J1. 手机端 Level 1 大厅：56px 顶栏 4 图标 / 对齐桌面树去噪列表与长按速览 / 贴底活跃会话通栏',
+      'J1. 手机端 Level 1 大厅：56px 顶栏 4 图标 / 对齐桌面树去噪列表与共用 ContextMenu / 贴底活跃会话通栏',
       hubState.hubVisible &&
         hubState.barHeight === 56 &&
         hubState.barWidth === 390 &&
@@ -565,14 +612,20 @@ async function verifyNarrowSmoke(browser, url) {
         hubState.sessionName === 'main.cpp' &&
         hubState.sessionBottom <= hubState.viewportH &&
         !hubState.horizontalScroll &&
-        previewOpen.visible &&
-        previewOpen.name === 'main.cpp' &&
-        previewOpen.codeText.includes('include') &&
-        previewOpen.actionCount >= 4 &&
-        !previewOpen.horizontalScroll &&
-        previewClosed &&
-        dirContextOpen === 'contest',
-      { hubState, previewOpen, previewClosed, dirContextOpen },
+        guardHeld &&
+        contextMenuOpen.visible &&
+        contextMenuOpen.role === 'menu' &&
+        contextMenuOpen.inViewport &&
+        contextMenuOpen.itemCount >= 5 &&
+        contextMenuOpen.noAccidentalDialog &&
+        contextMenuOpen.noAccidentalRename &&
+        !contextMenuOpen.horizontalScroll &&
+        contextMenuClosed &&
+        dirContextMenu.visible &&
+        dirContextMenu.role === 'menu' &&
+        dirContextMenu.inViewport &&
+        dirContextMenu.itemCount >= 5,
+      { hubState, guardHeld, contextMenuOpen, contextMenuClosed, dirContextMenu },
     )
 
     // ---- J2) 点击 ⚙ 打开扁平 .mobile-overlay（56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭 ----

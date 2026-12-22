@@ -4,14 +4,15 @@
  *
  * 1. 唯一全宽 56px 顶栏：左侧工作区标题 + 右侧 4 枚 >= 40x40px 图标按钮（搜索 / 新建 / 云同步 / 更多设置）；
  * 2. 可展开行内搜索栏 + Edge-to-Edge PWA 安装横幅；
- * 3. 对齐桌面 FileExplorer 的全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、长按（400ms）或 contextmenu 弹出 MobileFilePreviewSheet；
+ * 3. 对齐桌面 FileExplorer 的全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、长按（400ms）或 contextmenu 就近弹出共用 ContextMenu；
  *    支持行内新建与行内重命名（显式确认/取消钮 + Enter/Esc）；
  * 4. 贴底活跃会话通栏（非圆角浮岛）：存在已打开代码文件且软键盘收起时展示，一键回到 Level 2 编码光标处。
  */
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
+import AppDialog from './AppDialog.vue'
 import AppIcon from './AppIcon.vue'
+import ContextMenu from './ContextMenu.vue'
 import FileActionDialogs from './FileActionDialogs.vue'
-import MobileFilePreviewSheet from './MobileFilePreviewSheet.vue'
 import { useInstallPrompt } from '../composables/useInstallPrompt.js'
 import { usePersistentRef } from '../composables/usePersistentRef.js'
 import { t } from '../i18n/index.js'
@@ -20,7 +21,14 @@ import { cloudAccount } from '../services/cloudSession.js'
 import { fileTabs } from '../services/editorPanes.js'
 import { isViewId } from '../services/editorViewIds.js'
 import { fileIconName } from '../services/fileIcons.js'
-import { useFileNodeActions } from '../services/fileMenuActions.js'
+import {
+  buildFileMenuItems,
+  collectMoveDestinations,
+  dispatchFileMenuAction,
+  openProblem,
+  toggleSolved,
+  useFileNodeActions,
+} from '../services/fileMenuActions.js'
 import { templateForPath } from '../services/fileTemplates.js'
 import { enterMobileEditor, openMobileOverlay } from '../services/mobileNav.js'
 import { modelManager } from '../services/monaco/modelManager.js'
@@ -44,6 +52,7 @@ import {
 
 const LONG_PRESS_MS = 400
 const LONG_PRESS_MOVE_TOLERANCE = 8
+const CONTEXT_MENU_OPEN_GUARD_MS = 280
 
 const props = defineProps({
   /** 移动端软键盘是否已弹起 */
@@ -66,7 +75,9 @@ const renameInputRef = ref(null)
 const searchOpen = ref(false)
 const searchQuery = ref('')
 const createMenuOpen = ref(false)
-const previewTarget = ref(null)
+const menu = ref(null)
+const moveTargetNode = ref(null)
+const moveSelectedId = ref(null)
 const pressingId = ref(null)
 
 const openCodeTabs = computed(() => fileTabs())
@@ -207,7 +218,7 @@ const displayRows = computed(() => (isSearching.value ? searchRows.value : visib
 
 async function focusSearch() {
   createMenuOpen.value = false
-  previewTarget.value = null
+  closeContextMenu()
   searchOpen.value = true
   await nextTick()
   searchInputRef.value?.focus()
@@ -296,7 +307,7 @@ function resolveCreateTarget(explicitTarget = null) {
 async function startCreate(kind = 'file', explicitTarget = null) {
   const nodeType = kind === 'directory' || kind === 'folder' ? 'directory' : 'file'
   createMenuOpen.value = false
-  previewTarget.value = null
+  closeContextMenu()
   if (renaming.id) cancelRename()
   if (searchOpen.value) closeSearch()
 
@@ -399,7 +410,7 @@ let committingRename = false
 async function startRename(node) {
   if (!node) return
   createMenuOpen.value = false
-  previewTarget.value = null
+  closeContextMenu()
   if (creating.active) cancelCreate()
 
   renaming.id = node.id
@@ -464,7 +475,7 @@ function onRenameKeydown(event) {
   event.stopPropagation()
 }
 
-// ------------------------------------------------------------ 文件操作（打开、速览抽屉、副本、删除）
+// ------------------------------------------------------------ 文件操作（共用菜单、移动到、删除）
 
 const fileActions = useFileNodeActions({
   onNotice: (message) => {
@@ -472,11 +483,29 @@ const fileActions = useFileNodeActions({
   },
   onAfterDelete: (deletedList) => {
     const deletedIds = new Set(deletedList.map((item) => item.id))
-    if (previewTarget.value && (deletedIds.has(previewTarget.value.id) || !getNodeById(previewTarget.value.id))) {
-      previewTarget.value = null
+    if (menu.value?.node && (deletedIds.has(menu.value.node.id) || !getNodeById(menu.value.node.id))) {
+      closeContextMenu()
+    }
+    if (
+      moveTargetNode.value &&
+      (deletedIds.has(moveTargetNode.value.id) || !getNodeById(moveTargetNode.value.id))
+    ) {
+      closeMovePicker()
     }
     if (renaming.id && (deletedIds.has(renaming.id) || !getNodeById(renaming.id))) {
       cancelRename()
+    }
+  },
+  onRevealImported: (_targetPath, firstId) => {
+    if (firstId && getNodeById(firstId)) {
+      revealId(firstId)
+      selectNode(firstId)
+    }
+  },
+  onAfterMove: (node) => {
+    if (node?.id && getNodeById(node.id)) {
+      revealId(node.id)
+      selectNode(node.id)
     }
   },
 })
@@ -493,17 +522,34 @@ async function openAndEnterEditor(node) {
   }
 }
 
-function openPreviewSheet(node) {
+function importTargetPathFor(node) {
+  if (node?.type === 'directory') return node.path
+  if (node?.type === 'file') return dirname(node.path)
+  return '/'
+}
+
+function openRowContextMenu(node, { x, y, anchorRect = null, guardMs = 0 } = {}) {
   if (!node) return
   createMenuOpen.value = false
   if (renaming.id) cancelRename()
   if (creating.active) cancelCreate()
   selectNode(node.id)
-  previewTarget.value = node
+  menu.value = {
+    x,
+    y,
+    anchorRect,
+    guardMs,
+    node,
+    items: buildFileMenuItems(node, {
+      hideShortcuts: true,
+      includeMoveTo: true,
+      includeFindFile: false,
+    }),
+  }
 }
 
-function closePreviewSheet() {
-  previewTarget.value = null
+function closeContextMenu() {
+  menu.value = null
   suppressNextContextMenu = false
   if (suppressContextMenuResetTimer) {
     window.clearTimeout(suppressContextMenuResetTimer)
@@ -511,45 +557,55 @@ function closePreviewSheet() {
   }
 }
 
-function onSheetOpenInEditor(node) {
-  previewTarget.value = null
-  void openAndEnterEditor(node)
+function onMenuSelect(id) {
+  const node = menu.value?.node ?? null
+  closeContextMenu()
+  dispatchFileMenuAction(id, node, {
+    onFindFile: () => void focusSearch(),
+    onNewFile: (target) => void startCreate('file', target),
+    onNewFolder: (target) => void startCreate('directory', target),
+    onImportFile: (target) => fileActions.runImport('file', importTargetPathFor(target)),
+    onImportFolder: (target) => fileActions.runImport('folder', importTargetPathFor(target)),
+    onMeta: (target) => fileActions.beginEditMeta(target),
+    onOpenUrl: (target) => openProblem(target),
+    onToggleSolved: (target) => toggleSolved(target),
+    onExport: (target) =>
+      fileActions.requestExport(target?.id ?? 'root', { useMultiSelection: false }),
+    onRename: (target) => void startRename(target),
+    onMoveTo: (target) => openMovePicker(target),
+    onDelete: (target) => fileActions.requestDelete(target.id, { useMultiSelection: false }),
+  })
 }
 
-function onSheetRename(node) {
-  void startRename(node)
-}
+const moveDestinations = computed(() => collectMoveDestinations(moveTargetNode.value))
+const moveSelectedDest = computed(() => {
+  const dest = moveDestinations.value.find((item) => item.id === moveSelectedId.value)
+  return dest && !dest.disabled ? dest : null
+})
 
-async function onSheetDuplicate(node) {
-  if (!node || node.type !== 'file') return
-  previewTarget.value = null
-  try {
-    const live = modelManager.peekValue(node.id)
-    const content = live !== null ? live : await getVFS().readFile(node.path)
-    const dirPath = dirname(node.path)
-    const copyName = await uniqueNameIn(getVFS(), dirPath, node.name, 'file')
-    const created = await createFile(join(dirPath, copyName), content ?? '', { open: false })
-    if (created) {
-      revealId(created.id)
-      selectNode(created.id)
-    }
-  } catch (err) {
-    notify({ type: 'error', message: err?.message || t('explorer.createFailed') })
-  }
-}
-
-function onSheetDelete(node) {
+function openMovePicker(node) {
   if (!node) return
-  previewTarget.value = null
-  fileActions.requestDelete(node.id, { useMultiSelection: false })
+  closeContextMenu()
+  moveSelectedId.value = null
+  moveTargetNode.value = node
 }
 
-function onSheetNewFileHere(node) {
-  void startCreate('file', node)
+function closeMovePicker() {
+  moveTargetNode.value = null
+  moveSelectedId.value = null
 }
 
-function onSheetNewFolderHere(node) {
-  void startCreate('directory', node)
+function selectMoveDestination(dest) {
+  if (!dest || dest.disabled) return
+  moveSelectedId.value = dest.id
+}
+
+async function confirmMoveDestination() {
+  const node = moveTargetNode.value
+  const dest = moveSelectedDest.value
+  if (!node || !dest) return
+  const ok = await fileActions.moveNodeToDirectory(node, dest.path, dest.id)
+  if (ok) closeMovePicker()
 }
 
 // ------------------------------------------------------------ 长按与点击手势
@@ -604,7 +660,9 @@ function onRowPointerDown(event, row) {
   suppressNextRowClick = false
   suppressNextContextMenu = false
   pressingId.value = row.id
-  longPressStart = { x: event.clientX, y: event.clientY }
+  const startX = event.clientX
+  const startY = event.clientY
+  longPressStart = { x: startX, y: startY }
   longPressTimer = window.setTimeout(() => {
     longPressTimer = 0
     longPressStart = null
@@ -612,7 +670,12 @@ function onRowPointerDown(event, row) {
     suppressNextRowClick = true
     suppressNextContextMenu = true
     scheduleContextMenuSuppressionReset()
-    openPreviewSheet(row.node)
+    openRowContextMenu(row.node, {
+      x: startX,
+      y: startY,
+      anchorRect: null,
+      guardMs: CONTEXT_MENU_OPEN_GUARD_MS,
+    })
   }, LONG_PRESS_MS)
 }
 
@@ -647,7 +710,24 @@ function onRowContextMenu(event, row) {
   clearLongPressTimer()
   suppressNextRowClick = true
   scheduleClickSuppressionReset()
-  openPreviewSheet(row.node)
+  const hasCoords = Boolean(event.clientX || event.clientY)
+  const rect =
+    !hasCoords && event.currentTarget instanceof Element
+      ? event.currentTarget.getBoundingClientRect()
+      : null
+  openRowContextMenu(row.node, {
+    x: hasCoords ? event.clientX : Math.round((rect?.left ?? 16) + 24),
+    y: hasCoords ? event.clientY : Math.round(rect?.bottom ?? 80),
+    anchorRect: rect
+      ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+      : null,
+    guardMs: 0,
+  })
+}
+
+function onListScroll() {
+  clearLongPressTimer()
+  if (menu.value) closeContextMenu()
 }
 
 function onRowClick(row) {
@@ -664,6 +744,7 @@ function onRowClick(row) {
 // ------------------------------------------------------------ 顶栏动作
 
 function toggleCreateMenu() {
+  closeContextMenu()
   createMenuOpen.value = !createMenuOpen.value
 }
 
@@ -673,12 +754,14 @@ function onPickCreate(kind) {
 
 function onOpenCloudSettings() {
   createMenuOpen.value = false
+  closeContextMenu()
   openMobileOverlay('settings', 'cloud')
   emit('open-settings', 'cloud')
 }
 
 function onOpenMore() {
   createMenuOpen.value = false
+  closeContextMenu()
   openMobileOverlay('more')
   emit('open-more')
 }
@@ -904,7 +987,7 @@ defineExpose({
       class="mobile-hub__list"
       role="tree"
       :aria-label="t('app.sidebar.explorer')"
-      @scroll.passive="clearLongPressTimer"
+      @scroll.passive="onListScroll"
     >
       <!-- 根目录行内新建 -->
       <template v-if="creating.active && creating.targetId === 'root'">
@@ -1196,19 +1279,74 @@ defineExpose({
       </span>
     </button>
 
-    <!-- 6. 一步速览与操作抽屉 -->
-    <MobileFilePreviewSheet
-      :node="previewTarget"
-      @close="closePreviewSheet"
-      @open-in-editor="onSheetOpenInEditor"
-      @rename="onSheetRename"
-      @duplicate="onSheetDuplicate"
-      @delete="onSheetDelete"
-      @new-file-here="onSheetNewFileHere"
-      @new-folder-here="onSheetNewFolderHere"
+    <!-- 6. 共用就近上下文菜单 -->
+    <ContextMenu
+      v-if="menu"
+      :x="menu.x"
+      :y="menu.y"
+      :anchor-rect="menu.anchorRect"
+      :items="menu.items"
+      :open-guard-ms="menu.guardMs"
+      @select="onMenuSelect"
+      @close="closeContextMenu"
     />
 
-    <!-- 7. 删除确认等通用弹窗 -->
+    <!-- 7. 移动到目录选择器 -->
+    <AppDialog
+      v-if="moveTargetNode"
+      icon="folder"
+      size="sm"
+      :title="t('explorer.workbench.moveTitle')"
+      @close="closeMovePicker"
+    >
+      <template #subtitle>
+        <span class="mobile-hub__move-subtitle">{{ moveTargetNode.path }}</span>
+      </template>
+
+      <div
+        class="mobile-hub__move-list"
+        role="listbox"
+        :aria-label="t('explorer.workbench.moveTitle')"
+      >
+        <button
+          v-for="dest in moveDestinations"
+          :key="dest.id"
+          type="button"
+          class="mobile-hub__move-item"
+          :class="{ 'is-selected': moveSelectedId === dest.id }"
+          :style="{ '--depth': dest.depth }"
+          :disabled="dest.disabled"
+          role="option"
+          :aria-selected="moveSelectedId === dest.id"
+          @click="selectMoveDestination(dest)"
+        >
+          <AppIcon name="folder" :size="15" class="mobile-hub__move-icon" />
+          <span class="mobile-hub__move-name">{{ dest.name }}</span>
+          <span v-if="dest.isCurrent" class="mobile-hub__move-current">
+            {{ t('explorer.workbench.moveCurrent') }}
+          </span>
+        </button>
+        <p v-if="!moveDestinations.length" class="mobile-hub__move-empty">
+          {{ t('explorer.workbench.moveEmpty') }}
+        </p>
+      </div>
+
+      <template #footer>
+        <button type="button" class="app-dialog__btn" @click="closeMovePicker">
+          {{ t('app.cancel') }}
+        </button>
+        <button
+          type="button"
+          class="app-dialog__btn app-dialog__btn--primary"
+          :disabled="!moveSelectedDest"
+          @click="confirmMoveDestination"
+        >
+          {{ t('explorer.workbench.moveConfirm') }}
+        </button>
+      </template>
+    </AppDialog>
+
+    <!-- 8. 删除确认等通用弹窗 -->
     <FileActionDialogs :actions="fileActions" />
   </section>
 </template>
@@ -1964,5 +2102,93 @@ defineExpose({
 .mobile-hub__session-arrow {
   flex: 0 0 auto;
   transform: rotate(-90deg);
+}
+
+/* ---- 移动到目录选择器 ---- */
+
+.mobile-hub__move-subtitle {
+  font: 400 11.5px/16px var(--font-mono, ui-monospace, monospace);
+}
+
+.mobile-hub__move-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 52dvh;
+  padding: 2px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.mobile-hub__move-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px 6px calc(10px + var(--depth, 0) * 14px);
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-body);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+:where(html.is-hoverable) .mobile-hub__move-item:not(:disabled):hover {
+  background: var(--bg-hover-soft);
+}
+
+.mobile-hub__move-item:not(:disabled):active {
+  background: var(--bg-hover);
+}
+
+.mobile-hub__move-item.is-selected {
+  background: var(--bg-selection);
+  color: var(--menu-hover-text);
+}
+
+.mobile-hub__move-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mobile-hub__move-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.mobile-hub__move-icon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.mobile-hub__move-item.is-selected .mobile-hub__move-icon,
+.mobile-hub__move-item.is-selected .mobile-hub__move-current {
+  color: var(--menu-hover-text);
+}
+
+.mobile-hub__move-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-hub__move-current {
+  flex: 0 0 auto;
+  font-size: var(--font-size-caption);
+  color: var(--text-faint);
+}
+
+.mobile-hub__move-empty {
+  margin: 12px 0;
+  text-align: center;
+  font-size: var(--font-size-body);
+  color: var(--text-faint);
 }
 </style>
