@@ -5,8 +5,8 @@
  * 按 `mobileOverlay` 栈顶渲染 `'more'`（MobileMoreView）、`'settings' | 'sync'`（EditorSettingsPanel）
  * 或 `'codeforces'`（CfCodeforcesPanel）。
  * 1. `<Transition>` 位于组件内部，`mobileOverlay === null` 时保留 `renderedKind` 快照，确保下滑退场期间内容不闪白；
- * 2. 根节点 `'more'` 顶栏左侧留空、标题居中加粗、右侧放置独立圆形 `×` 关闭钮；
- * 3. 子页面显示左侧 `< 返回`（从 `'more'` 进入时退回 `'more'`，外部直达时同步保留右侧 `×`）。
+ * 2. 根节点 `'more'` 或外部直达页面（如首页云端入口直接打开设置）仅显示右侧圆形 `×` 关闭钮；
+ * 3. 从 `'more'` 推入的子页面仅显示左侧仅图标返回钮（退回 `'more'`），不与 `×` 同时出现。
  */
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
@@ -67,7 +67,7 @@ const emit = defineEmits([
 
 const isOpen = computed(() => mobileOverlay.value !== null)
 const renderedKind = ref(mobileOverlay.value ?? 'more')
-const openedFromMore = ref(false)
+const canGoBack = ref(false)
 const subTransitionName = ref('mobile-overlay-sub-fade')
 
 const title = computed(() => {
@@ -84,8 +84,8 @@ const title = computed(() => {
   return t('app.mobile.overlayToolTitle')
 })
 
-const showBackBtn = computed(() => renderedKind.value !== 'more')
-const showCloseBtn = computed(() => renderedKind.value === 'more' || !openedFromMore.value)
+const showBackBtn = computed(() => renderedKind.value !== 'more' && canGoBack.value)
+const showCloseBtn = computed(() => !showBackBtn.value)
 
 /**
  * EditorSettingsPanel 在桌面端常驻挂载，其内部 watch(settingsSectionEntry) 未设 immediate。
@@ -114,11 +114,10 @@ watch(
       } else {
         subTransitionName.value = 'mobile-overlay-sub-fade'
       }
-      openedFromMore.value =
-        next !== 'more' && mobileOverlayStack.value.includes('more') && mobileOverlayStack.value.length > 1
+      canGoBack.value = next !== 'more' && mobileOverlayStack.value.length > 1
       renderedKind.value = next
     }
-    // 关闭时（next === null）刻意保留 renderedKind / openedFromMore 快照，确保下滑退场期间不闪白
+    // 关闭时（next === null）刻意保留 renderedKind / canGoBack 快照，确保下滑退场期间不闪白
   },
   { immediate: true },
 )
@@ -150,10 +149,10 @@ function onCloseAll() {
           type="button"
           class="mobile-overlay__back"
           :aria-label="t('app.mobile.back')"
+          :title="t('app.mobile.back')"
           @click="onBack"
         >
-          <AppIcon name="chevron" :size="19" :stroke-width="2.3" class="mobile-overlay__back-icon" />
-          <span>{{ t('app.mobile.back') }}</span>
+          <AppIcon name="chevron" :size="20" :stroke-width="2.3" class="mobile-overlay__back-icon" />
         </button>
         <span v-else class="mobile-overlay__edge-spacer" aria-hidden="true"></span>
 
@@ -263,11 +262,12 @@ function onCloseAll() {
   position: absolute;
   left: 0;
   right: 0;
-  top: 100%;
-  height: 14px;
+  top: calc(100% - 2px);
+  height: 16px;
   background: linear-gradient(
     to bottom,
     var(--mobile-header-bg) 0%,
+    var(--mobile-header-bg) 2px,
     color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
   );
   pointer-events: none;
@@ -277,16 +277,14 @@ function onCloseAll() {
   justify-self: start;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 0 10px 0 6px;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
   border: none;
   border-radius: 6px;
   background: transparent;
   color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-body);
-  font-weight: 500;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;

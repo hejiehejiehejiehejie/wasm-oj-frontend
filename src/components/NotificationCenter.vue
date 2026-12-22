@@ -1,8 +1,11 @@
 <script setup>
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onUnmounted, reactive, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { t } from '../i18n/index.js'
 import { dismissNotification, notifications } from '../services/notifications.js'
+import { layoutMode } from '../services/shellSettings.js'
+
+const isMobile = computed(() => layoutMode.value === 'mobile')
 
 // 四类型各一枚图标（AppIcon 的名字）。error 用「圆圈 ×」而不是 alert（三角形）：
 // 那枚是警告的字形，压着红字会被读成 warning。
@@ -41,7 +44,232 @@ watch(
 onUnmounted(() => {
   if (ticker) window.clearInterval(ticker)
   ticker = 0
+  clearSwipeTimers()
 })
+
+// ------------------------------------------------------------ 移动端左/右滑关闭通知
+const SWIPE_SLOP = 10
+const SWIPE_AXIS = 1.25
+const SWIPE_DISMISS_RATIO = 0.3
+const SWIPE_DISMISS_MIN = 72
+const SWIPE_FLING_MIN = 28
+const SWIPE_FLING_VEL = 0.45
+const SWIPE_SNAP_MS = 220
+const SWIPE_EXIT_MS = 200
+const SWIPE_SWALLOW_MS = 350
+
+const REDUCED_MOTION =
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    ? window.matchMedia('(prefers-reduced-motion: reduce)')
+    : null
+
+/** 每条通知的滑动位移与透明度（挂在外层 .notif-slot 上，避免被 .notif 的 forwards 动画锁住 transform） */
+const swipeStates = reactive({})
+const snapTimers = new Map()
+let activeSwipe = null
+let swallowClickId = null
+let swallowClickTimer = 0
+
+function clearSwipeTimers() {
+  for (const timer of snapTimers.values()) window.clearTimeout(timer)
+  snapTimers.clear()
+  if (swallowClickTimer) {
+    window.clearTimeout(swallowClickTimer)
+    swallowClickTimer = 0
+  }
+  swallowClickId = null
+  activeSwipe = null
+}
+
+function clearSwipeState(id) {
+  const timer = snapTimers.get(id)
+  if (timer) {
+    window.clearTimeout(timer)
+    snapTimers.delete(id)
+  }
+  delete swipeStates[id]
+}
+
+watch(
+  () => notifications.value.map((item) => item.id),
+  (ids) => {
+    const alive = new Set(ids)
+    for (const key of Object.keys(swipeStates)) {
+      const numId = Number(key)
+      if (!alive.has(numId)) clearSwipeState(numId)
+    }
+    if (activeSwipe && !alive.has(activeSwipe.id)) activeSwipe = null
+  },
+)
+
+function swipeStyleOf(id) {
+  const state = swipeStates[id]
+  if (!state) return null
+  return {
+    transform: `translate3d(${state.x}px, 0, 0)`,
+    opacity: state.opacity,
+    transition: state.transition,
+  }
+}
+
+function armClickSwallow(id) {
+  swallowClickId = id
+  window.clearTimeout(swallowClickTimer)
+  swallowClickTimer = window.setTimeout(() => {
+    swallowClickId = null
+    swallowClickTimer = 0
+  }, SWIPE_SWALLOW_MS)
+}
+
+function snapBackSwipe(id) {
+  const dur = REDUCED_MOTION?.matches ? 0 : SWIPE_SNAP_MS
+  swipeStates[id] = {
+    x: 0,
+    opacity: 1,
+    transition:
+      dur > 0
+        ? `transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${dur}ms ease`
+        : 'none',
+    swiping: false,
+    dismissed: false,
+  }
+  const prev = snapTimers.get(id)
+  if (prev) window.clearTimeout(prev)
+  snapTimers.set(
+    id,
+    window.setTimeout(() => {
+      snapTimers.delete(id)
+      if (!swipeStates[id]?.swiping && !swipeStates[id]?.dismissed) {
+        delete swipeStates[id]
+      }
+    }, dur + 20),
+  )
+}
+
+function onCardPointerDown(notif, event) {
+  if (!isMobile.value || notif.leaving) return
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+  if (swipeStates[notif.id]?.dismissed) return
+  if (activeSwipe && activeSwipe.pointerId !== event.pointerId) return
+
+  const prevTimer = snapTimers.get(notif.id)
+  if (prevTimer) {
+    window.clearTimeout(prevTimer)
+    snapTimers.delete(notif.id)
+  }
+
+  activeSwipe = {
+    id: notif.id,
+    el: event.currentTarget,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    lastDx: 0,
+    lastT: performance.now(),
+    vx: 0,
+    dx: 0,
+    axis: null,
+  }
+}
+
+function onCardPointerMove(notif, event) {
+  if (!activeSwipe || activeSwipe.id !== notif.id || activeSwipe.pointerId !== event.pointerId) return
+  const dx = event.clientX - activeSwipe.startX
+  const dy = event.clientY - activeSwipe.startY
+
+  if (!activeSwipe.axis) {
+    if (Math.abs(dx) < SWIPE_SLOP && Math.abs(dy) < SWIPE_SLOP) return
+    if (Math.abs(dx) <= Math.abs(dy) * SWIPE_AXIS) {
+      activeSwipe = null
+      return
+    }
+    activeSwipe.axis = 'x'
+    activeSwipe.lastDx = dx
+    activeSwipe.lastT = performance.now()
+    try {
+      event.currentTarget?.setPointerCapture?.(event.pointerId)
+    } catch {
+      // 忽略不支持 pointer capture 的环境
+    }
+  } else {
+    const now = performance.now()
+    const dt = now - activeSwipe.lastT
+    if (dt >= 4) {
+      activeSwipe.vx = activeSwipe.vx * 0.35 + ((dx - activeSwipe.lastDx) / dt) * 0.65
+      activeSwipe.lastT = now
+      activeSwipe.lastDx = dx
+    }
+  }
+
+  activeSwipe.dx = dx
+  const width = activeSwipe.el?.offsetWidth || 320
+  const opacity = Math.max(0.15, 1 - Math.abs(dx) / (width * 1.15))
+  swipeStates[notif.id] = {
+    x: dx,
+    opacity,
+    transition: 'none',
+    swiping: true,
+    dismissed: false,
+  }
+}
+
+function finishCardSwipe(notif, event, cancelled) {
+  if (!activeSwipe || activeSwipe.id !== notif.id || activeSwipe.pointerId !== event.pointerId) return
+  const current = activeSwipe
+  activeSwipe = null
+
+  if (current.axis !== 'x') return
+  try {
+    if (current.el?.hasPointerCapture?.(event.pointerId)) {
+      current.el.releasePointerCapture(event.pointerId)
+    }
+  } catch {
+    // 忽略释放失败
+  }
+  armClickSwallow(notif.id)
+
+  if (cancelled) {
+    snapBackSwipe(notif.id)
+    return
+  }
+
+  const width = current.el?.offsetWidth || 320
+  const moved = Math.abs(current.dx)
+  const speed = performance.now() - current.lastT > 60 ? 0 : Math.abs(current.vx)
+  const far = moved >= Math.max(SWIPE_DISMISS_MIN, width * SWIPE_DISMISS_RATIO)
+  const fling =
+    moved >= SWIPE_FLING_MIN &&
+    speed >= SWIPE_FLING_VEL &&
+    Math.sign(current.vx) === Math.sign(current.dx)
+
+  if (far || fling) {
+    const dir = fling ? Math.sign(current.vx) : Math.sign(current.dx) || 1
+    const dur = REDUCED_MOTION?.matches ? 0 : SWIPE_EXIT_MS
+    swipeStates[notif.id] = {
+      x: dir * (width + 48),
+      opacity: 0,
+      transition:
+        dur > 0
+          ? `transform ${dur}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${dur}ms ease-out`
+          : 'none',
+      swiping: false,
+      dismissed: true,
+    }
+    dismissNotification(notif.id)
+    return
+  }
+
+  snapBackSwipe(notif.id)
+}
+
+function onCardClickCapture(notif, event) {
+  if (swallowClickId !== notif.id) return
+  swallowClickId = null
+  window.clearTimeout(swallowClickTimer)
+  swallowClickTimer = 0
+  event.preventDefault()
+  event.stopPropagation()
+}
 
 /** 某条通知那行倒计时的当前文案；`expired` 只用来决定配色（到点转 --warn） */
 function countdownOf(notif) {
@@ -104,14 +332,23 @@ function openLink(notif, event) {
        不用视口右下角的原因：侧边栏可停靠右侧，浮在视口上的 toast 会盖住侧栏。
        栏内还有 overflow: hidden，slide-in 从栏的右缘滑进来正好被裁掉界外那半段。 -->
   <div v-if="notifications.length" class="notif-center" role="status" aria-live="polite">
+    <div
+      v-for="notif in notifications"
+      :key="notif.id"
+      class="notif-slot"
+      :class="{ 'is-swiped-out': swipeStates[notif.id]?.dismissed }"
+      :style="[{ order: orders.get(notif.id) }, swipeStyleOf(notif.id)]"
+    >
       <div
-        v-for="notif in notifications"
-        :key="notif.id"
         class="notif"
         :class="[`is-${notif.type}`, { 'is-leaving': notif.leaving, 'is-clickable': notif.link }]"
-        :style="{ order: orders.get(notif.id) }"
         :role="notif.link ? 'link' : null"
         :tabindex="notif.link ? 0 : null"
+        @pointerdown="onCardPointerDown(notif, $event)"
+        @pointermove="onCardPointerMove(notif, $event)"
+        @pointerup="finishCardSwipe(notif, $event, false)"
+        @pointercancel="finishCardSwipe(notif, $event, true)"
+        @click.capture="onCardClickCapture(notif, $event)"
         @click="openLink(notif, $event)"
         @keydown.enter.prevent="openLink(notif, $event)"
         @keydown.space.prevent="openLink(notif, $event)"
@@ -146,6 +383,7 @@ function openLink(notif, event) {
           </div>
         </div>
         <button
+          v-if="!isMobile"
           class="notif__close"
           :aria-label="t('notifications.close')"
           @click="dismissNotification(notif.id)"
@@ -153,6 +391,7 @@ function openLink(notif, event) {
           <AppIcon name="close" :size="13" />
         </button>
       </div>
+    </div>
   </div>
 </template>
 
@@ -178,6 +417,10 @@ function openLink(notif, event) {
   gap: 10px;
   width: 320px;
   max-width: calc(100% - 40px);
+  pointer-events: none;
+}
+
+.notif-slot {
   pointer-events: none;
 }
 
@@ -410,10 +653,17 @@ function openLink(notif, event) {
   gap: 8px;
   padding: 9px 10px;
   animation-name: notif-in-mobile;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 :where(html[data-layout='mobile']) .notif.is-leaving {
   animation-name: notif-out;
+}
+
+:where(html[data-layout='mobile']) .notif-slot.is-swiped-out .notif.is-leaving {
+  animation: none;
 }
 
 :where(html[data-layout='mobile']) .notif__content {
@@ -421,10 +671,7 @@ function openLink(notif, event) {
 }
 
 :where(html[data-layout='mobile']) .notif__close {
-  width: 24px;
-  height: 24px;
-  margin: -2px -2px 0 0;
-  opacity: 1;
+  display: none;
 }
 
 @keyframes notif-in-mobile {
