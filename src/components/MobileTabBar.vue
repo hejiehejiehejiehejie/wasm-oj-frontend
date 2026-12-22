@@ -1,15 +1,16 @@
 <script setup>
 /**
- * MobileTabBar —— 移动端 Level 2 顶部三段式代码标签栏。
+ * MobileTabBar —— 移动端 Level 2 极简单文件名文档顶栏（48px 全宽单行）。
  *
- * 1. 左固定区（40×40）：返回按钮（←），调用 handleMobileBack() 并向上 emit 'back'。
- * 2. 中滚动轨道（flex: 1; min-width: 0）：仅渲染代码文件标签（过滤合成视图），
- *    带左右渐隐遮罩、超长截断、激活签自动居中入框、仅激活签显示关闭按钮、未保存圆点。
- * 3. 右固定区：已打开文件计数 + 展开箭头，点击切换标签总览下拉面板（mobileTabPopoverOpen）。
- *    面板内提供高频编辑快捷设置（自动换行、字号步进）、全部已打开代码文件列表与底部操作行
- *    （「关闭其他」与「新建临时文件」）。
+ * 1. 左固定区（44×44）：返回按钮（←），调用 handleMobileBack() 并向上 emit 'back'。
+ * 2. 中单文件名文档标题区（flex: 1; min-width: 0）：
+ *    展示当前活跃代码文件图标 + 单行省略文件名 + 未保存圆点 + 已打开文件数轻提示（>1）+ 下拉箭头，
+ *    支持点击展开/收起全宽贴顶下拉面板（mobileTabPopoverOpen），
+ *    并支持左右手势滑动（|dx| > 40 && |dx| > |dy| * 1.4）快速切换上/下一个已打开代码文件。
+ * 3. 右固定区（48×40）：高辨识度运行/停止按钮（▶ / ■），读取 props 或 inject('mobileRunContext')，
+ *    点击触发 runCtx?.triggerRunAll?.() 并向上 emit 'run-all'。
  */
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { appViewportBox, onViewportChange } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
@@ -31,34 +32,50 @@ import {
   activeLanguage,
   createFile,
   getNodeById,
-  tabRevealIntent,
   workspace,
 } from '../services/vfs/workspaceStore.js'
+
+const SWIPE_THRESHOLD_X = 40
+const SWIPE_DOMINANCE_RATIO = 1.4
+const SWIPE_DRAG_LIMIT = 18
 
 /**
  * @typedef {Object} MobileTabBarProps
  * @property {string} [paneId=''] 所属编辑窗格 ID（缺省时读取全局焦点窗格投影）
+ * @property {boolean} [running] 可选：显式传入运行状态（覆盖 inject 的 mobileRunContext）
+ * @property {string|boolean} [runBlocked] 可选：显式传入运行闸门（覆盖 inject 的 mobileRunContext）
  */
 const props = defineProps({
   /** 所属编辑窗格 ID */
   paneId: { type: String, default: '' },
+  /** 可选：显式运行态 */
+  running: { type: Boolean, default: undefined },
+  /** 可选：显式运行阻塞原因 */
+  runBlocked: { type: [String, Boolean], default: undefined },
 })
 
 const emit = defineEmits([
   /** 点击左侧返回按钮 */
   'back',
-  /** 点击右侧标签总览按钮 */
+  /** 切换中间文档下拉总览面板 */
   'open-overview',
-  /** 选中代码文件标签 */
+  /** 选中或滑动切换代码文件标签 */
   'select-tab',
   /** 关闭代码文件标签 */
   'close-tab',
+  /** 点击右侧运行 / 停止按钮 */
+  'run-all',
 ])
 
+const runCtx = inject('mobileRunContext', null)
+
 const headerRef = ref(null)
-const tabEls = new Map()
 const creatingTempFile = ref(false)
 const popoverPos = ref({ top: 48, maxHeight: 420 })
+
+const dragOffsetX = ref(0)
+const isDragging = ref(false)
+const switchAnim = ref('')
 
 const [FONT_MIN, FONT_MAX] = EDITOR_SETTING_RANGES.fontSize ?? [8, 32]
 
@@ -72,14 +89,69 @@ const activeTabId = computed(() => {
   return leafById(props.paneId)?.active ?? null
 })
 
+const displayTabId = computed(() => {
+  const current = activeTabId.value
+  if (current && !isViewId(current) && codeTabs.value.includes(current)) {
+    return current
+  }
+  return codeTabs.value[0] ?? null
+})
+
+const activeDocName = computed(() =>
+  displayTabId.value ? tabName(displayTabId.value) : t('app.mobile.noOpenTabs'),
+)
+
+const activeDocIcon = computed(() =>
+  displayTabId.value ? tabIcon(displayTabId.value) : 'file',
+)
+
+const activeDocDirty = computed(() =>
+  displayTabId.value ? isDirty(displayTabId.value) : false,
+)
+
+const docTitleAttr = computed(() => {
+  if (codeTabs.value.length > 1) return t('app.mobile.swipeHint')
+  if (displayTabId.value) return tabPath(displayTabId.value)
+  return t('app.mobile.tabOverview')
+})
+
+const docAriaLabel = computed(() => {
+  if (!displayTabId.value) return t('app.mobile.noOpenTabs')
+  if (codeTabs.value.length > 1) {
+    return `${activeDocName.value} · ${t('app.mobile.tabOverviewCount', { n: codeTabs.value.length })}`
+  }
+  return `${activeDocName.value} · ${t('app.mobile.switchFile')}`
+})
+
+const runningValue = computed(() =>
+  props.running !== undefined ? Boolean(props.running) : Boolean(unref(runCtx?.running)),
+)
+
+const runBlockedValue = computed(() => {
+  if (props.runBlocked !== undefined) return props.runBlocked
+  return unref(runCtx?.runBlocked) ?? ''
+})
+
+const isRunDisabled = computed(() => Boolean(runBlockedValue.value) && !runningValue.value)
+
+const runAriaLabel = computed(() =>
+  runningValue.value ? t('tests.mobile.stop') : t('tests.mobile.run'),
+)
+
+const runTitle = computed(() => {
+  if (isRunDisabled.value && typeof runBlockedValue.value === 'string' && runBlockedValue.value) {
+    return runBlockedValue.value
+  }
+  return runningValue.value ? t('tests.mobile.stop') : t('tests.panel.runAll')
+})
+
+const docDragStyle = computed(() =>
+  dragOffsetX.value !== 0 ? { transform: `translateX(${dragOffsetX.value}px)` } : undefined,
+)
+
 const wordWrapOn = computed(() => editorSettings.value.wordWrap !== 'off')
 
 const canCloseOthers = computed(() => codeTabs.value.length > 1)
-
-function setTabRef(id, el) {
-  if (el) tabEls.set(id, el)
-  else tabEls.delete(id)
-}
 
 function tabName(id) {
   return getNodeById(id)?.name ?? t('app.tabs.untitled')
@@ -97,27 +169,17 @@ function isDirty(id) {
   return modelManager.isDirty(id)
 }
 
-function scrollActiveTabIntoView() {
-  const id = activeTabId.value
-  if (!id) return
-  const el = tabEls.get(id)
-  if (el && typeof el.scrollIntoView === 'function') {
-    el.scrollIntoView({ inline: 'center', block: 'nearest' })
-  }
+function prefersReducedMotion() {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true
+  )
 }
-
-watch(
-  [activeTabId, () => codeTabs.value.length, () => tabRevealIntent.seq],
-  () => {
-    nextTick(scrollActiveTabIntoView)
-  },
-  { flush: 'post', immediate: true },
-)
 
 function updatePopoverPosition() {
   const rect = headerRef.value?.getBoundingClientRect?.()
   const box = appViewportBox()
-  const top = rect && rect.bottom > 0 ? Math.round(rect.bottom + 6) : 48
+  const top = rect && rect.bottom > 0 ? Math.round(rect.bottom) : 48
   const viewportBottom = box && box.bottom > 0 ? box.bottom : window.innerHeight || 640
   const maxHeight = Math.max(200, Math.round(viewportBottom - top - 12))
   popoverPos.value = { top, maxHeight }
@@ -166,9 +228,183 @@ watch(
   { immediate: true },
 )
 
+let swipeStartX = null
+let swipeStartY = null
+let swipeSource = ''
+let swipeLastDx = 0
+let swipeLastDy = 0
+let swipeMoved = false
+let suppressNextClick = false
+let suppressTimer = null
+let switchAnimTimer = null
+
+function scheduleSuppressReset() {
+  if (suppressTimer) clearTimeout(suppressTimer)
+  suppressTimer = setTimeout(() => {
+    suppressNextClick = false
+    suppressTimer = null
+  }, 350)
+}
+
+function triggerSwitchFeedback(direction) {
+  if (prefersReducedMotion()) return
+  if (switchAnimTimer) clearTimeout(switchAnimTimer)
+  switchAnim.value = ''
+  nextTick(() => {
+    switchAnim.value = direction
+    switchAnimTimer = setTimeout(() => {
+      switchAnim.value = ''
+      switchAnimTimer = null
+    }, 220)
+  })
+}
+
+function switchAdjacentTab(direction) {
+  const tabs = codeTabs.value
+  if (tabs.length <= 1) return
+  const currentIdx = tabs.indexOf(displayTabId.value)
+  const baseIdx = currentIdx >= 0 ? currentIdx : 0
+  const delta = direction === 'next' ? 1 : -1
+  const nextIdx = (baseIdx + delta + tabs.length) % tabs.length
+  const targetId = tabs[nextIdx]
+  if (!targetId) return
+  focusTab(targetId)
+  emit('select-tab', targetId)
+  triggerSwitchFeedback(direction)
+}
+
+function startSwipe(x, y, source) {
+  if (swipeStartX !== null || mobileTabPopoverOpen.value) return
+  if (typeof x !== 'number' || Number.isNaN(x) || typeof y !== 'number' || Number.isNaN(y)) return
+  swipeStartX = x
+  swipeStartY = y
+  swipeSource = source
+  swipeLastDx = 0
+  swipeLastDy = 0
+  swipeMoved = false
+}
+
+function moveSwipe(x, y, source) {
+  if (swipeStartX === null || swipeSource !== source) return
+  if (typeof x !== 'number' || Number.isNaN(x) || typeof y !== 'number' || Number.isNaN(y)) return
+  const dx = x - swipeStartX
+  const dy = y - swipeStartY
+  swipeLastDx = dx
+  swipeLastDy = dy
+
+  if (codeTabs.value.length <= 1) return
+
+  if (Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy) * SWIPE_DOMINANCE_RATIO) {
+    swipeMoved = true
+    isDragging.value = true
+    dragOffsetX.value = Math.max(-SWIPE_DRAG_LIMIT, Math.min(SWIPE_DRAG_LIMIT, dx * 0.45))
+  } else if (Math.abs(dy) > Math.abs(dx) * SWIPE_DOMINANCE_RATIO && Math.abs(dy) > 12) {
+    isDragging.value = false
+    dragOffsetX.value = 0
+  }
+}
+
+function endSwipe(x, y, source, cancelled = false) {
+  if (swipeSource !== source) return
+  const dx = typeof x === 'number' && !Number.isNaN(x) ? x - swipeStartX : swipeLastDx
+  const dy = typeof y === 'number' && !Number.isNaN(y) ? y - swipeStartY : swipeLastDy
+  const moved = swipeMoved
+
+  swipeStartX = null
+  swipeStartY = null
+  swipeSource = ''
+  swipeLastDx = 0
+  swipeLastDy = 0
+  swipeMoved = false
+  isDragging.value = false
+  dragOffsetX.value = 0
+
+  if (cancelled) {
+    if (moved) {
+      suppressNextClick = true
+      scheduleSuppressReset()
+    }
+    return
+  }
+
+  const canSwitch = codeTabs.value.length > 1
+  const passedThreshold =
+    Math.abs(dx) > SWIPE_THRESHOLD_X && Math.abs(dx) > Math.abs(dy) * SWIPE_DOMINANCE_RATIO
+
+  if (canSwitch && passedThreshold) {
+    suppressNextClick = true
+    scheduleSuppressReset()
+    // 右滑切到上一个代码文件，左滑切到下一个代码文件
+    switchAdjacentTab(dx > 0 ? 'prev' : 'next')
+    return
+  }
+
+  if (moved && Math.abs(dx) > 12) {
+    suppressNextClick = true
+    scheduleSuppressReset()
+  }
+}
+
+function onDocPointerDown(event) {
+  if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return
+  startSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`)
+}
+
+function onDocPointerMove(event) {
+  moveSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`)
+}
+
+function onDocPointerUp(event) {
+  endSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`, false)
+}
+
+function onDocPointerCancel(event) {
+  endSwipe(null, null, `p:${event.pointerId ?? '0'}`, true)
+}
+
+function onDocTouchStart(event) {
+  const touch = event.touches?.[0]
+  if (!touch) return
+  startSwipe(touch.clientX, touch.clientY, 'touch')
+}
+
+function onDocTouchMove(event) {
+  const touch = event.touches?.[0]
+  if (!touch) return
+  moveSwipe(touch.clientX, touch.clientY, 'touch')
+}
+
+function onDocTouchEnd(event) {
+  const touch = event.changedTouches?.[0]
+  endSwipe(touch?.clientX, touch?.clientY, 'touch', false)
+}
+
+function onDocTouchCancel() {
+  endSwipe(null, null, 'touch', true)
+}
+
+function onDocClick() {
+  if (suppressNextClick) {
+    suppressNextClick = false
+    if (suppressTimer) {
+      clearTimeout(suppressTimer)
+      suppressTimer = null
+    }
+    return
+  }
+  onToggleOverview()
+}
+
 onBeforeUnmount(() => {
   unbindPopoverListeners()
-  tabEls.clear()
+  if (suppressTimer) {
+    clearTimeout(suppressTimer)
+    suppressTimer = null
+  }
+  if (switchAnimTimer) {
+    clearTimeout(switchAnimTimer)
+    switchAnimTimer = null
+  }
 })
 
 function onBackClick() {
@@ -176,14 +412,10 @@ function onBackClick() {
   emit('back')
 }
 
-function onSelectTab(id) {
-  focusTab(id)
-  emit('select-tab', id)
-}
-
-function onCloseTab(id) {
-  closeTabItem(id)
-  emit('close-tab', id)
+function onRunClick() {
+  if (isRunDisabled.value) return
+  runCtx?.triggerRunAll?.()
+  emit('run-all')
 }
 
 function onToggleOverview() {
@@ -274,62 +506,65 @@ async function onCreateTempFile() {
       <AppIcon name="chevron" :size="16" class="mobile-tab-bar__back-icon" />
     </button>
 
-    <div class="mobile-tab-bar__track" role="tablist" :aria-label="t('app.tabs.listLabel')">
-      <div
-        v-for="id in codeTabs"
-        :key="id"
-        :ref="(el) => setTabRef(id, el)"
-        class="mobile-tab-bar__tab"
-        :class="{ 'is-active': id === activeTabId }"
-        :data-tab-id="id"
+    <button
+      type="button"
+      class="mobile-tab-bar__doc"
+      :class="{ 'is-open': mobileTabPopoverOpen }"
+      :aria-expanded="mobileTabPopoverOpen"
+      aria-haspopup="dialog"
+      :aria-label="docAriaLabel"
+      :title="docTitleAttr"
+      @pointerdown="onDocPointerDown"
+      @pointermove="onDocPointerMove"
+      @pointerup="onDocPointerUp"
+      @pointercancel="onDocPointerCancel"
+      @touchstart.passive="onDocTouchStart"
+      @touchmove.passive="onDocTouchMove"
+      @touchend="onDocTouchEnd"
+      @touchcancel="onDocTouchCancel"
+      @click="onDocClick"
+    >
+      <span
+        class="mobile-tab-bar__doc-inner"
+        :class="{
+          'is-dragging': isDragging,
+          'is-switch-next': switchAnim === 'next',
+          'is-switch-prev': switchAnim === 'prev',
+        }"
+        :style="docDragStyle"
       >
-        <button
-          type="button"
-          role="tab"
-          class="mobile-tab-bar__tab-btn"
-          :aria-selected="id === activeTabId"
-          :title="tabPath(id)"
-          @click="onSelectTab(id)"
-        >
-          <span
-            v-if="isDirty(id)"
-            class="mobile-tab-bar__dirty"
-            :title="t('app.tabs.dirty')"
-            aria-hidden="true"
-          ></span>
-          <AppIcon
-            v-else
-            :name="tabIcon(id)"
-            :size="13"
-            class="mobile-tab-bar__icon"
-            :class="`is-${tabIcon(id)}`"
-          />
-          <span class="mobile-tab-bar__title">{{ tabName(id) }}</span>
-        </button>
-        <button
-          v-if="id === activeTabId"
-          type="button"
-          class="mobile-tab-bar__close"
-          :aria-label="t('app.mobile.closeTab')"
-          :title="t('app.mobile.closeTab')"
-          @click.stop="onCloseTab(id)"
-        >
-          <AppIcon name="close" :size="12" />
-        </button>
-      </div>
-    </div>
+        <AppIcon
+          :name="activeDocIcon"
+          :size="15"
+          class="mobile-tab-bar__icon"
+          :class="`is-${activeDocIcon}`"
+        />
+        <span class="mobile-tab-bar__title">{{ activeDocName }}</span>
+        <span
+          v-if="activeDocDirty"
+          class="mobile-tab-bar__dirty"
+          :title="t('app.tabs.dirty')"
+          aria-hidden="true"
+        ></span>
+        <span v-if="codeTabs.length > 1" class="mobile-tab-bar__count">{{ codeTabs.length }}</span>
+        <AppIcon name="chevron" :size="13" class="mobile-tab-bar__doc-chevron" />
+      </span>
+    </button>
 
     <button
       type="button"
-      class="mobile-tab-bar__btn mobile-tab-bar__overview"
-      :class="{ 'is-open': mobileTabPopoverOpen }"
-      :aria-expanded="mobileTabPopoverOpen"
-      :aria-label="t('app.mobile.tabOverviewCount', { n: codeTabs.length })"
-      :title="t('app.mobile.tabOverview')"
-      @click="onToggleOverview"
+      class="mobile-tab-bar__btn mobile-tab-bar__run"
+      :class="{ 'is-running': runningValue }"
+      :disabled="isRunDisabled"
+      :aria-label="runAriaLabel"
+      :title="runTitle"
+      @click="onRunClick"
     >
-      <span class="mobile-tab-bar__count">{{ codeTabs.length }}</span>
-      <AppIcon name="chevron" :size="13" class="mobile-tab-bar__overview-chevron" />
+      <AppIcon
+        :name="runningValue ? 'stop' : 'play-solid'"
+        :size="15"
+        class="mobile-tab-bar__run-icon"
+      />
     </button>
 
     <Teleport to="body">
@@ -468,7 +703,7 @@ async function onCreateTempFile() {
             :disabled="creatingTempFile"
             @click="onCreateTempFile"
           >
-            <AppIcon name="file-plus" :size="14" />
+            <AppIcon name="plus" :size="14" />
             <span>{{ t('app.mobile.newTempFile') }}</span>
           </button>
         </footer>
@@ -481,12 +716,14 @@ async function onCreateTempFile() {
 .mobile-tab-bar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  height: 42px;
+  gap: 4px;
+  width: 100%;
+  height: 48px;
   padding: 0 4px;
   box-sizing: border-box;
   background: var(--tabs-bar-bg, var(--bg-editor-pane));
   border-bottom: 1px solid var(--border-hairline);
+  border-radius: 0;
   flex: 0 0 auto;
   user-select: none;
   -webkit-user-select: none;
@@ -496,7 +733,6 @@ async function onCreateTempFile() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 40px;
   border: none;
   border-radius: var(--menu-item-radius);
   background: transparent;
@@ -505,121 +741,100 @@ async function onCreateTempFile() {
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, opacity 0.12s ease;
 }
 
 .mobile-tab-bar__back {
-  width: 40px;
+  width: 44px;
+  height: 44px;
 }
 
 .mobile-tab-bar__back-icon {
   transform: rotate(90deg);
 }
 
-.mobile-tab-bar__overview {
-  min-width: 40px;
-  padding: 0 6px;
-  gap: 3px;
-}
-
-.mobile-tab-bar__overview.is-open {
-  background: var(--accent-face);
-  color: var(--accent-text);
-}
-
-.mobile-tab-bar__count {
-  font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-badge);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-}
-
-.mobile-tab-bar__overview-chevron {
-  transition: transform 0.16s var(--ease-motion);
-}
-
-.mobile-tab-bar__overview.is-open .mobile-tab-bar__overview-chevron {
-  transform: rotate(180deg);
-}
-
-:where(html.is-hoverable) .mobile-tab-bar__btn:hover {
+:where(html.is-hoverable) .mobile-tab-bar__back:hover {
   background: var(--icon-hover-bg);
   color: var(--text);
 }
 
-.mobile-tab-bar__btn:active {
+.mobile-tab-bar__back:active {
   background: var(--icon-hover-bg);
   color: var(--text);
 }
 
-.mobile-tab-bar__track {
+.mobile-tab-bar__doc {
   display: flex;
   align-items: center;
-  gap: 4px;
+  justify-content: center;
   flex: 1 1 0;
   min-width: 0;
-  padding: 0 14px;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-  mask-image: linear-gradient(
-    90deg,
-    transparent,
-    rgba(0, 0, 0, 1) 14px,
-    rgba(0, 0, 0, 1) calc(100% - 14px),
-    transparent
-  );
-  -webkit-mask-image: linear-gradient(
-    90deg,
-    transparent,
-    rgba(0, 0, 0, 1) 14px,
-    rgba(0, 0, 0, 1) calc(100% - 14px),
-    transparent
-  );
-}
-
-.mobile-tab-bar__track::-webkit-scrollbar {
-  display: none;
-}
-
-.mobile-tab-bar__tab {
-  display: inline-flex;
-  align-items: center;
-  max-width: 55vw;
-  height: 32px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  flex: 0 0 auto;
-  transition: background-color 0.12s ease, color 0.12s ease;
-}
-
-.mobile-tab-bar__tab.is-active {
-  background: var(--bg-tab-active);
-  color: var(--text);
-  box-shadow: inset 0 0 0 1px var(--border-soft);
-}
-
-.mobile-tab-bar__tab-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 100%;
+  height: 40px;
   padding: 0 8px;
   border: none;
+  border-radius: 6px;
   background: transparent;
-  color: inherit;
-  font-size: var(--font-size-body);
-  flex: 1 1 auto;
-  min-width: 0;
+  color: var(--text);
+  overflow: hidden;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.12s ease;
 }
 
-.mobile-tab-bar__tab.is-active .mobile-tab-bar__tab-btn {
-  padding-right: 4px;
+:where(html.is-hoverable) .mobile-tab-bar__doc:hover {
+  background: var(--icon-hover-bg);
+}
+
+.mobile-tab-bar__doc:active,
+.mobile-tab-bar__doc.is-open {
+  background: var(--icon-hover-bg);
+}
+
+.mobile-tab-bar__doc-inner {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+  transition: transform 0.18s var(--ease-motion);
+}
+
+.mobile-tab-bar__doc-inner.is-dragging {
+  transition: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-tab-bar__doc-inner.is-switch-next {
+    animation: mobile-tab-switch-next 0.2s var(--ease-motion);
+  }
+
+  .mobile-tab-bar__doc-inner.is-switch-prev {
+    animation: mobile-tab-switch-prev 0.2s var(--ease-motion);
+  }
+}
+
+@keyframes mobile-tab-switch-next {
+  from {
+    opacity: 0.55;
+    transform: translateX(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mobile-tab-switch-prev {
+  from {
+    opacity: 0.55;
+    transform: translateX(-12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
 }
 
 .mobile-tab-bar__icon {
@@ -640,9 +855,14 @@ async function onCreateTempFile() {
 }
 
 .mobile-tab-bar__title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-family: var(--font-sans, system-ui);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  color: var(--text);
 }
 
 .mobile-tab-bar__dirty {
@@ -653,37 +873,92 @@ async function onCreateTempFile() {
   flex: 0 0 auto;
 }
 
-.mobile-tab-bar__close {
-  position: relative;
+.mobile-tab-bar__count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 28px;
-  margin-right: 2px;
-  border: none;
-  border-radius: var(--menu-item-radius);
-  background: transparent;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--bg-control);
   color: var(--text-dim);
+  font-family: var(--font-sans, system-ui);
+  font-size: var(--font-size-badge);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
   flex: 0 0 auto;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
 }
 
-.mobile-tab-bar__close::before {
-  content: '';
-  position: absolute;
-  inset: -6px -4px;
+.mobile-tab-bar__doc-chevron {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  transition: transform 0.16s var(--ease-motion);
 }
 
-:where(html.is-hoverable) .mobile-tab-bar__close:hover,
-.mobile-tab-bar__close:active {
-  background: var(--icon-hover-bg);
-  color: var(--text);
+.mobile-tab-bar__doc.is-open .mobile-tab-bar__doc-chevron {
+  transform: rotate(180deg);
 }
 
-/* ---- 总览下拉浮层（Teleport 到 body） ---- */
+.mobile-tab-bar__run {
+  width: 48px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--run-bg);
+  color: var(--run-fg);
+}
+
+:where(html.is-hoverable) .mobile-tab-bar__run:not(:disabled):not(.is-running):hover {
+  background: var(--run-bg-hover);
+  color: var(--run-fg);
+}
+
+.mobile-tab-bar__run:not(:disabled):not(.is-running):active {
+  background: var(--run-bg-active);
+  color: var(--run-fg);
+}
+
+.mobile-tab-bar__run:focus-visible {
+  outline: 2px solid var(--run-accent);
+  outline-offset: -2px;
+}
+
+.mobile-tab-bar__run.is-running {
+  background: var(--info-face);
+  color: var(--info);
+}
+
+:where(html.is-hoverable) .mobile-tab-bar__run.is-running:not(:disabled):hover,
+.mobile-tab-bar__run.is-running:not(:disabled):active {
+  background: color-mix(in srgb, var(--info) 22%, transparent);
+  color: var(--info);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .mobile-tab-bar__run.is-running .mobile-tab-bar__run-icon {
+    animation: mobile-tab-run-pulse 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes mobile-tab-run-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.mobile-tab-bar__run:disabled {
+  opacity: 0.35;
+  background: transparent;
+  color: var(--text-faint);
+  cursor: default;
+}
+
+/* ---- 全宽贴顶下拉面板（Teleport 到 body） ---- */
 .mobile-tab-popover-scrim {
   position: fixed;
   inset: 0;
@@ -695,13 +970,15 @@ async function onCreateTempFile() {
 
 .mobile-tab-popover {
   position: fixed;
-  right: var(--workspace-pad, 8px);
+  left: 0;
+  right: 0;
   z-index: 125;
-  width: min(calc(100vw - var(--workspace-pad, 8px) * 2), 360px);
+  width: 100%;
   display: flex;
   flex-direction: column;
   border: none;
-  border-radius: var(--island-radius);
+  border-bottom: 1px solid var(--border-soft);
+  border-radius: 0 0 10px 10px;
   background: var(--bg-sidebar-solid, var(--menu-bg));
   box-shadow: var(--menu-shadow);
   overflow: hidden;
