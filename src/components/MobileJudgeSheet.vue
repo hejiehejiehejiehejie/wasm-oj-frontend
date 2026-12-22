@@ -851,13 +851,9 @@ onBeforeUnmount(clearCeFlash)
     transform 220ms var(--ease-motion);
 }
 
-/* 深色：与文件切换抽屉一致，用沉底的地面色（比代码画布更深）；浅色：白色浮起面 */
+/* 底色对齐横屏 / 桌面评测面板（--bg-panel），深浅与纸张主题自动跟随 */
 .mobile-judge-sheet:not(.is-collapsed) {
-  --sheet-bg: var(--bg-ground);
-}
-
-:root[data-scheme='light'] .mobile-judge-sheet:not(.is-collapsed) {
-  --sheet-bg: var(--bg-raised);
+  --sheet-bg: var(--bg-panel);
 }
 
 .mobile-judge-sheet.is-half {
