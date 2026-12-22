@@ -1740,8 +1740,8 @@ defineExpose({
   justify-content: flex-start;
   flex: 0 0 auto;
   height: 28px;
-  /* 跟随各主题自身正文墨色（paper 暖褐、leaf 苔绿、mist 冷灰等），再轻揉 88% 保持与右侧图标协调 */
-  color: color-mix(in srgb, var(--text) 88%, var(--text-dim));
+  /* 跟随各主题自身弱对比墨色再向面板底色退让一档，深/浅主题下都保持克制、不抢右侧操作按钮焦点 */
+  color: color-mix(in srgb, var(--text-faint) 76%, var(--bg-panel));
   user-select: none;
   -webkit-user-select: none;
 }
