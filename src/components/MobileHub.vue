@@ -1248,7 +1248,7 @@ defineExpose({
           <AppIcon
             v-if="creating.type === 'file'"
             name="file"
-            :size="15"
+            :size="17"
             class="mobile-hub__row-icon"
           />
           <input
@@ -1299,6 +1299,7 @@ defineExpose({
               'is-active': !row.isDir && workspace.activeId === row.id,
               'is-pressing': pressingId === row.id,
               'is-renaming': renaming.id === row.id,
+              'has-path': isSearching && row.parentPath !== '/',
             }"
             :style="{ '--depth': isSearching ? 0 : row.depth }"
             :data-hub-id="row.id"
@@ -1325,7 +1326,7 @@ defineExpose({
               <AppIcon
                 v-if="!row.isDir"
                 :name="fileIconName(row.node.name)"
-                :size="15"
+                :size="17"
                 class="mobile-hub__row-icon"
                 :class="`is-${fileIconName(row.node.name)}`"
               />
@@ -1412,7 +1413,7 @@ defineExpose({
               <AppIcon
                 v-if="creating.type === 'file'"
                 name="file"
-                :size="15"
+                :size="17"
                 class="mobile-hub__row-icon"
               />
               <input
@@ -1949,7 +1950,8 @@ defineExpose({
   display: flex;
   align-items: center;
   width: 100%;
-  min-height: 38px;
+  height: 36px;
+  min-height: 36px;
   padding: 0 12px 0 calc(12px + var(--depth, 0) * 10px);
   background: transparent;
   box-sizing: border-box;
@@ -1959,6 +1961,12 @@ defineExpose({
   -webkit-touch-callout: none;
   touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-hub__row.has-path {
+  height: auto;
+  min-height: 46px;
+  padding-block: 4px;
 }
 
 .mobile-hub__row::after {
@@ -2023,7 +2031,7 @@ defineExpose({
   min-width: 0;
   display: flex;
   align-items: center;
-  padding: 4px 0;
+  padding: 0;
 }
 
 .mobile-hub__row-arrow {
@@ -2047,8 +2055,8 @@ defineExpose({
 
 .mobile-hub__row-icon {
   flex: 0 0 auto;
-  margin-left: 3px;
-  margin-right: 2px;
+  margin-left: 1px;
+  margin-right: 8px;
   color: var(--text-dim);
 }
 
@@ -2073,7 +2081,7 @@ defineExpose({
 }
 
 .mobile-hub__row.is-dir .mobile-hub__row-text {
-  margin-left: 4px;
+  margin-left: 7px;
 }
 
 .mobile-hub__row-name {
@@ -2081,9 +2089,9 @@ defineExpose({
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-body);
+  font-size: 15px;
   font-weight: 400;
-  line-height: 20px;
+  line-height: 1.3;
   color: var(--text);
   user-select: none;
   -webkit-user-select: none;
@@ -2135,11 +2143,11 @@ defineExpose({
 }
 
 .mobile-hub__inline-row.is-dir .mobile-hub__inline-input {
-  margin-left: 20px;
+  margin-left: 23px;
 }
 
 .mobile-hub__row.is-dir .mobile-hub__inline-input {
-  margin-left: 4px;
+  margin-left: 7px;
 }
 
 .mobile-hub__inline-input {
