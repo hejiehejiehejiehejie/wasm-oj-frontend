@@ -438,20 +438,32 @@ const keymapRows = computed(() =>
 /** 手机端空态分流（LAYOUT_SPEC §4.3）：隐藏键盘快捷键提示，改用触控大按钮 */
 const isMobileLayout = computed(() => layoutMode.value === 'mobile')
 /** 移动端顶部悬浮三胶囊是否直接覆在编辑舞台之上（非全屏、非题解双工具栏占位场景） */
-const MOBILE_HEADER_TOP_PADDING = 58
+const MOBILE_HEADER_BACKDROP_HEIGHT = 60
+const MOBILE_HEADER_BREATH_PX = 4
 const mobileFloatingHeaderActive = computed(() => isMobileLayout.value && !mdFullscreen.value)
 const mobileStagePaddingActive = computed(
   () => mobileFloatingHeaderActive.value && !mdBarVisible.value,
 )
+const mobileTabBarRef = ref(null)
 const safeTopProbeRef = ref(null)
 const mobileSafeTopPx = ref(0)
+const mobileBackdropPx = ref(0)
 let safeTopObserver = null
+let mobileBackdropObserver = null
 
 function syncMobileSafeTop() {
   const next = safeTopProbeRef.value?.getBoundingClientRect?.().height ?? 0
   const rounded = Math.max(0, Math.round(next))
   if (rounded !== mobileSafeTopPx.value) {
     mobileSafeTopPx.value = rounded
+  }
+}
+
+function syncMobileBackdropHeight() {
+  const next = mobileTabBarRef.value?.backdropEl?.getBoundingClientRect?.().height ?? 0
+  const rounded = Math.max(0, Math.ceil(next))
+  if (rounded !== mobileBackdropPx.value) {
+    mobileBackdropPx.value = rounded
   }
 }
 
@@ -547,7 +559,11 @@ function currentEditorOptions(settings = props.settings, scale = props.uiScale) 
     lineCount: editor.value?.getModel()?.getLineCount() ?? 1,
   })
   if (!mobileStagePaddingActive.value) return base
-  const mobileTop = Math.round(MOBILE_HEADER_TOP_PADDING * scale + mobileSafeTopPx.value)
+  const backdropHeight =
+    mobileBackdropPx.value > 0
+      ? mobileBackdropPx.value
+      : Math.ceil(MOBILE_HEADER_BACKDROP_HEIGHT * scale + mobileSafeTopPx.value)
+  const mobileTop = Math.ceil(backdropHeight + MOBILE_HEADER_BREATH_PX * scale)
   return {
     ...base,
     padding: {
@@ -856,8 +872,16 @@ onMounted(() => {
       safeTopObserver = new ResizeObserver(syncMobileSafeTop)
       safeTopObserver.observe(safeTopProbeRef.value)
     }
+    if (mobileTabBarRef.value?.backdropEl) {
+      mobileBackdropObserver = new ResizeObserver(syncMobileBackdropHeight)
+      mobileBackdropObserver.observe(mobileTabBarRef.value.backdropEl)
+    }
   }
   syncMobileSafeTop()
+  syncMobileBackdropHeight()
+  if (mobileStagePaddingActive.value) {
+    instance.updateOptions(currentEditorOptions())
+  }
 
   // 启动时安静挂上当前 model（不抢焦点；会话恢复已建好 model）
   if (paneActiveId.value) {
@@ -961,6 +985,8 @@ onBeforeUnmount(() => {
   paneWidthObserver = null
   safeTopObserver?.disconnect()
   safeTopObserver = null
+  mobileBackdropObserver?.disconnect()
+  mobileBackdropObserver = null
   window.cancelAnimationFrame(scrollFrame)
   if (smartKeysTimer) {
     window.clearTimeout(smartKeysTimer)
@@ -1091,20 +1117,33 @@ watch(narrowLayout, () => {
   editor.value?.updateOptions(currentEditorOptions())
 })
 
-// 移动端悬浮页头显隐、安全区高度或从 mobile 切回桌面端时，刷新 Monaco 顶部留白并重排
-watch([mobileStagePaddingActive, mobileSafeTopPx], () => {
+// 移动端悬浮页头显隐、羽化遮罩高度变化或从 mobile 切回桌面端时，刷新 Monaco 顶部留白并重排
+watch([mobileStagePaddingActive, mobileSafeTopPx, mobileBackdropPx], () => {
   editor.value?.updateOptions(currentEditorOptions())
   nextTick(() => editor.value?.layout())
 })
 
 watch(mobileFloatingHeaderActive, (active) => {
   nextTick(() => {
-    if (active && safeTopProbeRef.value && typeof ResizeObserver === 'function') {
+    if (active && typeof ResizeObserver === 'function') {
+      if (safeTopProbeRef.value) {
+        safeTopObserver?.disconnect()
+        safeTopObserver = new ResizeObserver(syncMobileSafeTop)
+        safeTopObserver.observe(safeTopProbeRef.value)
+      }
+      if (mobileTabBarRef.value?.backdropEl) {
+        mobileBackdropObserver?.disconnect()
+        mobileBackdropObserver = new ResizeObserver(syncMobileBackdropHeight)
+        mobileBackdropObserver.observe(mobileTabBarRef.value.backdropEl)
+      }
+    } else if (!active) {
       safeTopObserver?.disconnect()
-      safeTopObserver = new ResizeObserver(syncMobileSafeTop)
-      safeTopObserver.observe(safeTopProbeRef.value)
+      safeTopObserver = null
+      mobileBackdropObserver?.disconnect()
+      mobileBackdropObserver = null
     }
     syncMobileSafeTop()
+    syncMobileBackdropHeight()
   })
 })
 
@@ -1360,7 +1399,7 @@ defineExpose({
     <!-- 全屏编辑时页签栏整条让位（Esc 或再点一次那颗按钮退出）；
          条带里一张页签都没有了才收掉那条空横条（判据见 stripEmpty —— 不是「有没有活跃文件」，
          全折叠时 activeId 是 null 但芯片还得留着让人点开） -->
-    <MobileTabBar v-if="isMobileLayout && !mdFullscreen" :pane-id="paneId" />
+    <MobileTabBar v-if="isMobileLayout && !mdFullscreen" ref="mobileTabBarRef" :pane-id="paneId" />
     <EditorTabs v-else v-show="!mdFullscreen && !stripEmpty" :pane-id="paneId" />
 
     <!-- 题解工具栏：左边文本格式与插入，右边字数与视图模式 -->

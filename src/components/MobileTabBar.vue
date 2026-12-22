@@ -64,7 +64,12 @@ const emit = defineEmits([
 const runCtx = inject('mobileRunContext', null)
 
 const headerRef = ref(null)
+const backdropRef = ref(null)
 const docRef = ref(null)
+
+defineExpose({
+  backdropEl: backdropRef,
+})
 
 const dragOffsetX = ref(0)
 const isDragging = ref(false)
@@ -543,7 +548,7 @@ function onCloseFromOverview(id) {
 
 <template>
   <header ref="headerRef" class="mobile-tab-bar" :aria-label="t('app.mobile.tabsLabel')">
-    <div class="mobile-tab-bar__backdrop" aria-hidden="true">
+    <div ref="backdropRef" class="mobile-tab-bar__backdrop" aria-hidden="true">
       <div class="mobile-tab-bar__backdrop-blur"></div>
       <div class="mobile-tab-bar__backdrop-tint"></div>
     </div>
@@ -793,7 +798,8 @@ function onCloseFromOverview(id) {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(74px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  /* 8px 顶距 + 40px 胶囊 + 12px 短促羽化尾端（共 60px），避免拖尾盖到首行代码 */
+  height: calc(60px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
   z-index: 0;
   pointer-events: none;
 }
@@ -806,16 +812,29 @@ function onCloseFromOverview(id) {
 }
 
 .mobile-tab-bar__backdrop-blur {
-  backdrop-filter: blur(14px);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 52%, rgba(0, 0, 0, 0) 100%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 52%, rgba(0, 0, 0, 0) 100%);
+  backdrop-filter: blur(12px);
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) calc(100% - 18px),
+    rgba(0, 0, 0, 0.32) calc(100% - 8px),
+    rgba(0, 0, 0, 0) 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 1) 0%,
+    rgba(0, 0, 0, 1) calc(100% - 18px),
+    rgba(0, 0, 0, 0.32) calc(100% - 8px),
+    rgba(0, 0, 0, 0) 100%
+  );
 }
 
 .mobile-tab-bar__backdrop-tint {
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--bg-editor-pane) 62%, transparent) 0%,
-    color-mix(in srgb, var(--bg-editor-pane) 36%, transparent) 58%,
+    color-mix(in srgb, var(--bg-editor-pane) 68%, transparent) 0%,
+    color-mix(in srgb, var(--bg-editor-pane) 50%, transparent) calc(100% - 16px),
+    color-mix(in srgb, var(--bg-editor-pane) 16%, transparent) calc(100% - 7px),
     color-mix(in srgb, var(--bg-editor-pane) 0%, transparent) 100%
   );
 }
