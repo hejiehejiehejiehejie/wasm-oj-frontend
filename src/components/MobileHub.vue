@@ -2,7 +2,7 @@
 /**
  * MobileHub —— 移动端 Level 1 全宽工作台大厅。
  *
- * 1. 唯一全宽 56px 顶栏：左侧工作区标题 + 右侧 4 枚 >= 40x40px 图标按钮（搜索 / 新建 / 云同步 / 更多设置）；
+ * 1. 唯一全宽 56px 顶栏：左侧品牌 Logo（复用 safari-pinned-tab.svg 单色剪影，跟随主题 currentColor）+ 右侧 4 枚 >= 40x40px 图标按钮（搜索 / 新建 / 云同步 / 更多设置）；
  * 2. 可展开行内搜索栏 + Edge-to-Edge PWA 安装横幅；
  * 3. 对齐桌面 FileExplorer 的全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、长按（400ms）或 contextmenu 就近弹出共用 ContextMenu；
  *    支持行内新建与行内重命名（显式确认/取消钮 + Enter/Esc）；
@@ -820,7 +820,20 @@ defineExpose({
   <section class="mobile-hub" :aria-label="t('app.mobile.hubTitle')">
     <!-- 1. 唯一全宽 56px 顶栏 -->
     <header class="mobile-hub__bar">
-      <h1 class="mobile-hub__title">{{ t('app.mobile.hubTitle') }}</h1>
+      <div class="mobile-hub__brand" role="img" :aria-label="t('app.mobile.hubTitle')">
+        <svg
+          class="mobile-hub__logo"
+          viewBox="0 0 128 128"
+          width="26"
+          height="26"
+          aria-hidden="true"
+        >
+          <path
+            fill="currentColor"
+            d="M82.00 11L72.00 17L67.15 28.31L41.00 30L27.00 42L24.00 53L28.16 57.86L43.93 57.2L44.28 57.22L63.28 60.22L63.59 60.3L83.55 67.28L99.41 71.88L103.00 62L97.00 45L76.63 31.15L78.00 25L88.00 18Z M27.00 84L33.00 98L50.00 115L72.00 108L84.00 98L92.00 76L95.51 74.5L82.41 70.7L62.56 63.75L43.90 60.81L29.83 61.39Z"
+          />
+        </svg>
+      </div>
 
       <div class="mobile-hub__actions">
         <button
@@ -1382,15 +1395,22 @@ defineExpose({
   flex: 0 0 auto;
 }
 
-.mobile-hub__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
+.mobile-hub__brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex: 0 0 auto;
+  height: 26px;
   color: var(--text);
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mobile-hub__logo {
+  display: block;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
 }
 
 .mobile-hub__actions {

@@ -410,7 +410,8 @@ async function verifyNarrowSmoke(browser, url) {
     const hubState = await page.evaluate(() => {
       const hub = document.querySelector('.mobile-hub')
       const bar = document.querySelector('.mobile-hub__bar')
-      const title = document.querySelector('.mobile-hub__title')
+      const brand = document.querySelector('.mobile-hub__brand')
+      const logoSvg = brand?.querySelector('.mobile-hub__logo')
       const searchBtn = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:nth-child(1)')
       const createBtn = document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')
       const cloudBtn = document.querySelector('.mobile-hub__cloud-btn')
@@ -425,7 +426,8 @@ async function verifyNarrowSmoke(browser, url) {
       const session = document.querySelector('.mobile-hub__session')
       const sessionName = document.querySelector('.mobile-hub__session-name')?.textContent.trim() ?? ''
       const barBox = bar?.getBoundingClientRect() ?? null
-      const titleBox = title?.getBoundingClientRect() ?? null
+      const brandBox = brand?.getBoundingClientRect() ?? null
+      const logoBox = logoSvg?.getBoundingClientRect() ?? null
       const searchBox = searchBtn?.getBoundingClientRect() ?? null
       const createBox = createBtn?.getBoundingClientRect() ?? null
       const cloudBox = cloudBtn?.getBoundingClientRect() ?? null
@@ -438,14 +440,20 @@ async function verifyNarrowSmoke(browser, url) {
         hubVisible: !!hub && hub.getClientRects().length > 0,
         barHeight: Math.round(barBox?.height ?? 0),
         barWidth: Math.round(barBox?.width ?? 0),
+        brandLogoPresent:
+          !!brand &&
+          !!logoSvg &&
+          brand.textContent.trim() === '' &&
+          Math.round(logoBox?.width ?? 0) >= 24 &&
+          Math.round(logoBox?.width ?? 0) <= 28,
         singleRowTopBar:
           !!barBox &&
-          !!titleBox &&
+          !!brandBox &&
           !!searchBox &&
           !!createBox &&
           !!cloudBox &&
           !!gearBox &&
-          Math.abs(centerY(titleBox) - centerY(searchBox)) <= 3 &&
+          Math.abs(centerY(brandBox) - centerY(searchBox)) <= 3 &&
           Math.abs(centerY(searchBox) - centerY(createBox)) <= 3 &&
           Math.abs(centerY(createBox) - centerY(cloudBox)) <= 3 &&
           Math.abs(centerY(cloudBox) - centerY(gearBox)) <= 3,
@@ -594,6 +602,7 @@ async function verifyNarrowSmoke(browser, url) {
       hubState.hubVisible &&
         hubState.barHeight === 56 &&
         hubState.barWidth === 390 &&
+        hubState.brandLogoPresent &&
         hubState.singleRowTopBar &&
         hubState.cloudIconOnly &&
         hubState.noLegacyNfwTree &&
