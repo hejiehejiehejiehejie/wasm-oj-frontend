@@ -524,8 +524,9 @@ html[data-layout='mobile'][data-scheme='light'] .meta-input {
 }
 
 html[data-layout='mobile'] .meta-input:focus-visible {
+  /* 表单区 overflow 会裁掉外扩的描边：聚焦圈画在输入框内侧 */
   outline: 2px solid var(--focus);
-  outline-offset: 0;
+  outline-offset: -2px;
   box-shadow: none;
 }
 
