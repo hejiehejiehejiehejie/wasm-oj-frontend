@@ -530,30 +530,23 @@ onBeforeUnmount(clearCeFlash)
       @touchcancel="onPeekTouchEnd"
       @click="onPeekClick"
     >
-      <span class="mobile-judge-sheet__peek-grab" aria-hidden="true">
-        <span class="mobile-judge-sheet__pill"></span>
+      <span class="mobile-judge-sheet__peek-left">
+        <AppIcon
+          name="cases"
+          :size="14"
+          class="mobile-judge-sheet__peek-icon"
+          :class="`is-${peekSummary.tone}`"
+        />
+        <span class="mobile-judge-sheet__peek-text">{{ peekSummary.text }}</span>
       </span>
-      <span class="mobile-judge-sheet__peek-main">
-        <span class="mobile-judge-sheet__peek-left">
-          <span
-            class="mobile-judge-sheet__dot"
-            :class="`is-${peekSummary.tone}`"
-            aria-hidden="true"
-          ></span>
-          <AppIcon name="cases" :size="14" class="mobile-judge-sheet__peek-icon" />
-          <span v-if="peekSummary.ce" class="mobile-judge-sheet__peek-ce">
-            {{ t('tests.mobile.compileErrorBadge') }}
-          </span>
-          <span class="mobile-judge-sheet__peek-text">{{ peekSummary.text }}</span>
-        </span>
-        <span class="mobile-judge-sheet__peek-arrow" aria-hidden="true">
-          <AppIcon name="chevron" :size="15" />
-        </span>
+      <span class="mobile-judge-sheet__peek-arrow" aria-hidden="true">
+        <AppIcon name="chevron" :size="15" />
       </span>
     </button>
 
     <template v-else>
       <div class="mobile-judge-sheet__bar">
+        <span class="mobile-judge-sheet__pill" aria-hidden="true"></span>
         <button
           type="button"
           class="mobile-judge-sheet__handle"
@@ -569,7 +562,14 @@ onBeforeUnmount(clearCeFlash)
           @touchcancel="onHandleTouchCancel"
           @click="onHandleClick"
         >
-          <span class="mobile-judge-sheet__pill"></span>
+          <span class="mobile-judge-sheet__title">{{ t('tests.pane.title') }}</span>
+          <span
+            v-if="cases.length || running"
+            class="mobile-judge-sheet__status"
+            :class="`is-${peekSummary.tone}`"
+          >
+            {{ peekSummary.text }}
+          </span>
         </button>
 
         <div class="mobile-judge-sheet__controls">
@@ -659,7 +659,7 @@ onBeforeUnmount(clearCeFlash)
   border-right: none;
   border-bottom: none;
   border-left: none;
-  border-radius: 10px 10px 0 0;
+  border-radius: 0;
   overflow: hidden;
   z-index: 38;
   transition:
@@ -673,6 +673,8 @@ onBeforeUnmount(clearCeFlash)
   position: static;
   order: 2;
   flex: 0 0 auto;
+  border-top-color: var(--border-hairline);
+  box-shadow: none;
 }
 
 .mobile-judge-sheet.is-half {
@@ -681,6 +683,7 @@ onBeforeUnmount(clearCeFlash)
   flex: 0 0 clamp(260px, 46dvh, 52dvh);
   height: clamp(260px, 46dvh, 52dvh);
   max-height: calc(100% - 44px);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.22);
 }
 
 .mobile-judge-sheet.is-full {
@@ -693,7 +696,7 @@ onBeforeUnmount(clearCeFlash)
   z-index: 90;
   flex: none;
   background: var(--bg-raised);
-  box-shadow: var(--menu-shadow, none);
+  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.22);
 }
 
 .mobile-judge-sheet.is-dragging {
@@ -702,14 +705,14 @@ onBeforeUnmount(clearCeFlash)
 
 .mobile-judge-sheet__peek {
   display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  justify-content: center;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   flex: 0 0 auto;
   width: 100%;
   height: 40px;
-  padding: 4px 14px 5px;
+  padding: 0 14px;
   box-sizing: border-box;
   border: none;
   background: transparent;
@@ -731,58 +734,12 @@ onBeforeUnmount(clearCeFlash)
   background: var(--bg-hover);
 }
 
-.mobile-judge-sheet__peek-grab {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  flex: 0 0 auto;
-}
-
-.mobile-judge-sheet__peek-main {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  width: 100%;
-}
-
 .mobile-judge-sheet__peek-left {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   flex: 1 1 auto;
   min-width: 0;
-}
-
-.mobile-judge-sheet__dot {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text-faint);
-}
-
-.mobile-judge-sheet__dot.is-idle {
-  background: var(--text-faint);
-}
-
-.mobile-judge-sheet__dot.is-ok {
-  background: var(--ok);
-}
-
-.mobile-judge-sheet__dot.is-warn {
-  background: var(--warn);
-}
-
-.mobile-judge-sheet__dot.is-fail {
-  background: var(--fail);
-}
-
-.mobile-judge-sheet__dot.is-info {
-  background: var(--info);
-  animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
 }
 
 .mobile-judge-sheet__peek-icon {
@@ -790,16 +747,21 @@ onBeforeUnmount(clearCeFlash)
   color: var(--text-dim);
 }
 
-.mobile-judge-sheet__peek-ce {
-  flex: 0 0 auto;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--fail-face);
+.mobile-judge-sheet__peek-icon.is-ok {
+  color: var(--ok);
+}
+
+.mobile-judge-sheet__peek-icon.is-warn {
+  color: var(--warn);
+}
+
+.mobile-judge-sheet__peek-icon.is-fail {
   color: var(--fail);
-  font-family: var(--mono-font);
-  font-size: var(--font-size-badge);
-  font-weight: 700;
-  line-height: 1.3;
+}
+
+.mobile-judge-sheet__peek-icon.is-info {
+  color: var(--info);
+  animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
 }
 
 .mobile-judge-sheet__peek-text {
@@ -826,22 +788,27 @@ onBeforeUnmount(clearCeFlash)
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  height: 32px;
-  padding: 0 8px;
+  justify-content: space-between;
+  gap: 8px;
+  height: 44px;
+  padding: 6px 8px 0 14px;
+  box-sizing: border-box;
   background: transparent;
-  flex: 0 0 auto;
+  flex: 0 0 44px;
 }
 
 .mobile-judge-sheet__handle {
   display: flex;
   align-items: center;
-  justify-content: center;
+  gap: 8px;
   flex: 1 1 auto;
+  min-width: 0;
   height: 100%;
   padding: 0;
   border: none;
   background: transparent;
+  color: var(--text);
+  text-align: left;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -849,10 +816,15 @@ onBeforeUnmount(clearCeFlash)
 }
 
 .mobile-judge-sheet__pill {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  transform: translateX(-50%);
   width: 32px;
   height: 3px;
   border-radius: 4px;
   background: var(--border);
+  pointer-events: none;
   transition:
     background-color 140ms var(--ease-fade),
     width 140ms var(--ease-motion);
@@ -863,22 +835,58 @@ onBeforeUnmount(clearCeFlash)
   background: var(--text-dim);
 }
 
+.mobile-judge-sheet__title {
+  flex: 0 0 auto;
+  font-family: var(--font-sans, system-ui);
+  font-size: var(--font-size-body);
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.mobile-judge-sheet__status {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-caption);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: var(--text-dim);
+}
+
+.mobile-judge-sheet__status.is-ok {
+  color: var(--ok);
+}
+
+.mobile-judge-sheet__status.is-warn {
+  color: var(--warn);
+}
+
+.mobile-judge-sheet__status.is-fail {
+  color: var(--fail);
+}
+
+.mobile-judge-sheet__status.is-info {
+  color: var(--info);
+}
+
 .mobile-judge-sheet__controls {
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
 }
 
 .mobile-judge-sheet__ctrl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: none;
   border-radius: var(--menu-item-radius);
@@ -888,7 +896,8 @@ onBeforeUnmount(clearCeFlash)
   -webkit-tap-highlight-color: transparent;
 }
 
-:where(html.is-hoverable) .mobile-judge-sheet__ctrl:hover {
+:where(html.is-hoverable) .mobile-judge-sheet__ctrl:hover,
+.mobile-judge-sheet__ctrl:active {
   background: var(--icon-hover-bg);
   color: var(--text);
 }
@@ -975,7 +984,7 @@ onBeforeUnmount(clearCeFlash)
     transition: none;
   }
 
-  .mobile-judge-sheet__dot.is-info {
+  .mobile-judge-sheet__peek-icon.is-info {
     animation: none;
   }
 }

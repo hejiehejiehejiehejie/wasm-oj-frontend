@@ -15,25 +15,13 @@ import AppIcon from './AppIcon.vue'
 import { appViewportBox, onViewportChange } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import { leafById } from '../services/editorPanes.js'
-import { EDITOR_SETTING_RANGES } from '../services/editorOptions.js'
-import { editorSettings, setEditorSetting } from '../services/editorSettings.js'
 import { isViewId } from '../services/editorViewIds.js'
-import { templateForPath } from '../services/fileTemplates.js'
 import { fileIconName } from '../services/fileIcons.js'
 import { handleMobileBack, mobileTabPopoverOpen } from '../services/mobileNav.js'
 import { modelManager } from '../services/monaco/modelManager.js'
 import { closeTabItem, focusTab } from '../services/tabFlow.js'
 import { stripOrder } from '../services/tabStrip.js'
-import { defaultCode } from '../services/templates.js'
-import { join } from '../services/vfs/paths.js'
-import { uniqueNameIn } from '../services/vfs/treeOps.js'
-import { getVFS } from '../services/vfs/vfsFactory.js'
-import {
-  activeLanguage,
-  createFile,
-  getNodeById,
-  workspace,
-} from '../services/vfs/workspaceStore.js'
+import { getNodeById, workspace } from '../services/vfs/workspaceStore.js'
 
 const SWIPE_THRESHOLD_X = 40
 const SWIPE_DOMINANCE_RATIO = 1.4
@@ -70,14 +58,11 @@ const emit = defineEmits([
 const runCtx = inject('mobileRunContext', null)
 
 const headerRef = ref(null)
-const creatingTempFile = ref(false)
-const popoverPos = ref({ top: 48, maxHeight: 420 })
+const popoverPos = ref({ top: 48, maxHeight: 260 })
 
 const dragOffsetX = ref(0)
 const isDragging = ref(false)
 const switchAnim = ref('')
-
-const [FONT_MIN, FONT_MAX] = EDITOR_SETTING_RANGES.fontSize ?? [8, 32]
 
 const codeTabs = computed(() => {
   const rawTabs = props.paneId ? (leafById(props.paneId)?.tabs ?? []) : stripOrder.value
@@ -149,8 +134,6 @@ const docDragStyle = computed(() =>
   dragOffsetX.value !== 0 ? { transform: `translateX(${dragOffsetX.value}px)` } : undefined,
 )
 
-const wordWrapOn = computed(() => editorSettings.value.wordWrap !== 'off')
-
 const canCloseOthers = computed(() => codeTabs.value.length > 1)
 
 function tabName(id) {
@@ -181,7 +164,7 @@ function updatePopoverPosition() {
   const box = appViewportBox()
   const top = rect && rect.bottom > 0 ? Math.round(rect.bottom) : 48
   const viewportBottom = box && box.bottom > 0 ? box.bottom : window.innerHeight || 640
-  const maxHeight = Math.max(200, Math.round(viewportBottom - top - 12))
+  const maxHeight = Math.min(280, Math.max(160, Math.round((viewportBottom - top) * 0.48)))
   popoverPos.value = { top, maxHeight }
 }
 
@@ -437,21 +420,6 @@ function onCloseFromOverview(id) {
   }
 }
 
-function toggleWordWrap() {
-  setEditorSetting('wordWrap', wordWrapOn.value ? 'off' : 'on')
-}
-
-function canStepFontSize(delta) {
-  const next = editorSettings.value.fontSize + delta
-  return next >= FONT_MIN && next <= FONT_MAX
-}
-
-function stepFontSize(delta) {
-  const next = editorSettings.value.fontSize + delta
-  if (next < FONT_MIN || next > FONT_MAX) return
-  setEditorSetting('fontSize', next)
-}
-
 function onCloseOtherTabs() {
   if (!canCloseOthers.value) return
   const keepId =
@@ -468,29 +436,6 @@ function onCloseOtherTabs() {
     emit('select-tab', keepId)
   }
   closePopover()
-}
-
-async function onCreateTempFile() {
-  if (creatingTempFile.value) return
-  creatingTempFile.value = true
-  try {
-    const vfs = getVFS()
-    const lang = activeLanguage.value === 'python' ? 'python' : 'cpp'
-    const baseName = lang === 'python' ? 'scratch.py' : 'scratch.cpp'
-    const fileName = await uniqueNameIn(vfs, '/', baseName, 'file')
-    const fullPath = join('/', fileName)
-    const template = templateForPath(fullPath)
-    const content = template !== '' ? template : defaultCode(lang)
-    const node = await createFile(fullPath, content, { open: true })
-    if (node) {
-      emit('select-tab', node.id)
-    }
-    closePopover()
-  } catch {
-    /* VFS 未就绪或只读时不阻塞顶栏交互 */
-  } finally {
-    creatingTempFile.value = false
-  }
 }
 </script>
 
@@ -588,61 +533,7 @@ async function onCreateTempFile() {
         }"
         @click.stop
       >
-        <div class="mobile-tab-popover__quick">
-          <div class="mobile-tab-popover__section-head">
-            <AppIcon name="sliders" :size="13" class="mobile-tab-popover__section-icon" />
-            <span class="mobile-tab-popover__section-title">{{ t('app.mobile.quickSettings') }}</span>
-          </div>
-          <div class="mobile-tab-popover__quick-grid">
-            <button
-              type="button"
-              class="mobile-tab-popover__quick-card mobile-tab-popover__quick-switch"
-              role="switch"
-              :aria-checked="wordWrapOn"
-              :aria-label="t('app.mobile.wordWrap')"
-              @click="toggleWordWrap"
-            >
-              <span class="mobile-tab-popover__quick-label">{{ t('app.mobile.wordWrap') }}</span>
-              <span class="mobile-tab-popover__switch" :class="{ 'is-on': wordWrapOn }" aria-hidden="true">
-                <span class="mobile-tab-popover__switch-thumb"></span>
-              </span>
-            </button>
-
-            <div class="mobile-tab-popover__quick-card mobile-tab-popover__quick-stepper">
-              <span class="mobile-tab-popover__quick-label">{{ t('app.mobile.fontSize') }}</span>
-              <div class="mobile-tab-popover__stepper">
-                <button
-                  type="button"
-                  class="mobile-tab-popover__step"
-                  :aria-label="t('app.mobile.fontSizeDecrease')"
-                  :title="t('app.mobile.fontSizeDecrease')"
-                  :disabled="!canStepFontSize(-1)"
-                  @click="stepFontSize(-1)"
-                >
-                  <AppIcon name="hr" :size="12" />
-                </button>
-                <span class="mobile-tab-popover__font-value">{{ editorSettings.fontSize }}</span>
-                <button
-                  type="button"
-                  class="mobile-tab-popover__step"
-                  :aria-label="t('app.mobile.fontSizeIncrease')"
-                  :title="t('app.mobile.fontSizeIncrease')"
-                  :disabled="!canStepFontSize(1)"
-                  @click="stepFontSize(1)"
-                >
-                  <AppIcon name="plus" :size="12" />
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
         <div class="mobile-tab-popover__list-wrap">
-          <div class="mobile-tab-popover__list-head">
-            <span class="mobile-tab-popover__section-title">{{ t('app.mobile.openTabsTitle') }}</span>
-            <span class="mobile-tab-popover__list-count">{{ codeTabs.length }}</span>
-          </div>
-
           <p v-if="codeTabs.length === 0" class="mobile-tab-popover__empty">
             {{ t('app.mobile.noOpenTabs') }}
           </p>
@@ -687,26 +578,14 @@ async function onCreateTempFile() {
           </ul>
         </div>
 
-        <footer class="mobile-tab-popover__footer">
-          <button
-            type="button"
-            class="mobile-tab-popover__action"
-            :disabled="!canCloseOthers"
-            @click="onCloseOtherTabs"
-          >
-            <AppIcon name="close" :size="14" />
-            <span>{{ t('app.mobile.closeOtherTabs') }}</span>
-          </button>
-          <button
-            type="button"
-            class="mobile-tab-popover__action mobile-tab-popover__action--primary"
-            :disabled="creatingTempFile"
-            @click="onCreateTempFile"
-          >
-            <AppIcon name="plus" :size="14" />
-            <span>{{ t('app.mobile.newTempFile') }}</span>
-          </button>
-        </footer>
+        <button
+          v-if="canCloseOthers"
+          type="button"
+          class="mobile-tab-popover__close-others"
+          @click="onCloseOtherTabs"
+        >
+          {{ t('app.mobile.closeOtherTabs') }}
+        </button>
       </section>
     </Teleport>
   </header>
@@ -782,12 +661,7 @@ async function onCreateTempFile() {
   transition: background-color 0.12s ease;
 }
 
-:where(html.is-hoverable) .mobile-tab-bar__doc:hover {
-  background: var(--icon-hover-bg);
-}
-
-.mobile-tab-bar__doc:active,
-.mobile-tab-bar__doc.is-open {
+.mobile-tab-bar__doc:active {
   background: var(--icon-hover-bg);
 }
 
@@ -877,15 +751,13 @@ async function onCreateTempFile() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--bg-control);
+  padding: 0 2px;
+  border-radius: 0;
+  background: transparent;
   color: var(--text-dim);
   font-family: var(--font-sans, system-ui);
   font-size: var(--font-size-badge);
-  font-weight: 600;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   line-height: 1;
   flex: 0 0 auto;
@@ -902,21 +774,23 @@ async function onCreateTempFile() {
 }
 
 .mobile-tab-bar__run {
-  width: 48px;
+  width: 44px;
   height: 40px;
+  border: none;
   border-radius: 6px;
-  background: var(--run-bg);
+  background: transparent;
   color: var(--run-fg);
 }
 
 :where(html.is-hoverable) .mobile-tab-bar__run:not(:disabled):not(.is-running):hover {
-  background: var(--run-bg-hover);
-  color: var(--run-fg);
+  background: var(--icon-hover-bg);
+  color: var(--run-accent);
 }
 
 .mobile-tab-bar__run:not(:disabled):not(.is-running):active {
-  background: var(--run-bg-active);
-  color: var(--run-fg);
+  background: var(--icon-hover-bg);
+  color: var(--run-accent);
+  transform: scale(0.92);
 }
 
 .mobile-tab-bar__run:focus-visible {
@@ -925,14 +799,18 @@ async function onCreateTempFile() {
 }
 
 .mobile-tab-bar__run.is-running {
-  background: var(--info-face);
+  background: transparent;
   color: var(--info);
 }
 
 :where(html.is-hoverable) .mobile-tab-bar__run.is-running:not(:disabled):hover,
 .mobile-tab-bar__run.is-running:not(:disabled):active {
-  background: color-mix(in srgb, var(--info) 22%, transparent);
+  background: var(--icon-hover-bg);
   color: var(--info);
+}
+
+.mobile-tab-bar__run.is-running:not(:disabled):active {
+  transform: scale(0.92);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -994,175 +872,18 @@ async function onCreateTempFile() {
   }
 }
 
-.mobile-tab-popover__quick {
-  flex: 0 0 auto;
-  padding: 12px 12px 10px;
-  border-bottom: 1px solid var(--border-divider);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.mobile-tab-popover__section-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-dim);
-}
-
-.mobile-tab-popover__section-icon {
-  flex: 0 0 auto;
-}
-
-.mobile-tab-popover__section-title {
-  font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-caption);
-  font-weight: 500;
-  line-height: 1.2;
-  color: var(--text-dim);
-}
-
-.mobile-tab-popover__quick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.mobile-tab-popover__quick-card {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-width: 0;
-  height: 36px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: var(--settings-surface);
-  color: var(--text);
-  font-family: var(--font-sans, system-ui);
-  box-sizing: border-box;
-}
-
-.mobile-tab-popover__quick-switch {
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.mobile-tab-popover__quick-stepper {
-  padding-right: 4px;
-}
-
-.mobile-tab-popover__quick-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-caption);
-  font-weight: 500;
-  color: var(--text);
-}
-
-.mobile-tab-popover__switch {
-  position: relative;
-  display: inline-block;
-  width: 32px;
-  height: 18px;
-  flex: 0 0 auto;
-  border-radius: 10px;
-  background: var(--text-faint);
-  transition: background-color 0.16s ease;
-}
-
-.mobile-tab-popover__switch.is-on {
-  background: var(--accent);
-}
-
-.mobile-tab-popover__switch-thumb {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--text-on-accent);
-  transition: transform 0.16s ease;
-}
-
-.mobile-tab-popover__switch.is-on .mobile-tab-popover__switch-thumb {
-  transform: translateX(14px);
-}
-
-.mobile-tab-popover__stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex: 0 0 auto;
-}
-
-.mobile-tab-popover__step {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-:where(html.is-hoverable) .mobile-tab-popover__step:hover:not(:disabled),
-.mobile-tab-popover__step:active:not(:disabled) {
-  background: var(--bg-control-hover);
-  color: var(--text);
-}
-
-.mobile-tab-popover__step:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.mobile-tab-popover__font-value {
-  min-width: 26px;
-  text-align: center;
-  font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-caption);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
-
 .mobile-tab-popover__list-wrap {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 10px 8px 8px;
+  padding: 6px 8px;
   overflow: hidden;
-}
-
-.mobile-tab-popover__list-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 6px 6px;
-}
-
-.mobile-tab-popover__list-count {
-  font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-badge);
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
 }
 
 .mobile-tab-popover__empty {
   margin: 0;
-  padding: 16px 8px;
+  padding: 12px 8px;
   text-align: center;
   font-size: var(--font-size-caption);
   color: var(--text-dim);
@@ -1183,8 +904,8 @@ async function onCreateTempFile() {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 40px;
-  padding: 2px 4px 2px 8px;
+  min-height: 36px;
+  padding: 0 4px 0 8px;
   border-radius: 6px;
   transition: background-color 0.12s ease;
 }
@@ -1204,7 +925,7 @@ async function onCreateTempFile() {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 36px;
-  padding: 4px 0;
+  padding: 0;
   border: none;
   background: transparent;
   color: var(--text);
@@ -1235,10 +956,11 @@ async function onCreateTempFile() {
   flex: 1 1 auto;
   min-width: 0;
   font-size: var(--font-size-body);
-  line-height: 1.35;
+  line-height: 1.3;
   color: var(--text);
-  white-space: normal;
-  word-break: break-word;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobile-tab-popover__item.is-active .mobile-tab-popover__item-name {
@@ -1247,8 +969,8 @@ async function onCreateTempFile() {
 }
 
 .mobile-tab-popover__item-dirty {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: var(--accent-text);
   flex: 0 0 auto;
@@ -1258,8 +980,8 @@ async function onCreateTempFile() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: var(--menu-item-radius);
   background: transparent;
@@ -1276,53 +998,30 @@ async function onCreateTempFile() {
   color: var(--text);
 }
 
-.mobile-tab-popover__footer {
+.mobile-tab-popover__close-others {
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  padding: 10px 12px 12px;
-  border-top: 1px solid var(--border-divider);
-}
-
-.mobile-tab-popover__action {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  height: 36px;
-  padding: 0 10px;
+  width: 100%;
+  height: 34px;
+  padding: 0 12px;
   border: none;
-  border-radius: 6px;
-  background: var(--bg-control);
-  color: var(--text);
+  border-top: 1px solid var(--border-divider);
+  background: transparent;
+  color: var(--text-dim);
   font-family: var(--font-sans, system-ui);
   font-size: var(--font-size-caption);
   font-weight: 500;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.12s ease, opacity 0.12s ease;
+  transition: color 0.12s ease, background-color 0.12s ease;
 }
 
-:where(html.is-hoverable) .mobile-tab-popover__action:hover:not(:disabled),
-.mobile-tab-popover__action:active:not(:disabled) {
-  background: var(--bg-control-hover);
-}
-
-.mobile-tab-popover__action:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-
-.mobile-tab-popover__action--primary {
-  background: var(--accent-face);
-  color: var(--accent-text);
-}
-
-:where(html.is-hoverable) .mobile-tab-popover__action--primary:hover:not(:disabled),
-.mobile-tab-popover__action--primary:active:not(:disabled) {
-  background: var(--accent-face-hover);
+:where(html.is-hoverable) .mobile-tab-popover__close-others:hover,
+.mobile-tab-popover__close-others:active {
+  background: var(--bg-hover-soft);
+  color: var(--text);
 }
 </style>

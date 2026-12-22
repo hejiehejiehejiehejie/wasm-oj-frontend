@@ -1403,7 +1403,18 @@ onBeforeUnmount(() => railObserver?.disconnect())
 }
 
 .tests-pane.is-mobile-fullscreen.is-embedded .tests-pane__head {
-  padding: 2px var(--pane-px) 4px;
+  padding: 0 var(--pane-px) 4px;
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded .tests-pane__title {
+  display: none;
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded .tests-pane__head:not(:has(.tests-pane__tabs:not(:empty), .tests-pane__context:not(:empty), .tests-pane__actions:not(:empty))) {
+  min-height: 0;
+  height: 0;
+  padding: 0;
+  overflow: hidden;
 }
 
 </style>
