@@ -848,63 +848,63 @@ defineExpose({
             class="mobile-hub__logo-ink mobile-hub__logo-ink--dark"
             fill="currentColor"
             stroke="currentColor"
-            stroke-width="0.35"
+            stroke-width="0.25"
             stroke-linejoin="round"
           >
-            <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.65" stroke-opacity="0.55" />
-            <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.34" stroke-opacity="0.34" />
-            <polygon points="43,36 67,45 54,52" fill-opacity="0.9" stroke-opacity="0.8" />
-            <polygon points="31,47 43,36 54,52" fill-opacity="0.58" stroke-opacity="0.52" />
-            <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.42" stroke-opacity="0.38" />
-            <polygon points="45,62 54,52 62,65" fill-opacity="0.58" stroke-opacity="0.52" />
-            <polygon points="43,36 69,34 67,45" fill-opacity="0.42" stroke-opacity="0.38" />
-            <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.5" stroke-opacity="0.45" />
-            <polygon points="62,65 76,58 79,71" fill-opacity="0.34" stroke-opacity="0.34" />
-            <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.42" stroke-opacity="0.38" />
-            <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.3" stroke-opacity="0.3" />
-            <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.22" stroke-opacity="0.24" />
-            <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.18" stroke-opacity="0.22" />
-            <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.46" stroke-opacity="0.42" />
-            <polygon points="45,62 62,65 59,82" fill-opacity="0.82" stroke-opacity="0.72" />
-            <polygon points="62,65 79,71 59,82" fill-opacity="0.62" stroke-opacity="0.55" />
-            <polygon points="45,62 59,82 44,91" fill-opacity="0.66" stroke-opacity="0.58" />
-            <polygon points="44,91 59,82 69,96" fill-opacity="0.42" stroke-opacity="0.38" />
-            <polygon points="59,82 79,71 69,96" fill-opacity="0.34" stroke-opacity="0.34" />
-            <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.22" stroke-opacity="0.24" />
-            <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.34" stroke-opacity="0.34" />
-            <polygon points="44,91 69,96 52,110" fill-opacity="0.3" stroke-opacity="0.3" />
-            <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.18" stroke-opacity="0.22" />
+            <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.62" stroke-opacity="0.62" />
+            <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.38" stroke-opacity="0.38" />
+            <polygon points="43,36 67,45 54,52" fill-opacity="0.78" stroke-opacity="0.78" />
+            <polygon points="31,47 43,36 54,52" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.45" stroke-opacity="0.45" />
+            <polygon points="45,62 54,52 62,65" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="43,36 69,34 67,45" fill-opacity="0.45" stroke-opacity="0.45" />
+            <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.5" stroke-opacity="0.5" />
+            <polygon points="62,65 76,58 79,71" fill-opacity="0.38" stroke-opacity="0.38" />
+            <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.45" stroke-opacity="0.45" />
+            <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.3" stroke-opacity="0.3" />
+            <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.26" stroke-opacity="0.26" />
+            <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.48" stroke-opacity="0.48" />
+            <polygon points="45,62 62,65 59,82" fill-opacity="0.72" stroke-opacity="0.72" />
+            <polygon points="62,65 79,71 59,82" fill-opacity="0.59" stroke-opacity="0.59" />
+            <polygon points="45,62 59,82 44,91" fill-opacity="0.62" stroke-opacity="0.62" />
+            <polygon points="44,91 59,82 69,96" fill-opacity="0.45" stroke-opacity="0.45" />
+            <polygon points="59,82 79,71 69,96" fill-opacity="0.38" stroke-opacity="0.38" />
+            <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.3" stroke-opacity="0.3" />
+            <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.38" stroke-opacity="0.38" />
+            <polygon points="44,91 69,96 52,110" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.26" stroke-opacity="0.26" />
           </g>
           <g
             class="mobile-hub__logo-ink mobile-hub__logo-ink--light"
             fill="currentColor"
             stroke="currentColor"
-            stroke-width="0.35"
+            stroke-width="0.25"
             stroke-linejoin="round"
           >
-            <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.24" stroke-opacity="0.28" />
-            <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.82" stroke-opacity="0.72" />
-            <polygon points="43,36 67,45 54,52" fill-opacity="0.24" stroke-opacity="0.28" />
-            <polygon points="31,47 43,36 54,52" fill-opacity="0.48" stroke-opacity="0.45" />
-            <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.56" stroke-opacity="0.52" />
-            <polygon points="45,62 54,52 62,65" fill-opacity="0.48" stroke-opacity="0.45" />
-            <polygon points="43,36 69,34 67,45" fill-opacity="0.56" stroke-opacity="0.52" />
-            <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.48" stroke-opacity="0.45" />
-            <polygon points="62,65 76,58 79,71" fill-opacity="0.82" stroke-opacity="0.72" />
-            <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.56" stroke-opacity="0.52" />
-            <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.82" stroke-opacity="0.72" />
-            <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.9" stroke-opacity="0.8" />
-            <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.9" stroke-opacity="0.8" />
-            <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.56" stroke-opacity="0.52" />
-            <polygon points="45,62 62,65 59,82" fill-opacity="0.28" stroke-opacity="0.3" />
-            <polygon points="62,65 79,71 59,82" fill-opacity="0.42" stroke-opacity="0.4" />
-            <polygon points="45,62 59,82 44,91" fill-opacity="0.3" stroke-opacity="0.32" />
-            <polygon points="44,91 59,82 69,96" fill-opacity="0.56" stroke-opacity="0.52" />
-            <polygon points="59,82 79,71 69,96" fill-opacity="0.74" stroke-opacity="0.66" />
-            <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.9" stroke-opacity="0.8" />
-            <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.74" stroke-opacity="0.66" />
-            <polygon points="44,91 69,96 52,110" fill-opacity="0.82" stroke-opacity="0.72" />
-            <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.9" stroke-opacity="0.8" />
+            <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.26" stroke-opacity="0.26" />
+            <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.7" stroke-opacity="0.7" />
+            <polygon points="43,36 67,45 54,52" fill-opacity="0.26" stroke-opacity="0.26" />
+            <polygon points="31,47 43,36 54,52" fill-opacity="0.5" stroke-opacity="0.5" />
+            <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="45,62 54,52 62,65" fill-opacity="0.5" stroke-opacity="0.5" />
+            <polygon points="43,36 69,34 67,45" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.5" stroke-opacity="0.5" />
+            <polygon points="62,65 76,58 79,71" fill-opacity="0.7" stroke-opacity="0.7" />
+            <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.7" stroke-opacity="0.7" />
+            <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.74" stroke-opacity="0.74" />
+            <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.74" stroke-opacity="0.74" />
+            <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="45,62 62,65 59,82" fill-opacity="0.3" stroke-opacity="0.3" />
+            <polygon points="62,65 79,71 59,82" fill-opacity="0.44" stroke-opacity="0.44" />
+            <polygon points="45,62 59,82 44,91" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="44,91 59,82 69,96" fill-opacity="0.56" stroke-opacity="0.56" />
+            <polygon points="59,82 79,71 69,96" fill-opacity="0.66" stroke-opacity="0.66" />
+            <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.74" stroke-opacity="0.74" />
+            <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.66" stroke-opacity="0.66" />
+            <polygon points="44,91 69,96 52,110" fill-opacity="0.7" stroke-opacity="0.7" />
+            <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.74" stroke-opacity="0.74" />
           </g>
         </svg>
       </div>
@@ -1497,7 +1497,8 @@ defineExpose({
   justify-content: flex-start;
   flex: 0 0 auto;
   height: 28px;
-  color: var(--emblem-ink, var(--text));
+  /* 跟随各主题自身正文墨色（paper 暖褐、leaf 苔绿、mist 冷灰等），再轻揉 88% 保持与右侧图标协调 */
+  color: color-mix(in srgb, var(--text) 88%, var(--text-dim));
   user-select: none;
   -webkit-user-select: none;
 }
