@@ -1734,7 +1734,7 @@ defineExpose({
   top: 0;
   left: 0;
   right: 0;
-  height: calc(70px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  height: calc(62px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
   z-index: 0;
   pointer-events: none;
 }
@@ -1977,9 +1977,9 @@ defineExpose({
   min-height: 0;
   width: 100%;
   padding:
-    calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)) + 10px)
+    calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)) + 4px)
     calc(12px + env(safe-area-inset-right, 0px))
-    calc(96px + env(safe-area-inset-bottom, 0px))
+    calc(88px + env(safe-area-inset-bottom, 0px))
     calc(12px + env(safe-area-inset-left, 0px));
   overflow-y: auto;
   overflow-x: hidden;
