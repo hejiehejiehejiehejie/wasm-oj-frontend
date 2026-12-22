@@ -779,13 +779,14 @@ export function toggleExpand(id) {
 }
 
 /**
- * 新建文件并打开它。
+ * 新建文件（默认顺手打开它；移动端行内新建可传 `{ open: false }` 仅落盘）。
  * @param {string} path
  * @param {string} [initialContent]
+ * @param {{ open?: boolean }} [options]
  */
-export async function createFile(path, initialContent = '') {
+export async function createFile(path, initialContent = '', { open = true } = {}) {
   const node = await getVFS().createFile(path, initialContent)
-  await openFile(node.id, node)
+  if (open) await openFile(node.id, node)
   return node
 }
 

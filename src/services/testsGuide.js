@@ -119,6 +119,7 @@ let invitedThisLoad = false
  * 已看过 / 已经在跑 / 已经邀请过就不重复打扰。
  */
 export function inviteTestsGuide() {
+  if (layoutMode.value !== 'desktop-wide') return
   if (invitedThisLoad || testsGuide.seen || testsGuide.open) return
   // 岛已经在场上（老用户 / 存档里就停靠着）：他要的东西已经到手，不必再被邀请，
   // 直接记看过 —— 否则这条邀请会一直挂在通知中心里问「要不要试一下」。
@@ -153,6 +154,7 @@ export function dismissTestsGuideInvite() {
 }
 
 export function openTestsGuide() {
+  if (layoutMode.value !== 'desktop-wide') return
   restore = {
     open: Boolean(testsLeaf()),
     floating: testsRail.floating,

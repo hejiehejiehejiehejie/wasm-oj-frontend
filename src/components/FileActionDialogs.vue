@@ -114,6 +114,7 @@ defineProps({
     v-if="actions.metaTarget.value"
     icon="file"
     size="md"
+    floating
     initial-focus=".js-meta-url"
     :title="t('explorer.meta.title')"
     @close="actions.cancelMeta"
@@ -338,6 +339,7 @@ defineProps({
 
 .meta-input {
   width: 100%;
+  min-width: 0;
   min-height: var(--ctrl-h);
   height: var(--ctrl-h);
   padding: 0 9px;
@@ -369,6 +371,7 @@ defineProps({
 .meta-select {
   position: relative;
   display: block;
+  min-width: 0;
 }
 
 .meta-select select {

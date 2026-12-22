@@ -111,6 +111,7 @@ export default {
         explorerShort: '文件',
         codeShort: '代码',
         testsShort: '评测',
+        more: '更多',
         switcherLabel: '侧边栏面板与设置',
         /** 胶囊开关的 title / aria-label，{panel} 是目标面板名 */
         switchTo: '切换到{panel}',
@@ -121,6 +122,14 @@ export default {
         dockTests: '评测在编辑区，点击收回侧栏',
         /** 窄屏底部那颗箭头按钮（2026-10-13 加）：把侧栏收成一条图标栏 */
         collapse: '收起侧边栏',
+      },
+
+      /** 手机端「更多」同级页面的分组标题（MobileMoreView） */
+      morePage: {
+        tools: '组件与同步',
+        preferences: '快捷偏好',
+        support: '支持',
+        unbound: '未绑定',
       },
 
       /** 题解（.md）编辑区：视图模式与预览面板 */
@@ -300,10 +309,18 @@ export default {
         explorerShort: 'Files',
         codeShort: 'Code',
         testsShort: 'Tests',
+        more: 'More',
         switcherLabel: 'Sidebar panels and settings',
         switchTo: 'Switch to {panel}',
         dockTests: 'Tests are in the editor — click to dock back',
         collapse: 'Collapse sidebar',
+      },
+
+      morePage: {
+        tools: 'Tools & Sync',
+        preferences: 'Quick Preferences',
+        support: 'Support',
+        unbound: 'Not linked',
       },
 
       md: {

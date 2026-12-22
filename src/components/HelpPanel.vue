@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { locale, messages, t } from '../i18n/index.js'
 import { openTestsGuide } from '../services/testsGuide.js'
+import { layoutMode } from '../services/shellSettings.js'
 import AppIcon from './AppIcon.vue'
 
 /**
@@ -50,18 +51,6 @@ function segments(text) {
 
 <template>
   <div class="help-content">
-    <!-- 站点提示：置顶一条，采用与云端验证流一致的 2px 左侧 accent 竖线无框提示条 -->
-    <p class="help-notice">
-      {{ t('settings.help.notice') }}
-      <a
-        class="help-notice__link"
-        href="https://blog.998244353.best/comments/"
-        target="_blank"
-        rel="noopener noreferrer"
-        >https://blog.998244353.best/comments/</a
-      >
-    </p>
-
     <section v-for="group in GROUPS" :key="group.title" class="help-group">
       <h3 class="help-group__title">{{ group.title }}</h3>
 
@@ -117,7 +106,12 @@ function segments(text) {
     </section>
 
     <div class="help-actions">
-      <button type="button" class="help-button" @click="openTestsGuide">
+      <button
+        v-if="layoutMode === 'desktop-wide'"
+        type="button"
+        class="help-button"
+        @click="openTestsGuide"
+      >
         <AppIcon name="reset" :size="13" />
         <span>{{ t('settings.help.replayTestsGuide') }}</span>
       </button>
@@ -136,40 +130,6 @@ function segments(text) {
   padding: 0 0 20px;
 }
 
-/* 置顶的站点提示：与云端验证块（.cloud-flow）统一为无四边描边、4px 圆角、2px 左侧 accent 竖线 */
-.help-notice {
-  position: relative;
-  margin: 2px 24px 4px;
-  padding: 10px 14px 10px 16px;
-  border: 0;
-  border-radius: 4px;
-  background: var(--settings-surface);
-  overflow: hidden;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--text-dim);
-}
-
-.help-notice::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: var(--accent);
-}
-
-.help-notice__link {
-  color: var(--accent-strong);
-  text-decoration: none;
-  word-break: break-all;
-}
-
-:where(html.is-hoverable) .help-notice__link:hover {
-  text-decoration: underline;
-}
-
 /* 与主设置页分组标题（.setting-subtitle）保持完全一致的字阶与留白节奏 */
 .help-group__title {
   margin: 0;
@@ -181,8 +141,8 @@ function segments(text) {
   color: var(--text);
 }
 
-.help-notice + .help-group .help-group__title {
-  padding-top: 20px;
+.help-group:first-child .help-group__title {
+  padding-top: 2px;
 }
 
 .help-list {
@@ -346,13 +306,6 @@ function segments(text) {
 
 /* 极窄档（与主设置页的 22.5rem 同一断点）：统一收紧左右留白至 12px */
 @container settings (max-width: 22.5rem) {
-  .help-notice {
-    margin-left: 12px;
-    margin-right: 12px;
-    padding-left: 14px;
-    padding-right: 12px;
-  }
-
   .help-group__title,
   .help-item,
   .help-actions {

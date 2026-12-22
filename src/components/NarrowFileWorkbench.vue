@@ -626,11 +626,18 @@ async function commitCreate() {
   try {
     const fullPath = join(creating.targetPath, name)
     if (creating.type === 'file') {
-      const node = await createFile(fullPath, templateForPath(fullPath))
+      const openAfterCreate = !isTouch.value
+      const node = await createFile(fullPath, templateForPath(fullPath), { open: openAfterCreate })
       cancelCreate()
       if (node) {
         revealId(node.id)
-        emit('close', { opened: true })
+        if (openAfterCreate) {
+          emit('close', { opened: true })
+        } else {
+          highlightedId.value = node.id
+          selectNode(node.id)
+          scrollHighlightedIntoView()
+        }
       }
     } else {
       const dir = await createDirectory(fullPath)
@@ -809,6 +816,53 @@ const actionSheetTitle = computed(() => {
   return actionSheetNode.value.isRoot ? t('explorer.workbench.rootTitle') : actionSheetNode.value.name
 })
 
+/** 抽屉头父目录路径：仅当目标位于子目录时显示，根目录节点及根目录本身隐藏冗余路径 */
+const actionSheetParentPath = computed(() => {
+  const sheet = actionSheetNode.value
+  if (!sheet || sheet.isRoot || !sheet.path) return ''
+  const parent = dirname(sheet.path)
+  return parent && parent !== '/' ? parent : ''
+})
+
+/** 抽屉头图标：文件复用文件树语言图标，文件夹/根保持统一线性 folder */
+const actionSheetIconName = computed(() => {
+  const sheet = actionSheetNode.value
+  if (!sheet) return 'file'
+  if (sheet.isRoot || sheet.type === 'directory') return 'folder'
+  return fileIconName(sheet.name)
+})
+
+const actionSheetIconClass = computed(() => {
+  const sheet = actionSheetNode.value
+  if (!sheet || sheet.isRoot || sheet.type === 'directory') return ''
+  return `is-${fileIconName(sheet.name)}`
+})
+
+const ACTION_SHEET_ICON_MAP = {
+  'new-file': 'file-plus',
+  'new-folder': 'folder-plus',
+  'import-file': 'upload',
+  'import-folder': 'folder-open',
+  'open-url': 'external',
+  'toggle-solved': 'check',
+  meta: 'info',
+  rename: 'edit',
+  'move-to': 'folder-input',
+  export: 'download',
+  delete: 'trash',
+}
+
+const ACTION_SHEET_GROUP_ORDER = [
+  { id: 'create', ids: new Set(['new-file', 'new-folder', 'import-file', 'import-folder']), danger: false },
+  { id: 'info', ids: new Set(['open-url', 'toggle-solved', 'meta']), danger: false },
+  { id: 'manage', ids: new Set(['rename', 'move-to', 'export']), danger: false },
+  { id: 'danger', ids: new Set(['delete']), danger: true },
+]
+
+function actionSheetItemIcon(id) {
+  return ACTION_SHEET_ICON_MAP[id] ?? 'file'
+}
+
 const actionSheetItems = computed(() => {
   const sheet = actionSheetNode.value
   if (!sheet) return []
@@ -823,6 +877,26 @@ const actionSheetItems = computed(() => {
     items.push({ id: 'export', label: t('explorer.menu.export') })
   }
   return items
+})
+
+/** 将菜单条目归拢为分组卡片：[新建/导入] | [题目信息] | [重命名/移动/导出] | [删除] */
+const actionSheetGroups = computed(() => {
+  const items = actionSheetItems.value.filter((item) => item && !item.divider)
+  if (!items.length) return []
+  const assigned = new Set()
+  const groups = []
+  for (const spec of ACTION_SHEET_GROUP_ORDER) {
+    const matched = items.filter((item) => spec.ids.has(item.id))
+    if (matched.length) {
+      for (const item of matched) assigned.add(item.id)
+      groups.push({ id: spec.id, danger: spec.danger, items: matched })
+    }
+  }
+  const rest = items.filter((item) => !assigned.has(item.id))
+  if (rest.length) {
+    groups.push({ id: 'other', danger: false, items: rest })
+  }
+  return groups
 })
 
 function focusSearch() {
@@ -1933,6 +2007,8 @@ defineExpose({
               v-model="creating.value"
               type="text"
               class="create-row__input"
+              data-keep-focus-on-pan
+              enterkeyhint="done"
               :placeholder="creating.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
               @keydown="onCreateKeydown"
               @blur="onCreateBlur"
@@ -2075,6 +2151,8 @@ defineExpose({
                     v-model="creating.value"
                     type="text"
                     class="create-row__input"
+                    data-keep-focus-on-pan
+                    enterkeyhint="done"
                     :placeholder="creating.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
                     @keydown="onCreateKeydown"
                     @blur="onCreateBlur"
@@ -2295,6 +2373,7 @@ defineExpose({
       <div
         v-if="actionSheetNode"
         class="nfw-sheet-scrim"
+        :class="{ 'is-mobile': isMobile }"
         role="presentation"
         @click.self="closeActionSheet"
       >
@@ -2306,17 +2385,15 @@ defineExpose({
         >
           <header class="nfw-sheet__head">
             <AppIcon
-              :name="
-                actionSheetNode.isRoot || actionSheetNode.type === 'directory'
-                  ? 'folder'
-                  : fileIconName(actionSheetNode.name)
-              "
-              :size="16"
+              :name="actionSheetIconName"
+              :size="18"
+              :stroke-width="2"
               class="nfw-sheet__icon"
+              :class="actionSheetIconClass"
             />
             <div class="nfw-sheet__meta">
               <div class="nfw-sheet__title">{{ actionSheetTitle }}</div>
-              <div class="nfw-sheet__path">{{ actionSheetNode.isRoot ? '/' : actionSheetNode.path }}</div>
+              <div v-if="actionSheetParentPath" class="nfw-sheet__path">{{ actionSheetParentPath }}</div>
             </div>
             <button
               type="button"
@@ -2324,24 +2401,47 @@ defineExpose({
               :aria-label="t('app.cancel')"
               @click="closeActionSheet"
             >
-              <AppIcon name="close" :size="16" />
+              <AppIcon name="close" :size="16" :stroke-width="2.25" />
             </button>
           </header>
 
           <div class="nfw-sheet__list" role="menu">
-            <template v-for="(item, idx) in actionSheetItems" :key="item.id ?? `div-${idx}`">
-              <hr v-if="item.divider" class="nfw-sheet__divider" aria-hidden="true" />
+            <div
+              v-for="group in actionSheetGroups"
+              :key="group.id"
+              class="nfw-sheet__group"
+              :class="{ 'is-danger': group.danger }"
+              role="group"
+            >
               <button
-                v-else
+                v-for="item in group.items"
+                :key="item.id"
                 type="button"
                 class="nfw-sheet__item"
-                :class="{ 'is-danger': item.danger }"
+                :class="{
+                  'is-danger': item.danger,
+                  'has-trailing': item.id === 'meta',
+                }"
+                :disabled="item.disabled"
                 role="menuitem"
                 @click="onActionSheetSelect(item)"
               >
-                <span>{{ item.label }}</span>
+                <AppIcon
+                  :name="actionSheetItemIcon(item.id)"
+                  :size="17"
+                  :stroke-width="2.12"
+                  class="nfw-sheet__item-icon"
+                />
+                <span class="nfw-sheet__item-label">{{ item.label }}</span>
+                <AppIcon
+                  v-if="item.id === 'meta'"
+                  name="chevron-right"
+                  :size="14"
+                  :stroke-width="2"
+                  class="nfw-sheet__item-chevron"
+                />
               </button>
-            </template>
+            </div>
           </div>
         </div>
       </div>
@@ -3621,6 +3721,10 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   overscroll-behavior: contain;
 }
 
+.nfw-sheet-scrim.is-mobile {
+  padding: 12px var(--workspace-pad) calc(var(--workspace-pad) + env(safe-area-inset-bottom, 0px));
+}
+
 .nfw-sheet {
   width: 100%;
   max-width: 560px;
@@ -3629,9 +3733,9 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   flex-direction: column;
   border-radius: 14px 14px 0 0;
   border-top: 1px solid var(--border);
-  background: var(--bg-sidebar-solid);
+  background: var(--bg-panel);
   color: var(--text);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--dialog-shadow);
   padding-bottom: max(10px, env(safe-area-inset-bottom, 0px));
   overflow: hidden;
   /* 长按文件行呼出抽屉时，指针 / 手指可能还按在屏幕上：禁止选中抽屉里的标题、路径与菜单文案 */
@@ -3639,6 +3743,15 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   animation: nfw-sheet-up 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.nfw-sheet-scrim.is-mobile .nfw-sheet {
+  max-height: min(82dvh, 100%);
+  padding-bottom: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  background: var(--bg-panel);
+  box-shadow: var(--dialog-shadow);
 }
 
 @keyframes nfw-sheet-up {
@@ -3653,13 +3766,24 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--border-divider);
+  padding: 12px 12px 10px 16px;
 }
 
 .nfw-sheet__icon {
   flex: 0 0 auto;
   color: var(--text-dim);
+}
+
+.nfw-sheet__icon.is-cpp {
+  color: var(--icon-cpp);
+}
+
+.nfw-sheet__icon.is-python {
+  color: var(--icon-python);
+}
+
+.nfw-sheet__icon.is-markdown {
+  color: var(--icon-markdown);
 }
 
 .nfw-sheet__meta {
@@ -3670,6 +3794,7 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
 .nfw-sheet__title {
   font-size: 14px;
   font-weight: 600;
+  line-height: 1.35;
   color: var(--text);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3677,7 +3802,9 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
 }
 
 .nfw-sheet__path {
+  margin-top: 2px;
   font-size: 11.5px;
+  line-height: 1.3;
   color: var(--text-faint);
   font-family: var(--font-mono, ui-monospace, monospace);
   overflow: hidden;
@@ -3690,51 +3817,138 @@ html[data-input='coarse'] .nfw-move__list .tree-item__row.is-selected {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
   width: 36px;
   height: 36px;
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.12s var(--ease-fade), color 0.12s var(--ease-fade);
+}
+
+:where(html.is-hoverable) .nfw-sheet__close:hover,
+.nfw-sheet__close:active {
+  background: var(--icon-hover-bg);
+  color: var(--text);
+}
+
+.nfw-sheet__close:focus:not(:focus-visible),
+.nfw-sheet__item:focus:not(:focus-visible) {
+  outline: none;
+}
+
+.nfw-sheet__close:focus-visible {
+  outline: 1.5px solid var(--focus);
+  outline-offset: 1px;
 }
 
 .nfw-sheet__list {
   flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 6px 8px;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 10px 10px;
+}
+
+.nfw-sheet__group {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--settings-surface);
+  overflow: hidden;
 }
 
 .nfw-sheet__item {
+  position: relative;
   width: 100%;
-  min-height: 44px;
+  min-height: 45px;
   display: flex;
   align-items: center;
+  gap: 12px;
   padding: 0 14px;
   border: none;
-  border-radius: 8px;
+  border-radius: 0;
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 15px;
+  font-size: var(--font-size-body, 14px);
+  line-height: 1.3;
   text-align: left;
   cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.12s var(--ease-fade), color 0.12s var(--ease-fade);
 }
 
-.nfw-sheet__item:active {
-  background: var(--bg-hover);
+.nfw-sheet__item + .nfw-sheet__item::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 43px;
+  right: 0;
+  height: 1px;
+  background: var(--border-faint);
+  pointer-events: none;
 }
 
-.nfw-sheet__item.is-danger {
-  color: var(--danger-text);
+.nfw-sheet__item-icon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  transition: color 0.12s var(--ease-fade);
 }
 
-.nfw-sheet__divider {
-  margin: 6px 10px;
-  border: none;
-  border-top: 1px solid var(--border-divider);
+.nfw-sheet__item-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nfw-sheet__item-chevron {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  opacity: 0.72;
+}
+
+:where(html.is-hoverable) .nfw-sheet__item:hover:not(:disabled),
+.nfw-sheet__item:focus-visible,
+.nfw-sheet__item:active:not(:disabled) {
+  background: var(--bg-hover-soft);
+}
+
+:where(html.is-hoverable) .nfw-sheet__item:hover:not(:disabled) .nfw-sheet__item-icon,
+.nfw-sheet__item:focus-visible .nfw-sheet__item-icon,
+.nfw-sheet__item:active:not(:disabled) .nfw-sheet__item-icon {
+  color: var(--text);
+}
+
+.nfw-sheet__item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.nfw-sheet__item.is-danger,
+.nfw-sheet__item.is-danger .nfw-sheet__item-icon,
+.nfw-sheet__item.is-danger:active:not(:disabled) .nfw-sheet__item-icon,
+:where(html.is-hoverable) .nfw-sheet__item.is-danger:hover:not(:disabled) .nfw-sheet__item-icon,
+.nfw-sheet__item.is-danger:focus-visible .nfw-sheet__item-icon {
+  color: var(--fail);
+}
+
+:where(html.is-hoverable) .nfw-sheet__item.is-danger:hover:not(:disabled),
+.nfw-sheet__item.is-danger:focus-visible,
+.nfw-sheet__item.is-danger:active:not(:disabled) {
+  background: var(--fail-face);
 }
 
 /* ------------------------------------------------- 移动端「移动到…」目录选择器

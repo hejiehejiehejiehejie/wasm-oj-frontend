@@ -392,4 +392,56 @@ function openLink(notif, event) {
 :where(html.is-hoverable) .notif:hover .notif__close {
   opacity: 1;
 }
+
+/* 手机端（mobile）锚在 .workspace 顶部页头下方：跨越文件 / 代码 / 评测 / 更多四屏可见，
+   同时避开底部通栏导航、软键盘与评测页脚。纵向轻微滑入，不引发横向滚动条。 */
+:where(html[data-layout='mobile']) .notif-center {
+  top: calc(var(--workspace-pad) + 42px);
+  bottom: auto;
+  left: calc(var(--workspace-pad) + 6px);
+  right: calc(var(--workspace-pad) + 6px);
+  width: auto;
+  max-width: 420px;
+  margin-inline: auto;
+  gap: 6px;
+}
+
+:where(html[data-layout='mobile']) .notif {
+  gap: 8px;
+  padding: 9px 10px;
+  animation-name: notif-in-mobile;
+}
+
+:where(html[data-layout='mobile']) .notif.is-leaving {
+  animation-name: notif-out;
+}
+
+:where(html[data-layout='mobile']) .notif__content {
+  gap: 6px;
+}
+
+:where(html[data-layout='mobile']) .notif__close {
+  width: 24px;
+  height: 24px;
+  margin: -2px -2px 0 0;
+  opacity: 1;
+}
+
+@keyframes notif-in-mobile {
+  from {
+    transform: translateY(-12px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notif,
+  .notif.is-leaving {
+    animation-duration: 0.01ms;
+  }
+}
 </style>

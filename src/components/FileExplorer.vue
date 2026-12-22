@@ -57,6 +57,7 @@ import FileActionDialogs from './FileActionDialogs.vue'
 import FileTreeItem from './FileTreeItem.vue'
 import InlineCreateRow from './InlineCreateRow.vue'
 import LoadingSpinner from './LoadingSpinner.vue'
+import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { useTreeDrag } from '../composables/useTreeDrag.js'
 import { useOverlayScrollbar } from '../composables/useOverlayScrollbar.js'
 import { pageDropTarget } from '../composables/usePageDrop.js'
@@ -270,8 +271,14 @@ async function commitCreate() {
     // 按扩展名归一到语言、取该语言的模板当初始正文（认不出的扩展名给空串＝空文件）。
     // 设置页可改这三份模板，见 services/fileTemplates.js。
     if (state.type === 'file') {
-      await createFile(path, templateForPath(path))
-      emit('file-open')
+      const openAfterCreate = !isTouchPointer()
+      const node = await createFile(path, templateForPath(path), { open: openAfterCreate })
+      if (openAfterCreate) {
+        emit('file-open')
+      } else if (node) {
+        revealId(node.id)
+        selectNode(node.id)
+      }
     } else {
       await createDirectory(path)
     }

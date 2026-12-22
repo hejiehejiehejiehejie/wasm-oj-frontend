@@ -10,6 +10,7 @@ import TestPanel from './components/TestPanel.vue'
 import TestsPane from './components/TestsPane.vue'
 import Sidebar from './components/Sidebar.vue'
 import ActivityBar from './components/ActivityBar.vue'
+import MobileMoreView from './components/MobileMoreView.vue'
 import NarrowFileWorkbench from './components/NarrowFileWorkbench.vue'
 import NarrowStatusBar from './components/NarrowStatusBar.vue'
 import FileExplorer from './components/FileExplorer.vue'
@@ -167,7 +168,7 @@ const showFullscreenStatusBar = computed(
 // desktop-wide 持久化的 cp.panelVisible，切回宽屏自动还原之前的分栏状态。
 const widePanelVisible = usePersistentRef('cp.panelVisible', true)
 const narrowDrawerVisible = ref(false)
-/** 手机端三态互斥平级主视图（LAYOUT_SPEC §4.1 / §5.1）：'code' | 'files' | 'tests' */
+/** 手机端四态互斥平级主视图（LAYOUT_SPEC §4.1 / §5.1）：'code' | 'files' | 'tests' | 'more' */
 const mobileActiveView = ref('code')
 watch(mobileActiveView, (view) => {
   mobileTestsOpen.value = view === 'tests'
@@ -684,6 +685,14 @@ const sidebarPanels = computed(() => {
         statusDot: mobileTestsStatusDot.value,
       })
     }
+    items.push({
+      id: 'more',
+      icon: 'apps',
+      label: t('app.sidebar.more'),
+      active: mobileActiveView.value === 'more',
+      detached: false,
+      blocked: false,
+    })
     return items
   }
   return list.map((panel) => {
@@ -1625,7 +1634,8 @@ function selectSidebarPanel(id) {
     return
   }
   if (isMobileLayout.value) {
-    const nextView = id === 'explorer' ? 'files' : id === 'tests' ? 'tests' : 'code'
+    const nextView =
+      id === 'explorer' ? 'files' : id === 'tests' ? 'tests' : id === 'more' ? 'more' : 'code'
     if (mobileActiveView.value === nextView) return
     mobileActiveView.value = nextView
     if (nextView === 'code') {
@@ -3162,10 +3172,9 @@ onBeforeUnmount(() => {
           @action="onTouchAccessoryAction"
           @dismiss="dismissTouchKeyboard"
         />
-        <!-- 全站通知（toast）：锚在编辑区右下角（容器 absolute，含块 = 本栏）。
-             不用视口右下角：侧边栏可停靠右侧，浮层会盖在侧栏上。
-             入口只有 services/notifications.js 的 notify()，谁都能发 -->
-        <NotificationCenter />
+        <!-- 全站通知（toast）：桌面端锚在编辑区右下角（容器 absolute，含块 = 本栏）；
+             手机端改由下方 .workspace 直接承载，避免切到文件 / 评测 / 更多时被 v-show 隐藏。 -->
+        <NotificationCenter v-if="!isMobileLayout" />
         <!-- 停靠键盘视口恢复后的极小唤起钮（方案 1）：切悬浮键盘一键恢复快捷栏，返回键退出后随滚屏/失焦自动消失 -->
         <button
           v-if="showTouchAccessoryRecall"
@@ -3250,6 +3259,12 @@ onBeforeUnmount(() => {
         @run-all="runAll"
         @submit="requestSubmitConfirmation"
         @close="mobileActiveView = 'code'"
+      />
+
+      <!-- 手机端（mobile）平级「更多」主视图（原 ··· 快捷设置抽屉升级为同级页面） -->
+      <MobileMoreView
+        v-if="isMobileLayout && mobileActiveView === 'more' && !mdFullscreen"
+        class="mobile-more-fullscreen"
       />
 
       <!-- 折叠态的分隔条上不再画那三点抓手（2026-10-22 用户要求去掉，见样式表里
@@ -3384,6 +3399,9 @@ onBeforeUnmount(() => {
           />
         </div>
       </template>
+
+      <!-- 手机端（mobile）全站通知：挂载在 .workspace 内，跨越文件 / 代码 / 评测 / 更多四个平级视图 -->
+      <NotificationCenter v-if="isMobileLayout" />
       </main>
 
       <!-- 电脑窄屏（desktop-narrow）底部 28px 全局状态条（LAYOUT_SPEC §3.1）：
@@ -4215,7 +4233,8 @@ html[data-ambient='off'] .app {
 }
 
 .mobile-files-stage,
-.mobile-tests-fullscreen {
+.mobile-tests-fullscreen,
+.mobile-more-fullscreen {
   order: 1;
   flex: 1 1 0;
   min-height: 0;
@@ -4227,26 +4246,25 @@ html[data-ambient='off'] .app {
   display: none;
 }
 
-/* ---- 手机端全站统一 52px 贴底通栏（LAYOUT_SPEC §4.1）----
-   位于外层纵向 Flex 文档流底部（flex-shrink: 0），内容高度 52px + env(safe-area-inset-bottom)，
-   全宽贴底，透明落底布；内部三列网格布局（1fr auto 1fr）由 ActivityBar 自身控制：
-   中间列严格屏幕水平居中（文件 / 代码 / 评测 三枚纯图标），右侧列贴右单独放置「···」。
-   左右内边距补回 --workspace-pad，与上方圆角岛左右外缘对齐。 */
+/* ---- 手机端全站统一贴底通栏（LAYOUT_SPEC §4.1）----
+   位于外层纵向 Flex 文档流底部（flex-shrink: 0），取消单侧 margin-top，改为上下对称内边距
+   （4px + 44px 按钮 + 4px + env(safe-area-inset-bottom) = 52px + 安全区），使图标在
+   上方主卡片底边与屏幕底边之间严格垂直居中；内部 4 枚同级主视图纯图标居中分布。 */
 :where(html[data-layout='mobile']) .workspace :deep(.activity-bar) {
   position: static;
   order: 2 !important;
   flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  display: flex;
+  flex-direction: row;
   align-items: center;
-  justify-items: stretch;
+  justify-content: center;
   gap: 0;
   width: calc(100% + var(--workspace-pad) * 2);
   max-width: none;
-  margin: 0 calc(-1 * var(--workspace-pad));
+  margin: 0 calc(-1 * var(--workspace-pad)) 0;
   min-block-size: calc(52px + env(safe-area-inset-bottom, 0px));
   block-size: auto;
-  padding: 0 var(--workspace-pad) env(safe-area-inset-bottom, 0px);
+  padding: 4px var(--workspace-pad) calc(4px + env(safe-area-inset-bottom, 0px));
   box-sizing: border-box;
   border-radius: 0;
   border: none;

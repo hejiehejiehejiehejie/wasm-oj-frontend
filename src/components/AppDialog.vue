@@ -1,5 +1,6 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { isTouchPointer } from '../composables/useMobileKeyboard.js'
 import { pushBackLayer } from '../services/backStack.js'
 import AppIcon from './AppIcon.vue'
 
@@ -28,6 +29,8 @@ const props = defineProps({
   /** 导出那种三个并列落点：动作区改竖排、按钮拉满 */
   stackActions: { type: Boolean, default: false },
   closeOnBackdrop: { type: Boolean, default: true },
+  /** 窄屏 / 移动端下是否保持居中浮窗，而不切为底部抽屉 */
+  floating: { type: Boolean, default: false },
   /** 取消后是否把焦点还给打开前的元素；调用方自己接管时关掉 */
   restoreFocus: { type: Boolean, default: true },
 })
@@ -62,10 +65,18 @@ function focusableElements() {
   )
 }
 
-function focusInitial() {
+function resolveInitialTarget() {
   const preferred = props.initialFocus ? cardRef.value?.querySelector(props.initialFocus) : null
   const target = preferred ?? focusableElements()[0] ?? cardRef.value
-  target?.focus()
+  // 触屏端打开弹窗时不主动聚焦表单输入控件，避免软键盘未经点击直接弹出遮挡内容
+  if (isTouchPointer() && target?.matches?.('input, textarea, select')) {
+    return cardRef.value
+  }
+  return target
+}
+
+function focusInitial() {
+  resolveInitialTarget()?.focus({ preventScroll: true })
 }
 
 function requestClose() {
@@ -111,12 +122,21 @@ function onNativeClose() {
 onMounted(() => {
   previousFocus = document.activeElement
   releaseBack = pushBackLayer(requestClose)
+  const initialTarget = resolveInitialTarget()
+  // 原生 dialog.showModal() 会在调用当下同步执行 dialog focusing steps：
+  // 若不提前把 autofocus 落到目标节点（触屏端下为 cardRef），浏览器会先同步聚焦
+  // 对话框内的首个 <input> 并立刻弹起移动端软键盘，等 nextTick 再挪走焦点已经晚了。
+  const addedAutofocus = initialTarget && !initialTarget.hasAttribute('autofocus')
+  if (addedAutofocus) initialTarget.setAttribute('autofocus', '')
   const el = dialogRef.value
   if (el && !el.open) {
     if (typeof el.showModal === 'function') el.showModal()
     else el.setAttribute('open', '')
   }
-  nextTick(focusInitial)
+  if (addedAutofocus) initialTarget.removeAttribute('autofocus')
+  if (document.activeElement !== initialTarget) {
+    nextTick(focusInitial)
+  }
 })
 
 onBeforeUnmount(() => {
@@ -135,6 +155,7 @@ onBeforeUnmount(() => {
     <dialog
       ref="dialogRef"
       class="app-dialog"
+      :class="{ 'app-dialog--floating': floating }"
       :role="role === 'alertdialog' ? 'alertdialog' : undefined"
       :closedby="closeOnBackdrop ? 'any' : 'closerequest'"
       :aria-labelledby="titleId"
@@ -328,22 +349,32 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-/* 窄屏（含触屏竖屏）：底部抽屉。上圆角 + safe-area，水平方向最宽 520px，
-   平板竖屏不会拉成一整条。 */
-:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog[open] {
+/* 窄屏（含触屏竖屏）：默认底部抽屉。上圆角 + safe-area，水平方向最宽 520px，
+   平板竖屏不会拉成一整条；带 floating 标记的弹窗（如题目信息）保持居中浮窗。 */
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating)[open] {
   align-items: flex-end;
   padding: 0;
 }
 
-:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog__card {
+:where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating) .app-dialog__card {
   width: min(520px, 100%);
   max-height: min(88dvh, 760px);
   border-radius: 12px 12px 0 0;
   padding-bottom: calc(var(--dialog-pad) + env(safe-area-inset-bottom, 0px));
 }
 
+:where(html[data-input='coarse']) .app-dialog.app-dialog--floating {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vvh, 100%);
+}
+
+:where(html[data-input='coarse']) .app-dialog.app-dialog--floating .app-dialog__card {
+  max-height: calc(var(--vvh, 100dvh) - 32px);
+}
+
 @media (prefers-reduced-motion: no-preference) {
-  :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog__card {
+  :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .app-dialog:not(.app-dialog--floating) .app-dialog__card {
     animation-name: app-dialog-sheet;
   }
 }

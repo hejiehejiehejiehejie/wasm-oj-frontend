@@ -905,7 +905,7 @@ watch(() => testsRail.floating, clearToggleHint)
 let guideTimer = 0
 
 onMounted(() => {
-  if (testsGuide.seen || testsGuide.open) return
+  if (layoutMode.value !== 'desktop-wide' || testsGuide.seen || testsGuide.open) return
   guideTimer = window.setTimeout(inviteTestsGuide, 1200)
 })
 
@@ -1129,12 +1129,14 @@ defineExpose({
   background: transparent;
 }
 
-/* 每片窗格绝对定位 —— 单叶时就是 inset: 0，与改造前同一个盒模型；
-   加上 layout/style/paint containment，隔离单窗格编辑与拖拽时的跨窗格重排 */
+/* 每片窗格绝对定位 —— 单叶时就是 inset: 0，与改造前同一个盒模型。
+   注意不要在此处挂 contain: layout / paint（与 EditorPane 顶部/底栏的注释同源）：
+   layout/paint 包含会让窗格成为 position: fixed 后代的包含块，导致 Monaco 的
+   fixedOverflowWidgets（自动补全列表 .suggest-widget、详情框、悬停气泡等）坐标被
+   窗格自身偏移量二次叠加并被 overflow: hidden 裁切。 */
 .editor-grid__cell {
   position: absolute;
   overflow: hidden;
-  contain: layout style paint;
 }
 
 /* 分屏时四边各加「子缝一半」的**透明边框**：边框自己不画东西，透出来的是网格铺的地面
