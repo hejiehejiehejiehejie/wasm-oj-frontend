@@ -9,7 +9,7 @@
  *   彻底替代将设置/工具塞进代码标签栏的桌面耦合行为
  * - `mobileTabPopoverOpen`: Level 2 标签总览下拉开关
  */
-import { ref, watch } from 'vue'
+import { nextTick, reactive, ref, watch } from 'vue'
 import { layoutMode, mobileTestsOpen } from './shellSettings.js'
 
 /** @typedef {'hub' | 'editor'} MobileLevel */
@@ -272,9 +272,100 @@ export function syncMobileEmptyTabs(hasCodeTabs) {
 }
 
 /**
+ * 移动端一级（大厅）↔ 二级（代码区）实时跟手滑动过渡状态：
+ * - `phase`: `'idle' | 'dragging' | 'settling'`
+ * - `reveal`: `0..1`（`0` = 文件大厅，`1` = 代码区）
+ * - `targetLevel`: `'hub' | 'editor' | null`
+ */
+export const mobileStageGesture = reactive({
+  phase: 'idle',
+  reveal: 1,
+  targetLevel: null,
+})
+
+let mobileStageSettleTimer = 0
+let suppressMobileStageAnim = false
+
+/**
+ * 消费一次“跳过 CSS 补间动画”的标记（跟手滑动收尾切换层级时避免重复播放关键帧动画）。
+ * @returns {boolean}
+ */
+export function consumeMobileStageAnimSuppression() {
+  if (!suppressMobileStageAnim) return false
+  suppressMobileStageAnim = false
+  return true
+}
+
+/**
+ * 重置跟手滑动过渡状态（布局切换或卸载时调用）。
+ */
+export function clearMobileStageGesture() {
+  if (mobileStageSettleTimer && typeof window !== 'undefined') {
+    window.clearTimeout(mobileStageSettleTimer)
+    mobileStageSettleTimer = 0
+  }
+  suppressMobileStageAnim = false
+  mobileStageGesture.phase = 'idle'
+  mobileStageGesture.reveal = mobileLevel.value === 'editor' ? 1 : 0
+  mobileStageGesture.targetLevel = null
+}
+
+/**
+ * 更新实时跟手滑动进度。
+ * @param {number} reveal `0..1`（`0` 为文件大厅，`1` 为代码区）
+ */
+export function updateMobileStageDrag(reveal) {
+  if (mobileStageSettleTimer && typeof window !== 'undefined') {
+    window.clearTimeout(mobileStageSettleTimer)
+    mobileStageSettleTimer = 0
+  }
+  const clamped = Math.max(0, Math.min(1, Number(reveal) || 0))
+  mobileStageGesture.phase = 'dragging'
+  mobileStageGesture.targetLevel = null
+  mobileStageGesture.reveal = clamped
+}
+
+/**
+ * 松手后从当前实时进度平滑过渡到目标层级，并安全收尾状态。
+ * @param {MobileLevel} targetLevel 目标层级（`'hub' | 'editor'`）
+ * @param {{ reducedMotion?: boolean, durationMs?: number }} [options]
+ */
+export function finishMobileStageDrag(targetLevel, { reducedMotion = false, durationMs = 240 } = {}) {
+  const nextLevel = normalizeMobileLevel(targetLevel, mobileLevel.value)
+  if (mobileStageSettleTimer && typeof window !== 'undefined') {
+    window.clearTimeout(mobileStageSettleTimer)
+    mobileStageSettleTimer = 0
+  }
+  const finalize = () => {
+    if (nextLevel !== mobileLevel.value) {
+      suppressMobileStageAnim = true
+      if (nextLevel === 'editor') enterMobileEditor()
+      else returnToMobileHub()
+    }
+    nextTick(() => {
+      mobileStageGesture.phase = 'idle'
+      mobileStageGesture.reveal = nextLevel === 'editor' ? 1 : 0
+      mobileStageGesture.targetLevel = null
+    })
+  }
+  if (reducedMotion || typeof window === 'undefined') {
+    finalize()
+    return
+  }
+  mobileStageGesture.phase = 'settling'
+  mobileStageGesture.targetLevel = nextLevel
+  mobileStageGesture.reveal = nextLevel === 'editor' ? 1 : 0
+  mobileStageSettleTimer = window.setTimeout(() => {
+    mobileStageSettleTimer = 0
+    finalize()
+  }, durationMs + 20)
+}
+
+/**
  * 重置全部移动端导航状态（供单测与端形态重置使用）。
  */
 export function resetMobileNavState() {
+  clearMobileStageGesture()
   mobileOverlayStack.value = []
   mobileOverlay.value = null
   mobileTabPopoverOpen.value = false

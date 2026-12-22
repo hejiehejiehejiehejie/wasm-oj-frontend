@@ -934,6 +934,8 @@ defineExpose({
   openNode: (id) => focusedPane()?.openNode(id),
   toggleTestsCollapseAt,
   execTouchKey: (payload) => focusedPane()?.execTouchKey?.(payload),
+  getHorizontalScrollInfo: () =>
+    focusedPane()?.getHorizontalScrollInfo?.() ?? { scrollLeft: 0, canScrollHorizontally: false },
 })
 </script>
 

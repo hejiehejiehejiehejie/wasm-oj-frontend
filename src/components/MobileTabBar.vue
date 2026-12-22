@@ -556,7 +556,7 @@ function onCloseFromOverview(id) {
         :title="t('app.mobile.backToHub')"
         @click="onBackClick"
       >
-        <AppIcon name="chevron" :size="19" :stroke-width="2.3" class="mobile-tab-bar__back-icon" />
+        <AppIcon name="menu" :size="19" :stroke-width="2.2" class="mobile-tab-bar__back-icon" />
       </button>
 
       <button
@@ -847,10 +847,6 @@ function onCloseFromOverview(id) {
   width: 40px;
   padding: 0;
   color: var(--text-dim);
-}
-
-.mobile-tab-bar__back-icon {
-  transform: rotate(90deg);
 }
 
 :where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__back:hover {

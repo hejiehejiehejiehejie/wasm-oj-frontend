@@ -389,8 +389,8 @@ async function verifyNarrowSmoke(browser, url) {
 
     // 先建一个目录与嵌套文件，确保同时覆盖「目录行无文件夹图标」与「嵌套子项纵向缩进引导线」
     await page.evaluate(() => document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')?.click())
-    await page.waitForSelector('.mobile-hub__create-menu', { visible: true, timeout: 5000 })
-    await page.evaluate(() => document.querySelectorAll('.mobile-hub__menu-item')[1]?.click())
+    await page.waitForSelector('.context-menu', { visible: true, timeout: 5000 })
+    await page.evaluate(() => document.querySelectorAll('.context-menu__item')[1]?.click())
     await page.waitForSelector('.mobile-hub__inline-input', { visible: true, timeout: 5000 })
     await page.evaluate(() => {
       const input = document.querySelector('.mobile-hub__inline-input')
@@ -406,8 +406,8 @@ async function verifyNarrowSmoke(browser, url) {
     await wait(150)
 
     await page.evaluate(() => document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')?.click())
-    await page.waitForSelector('.mobile-hub__create-menu', { visible: true, timeout: 5000 })
-    await page.evaluate(() => document.querySelectorAll('.mobile-hub__menu-item')[0]?.click())
+    await page.waitForSelector('.context-menu', { visible: true, timeout: 5000 })
+    await page.evaluate(() => document.querySelectorAll('.context-menu__item')[0]?.click())
     await page.waitForSelector('.mobile-hub__inline-input', { visible: true, timeout: 5000 })
     await page.evaluate(() => {
       const input = document.querySelector('.mobile-hub__inline-input')
@@ -1343,6 +1343,172 @@ async function verifyNarrowSmoke(browser, url) {
         finalOverflow,
         consoleErrors,
         pageErrors,
+      },
+    )
+
+    // ---- J5c) 三条横线返回图标 + 跟手双向轻扫切换（含中途实测位移 + 取消回弹）+ 保留 Monaco 横向滚动 ----
+    const backIconInfo = await page.evaluate(() => {
+      const iconSvg = document.querySelector('.mobile-tab-bar__back svg')
+      const pathCount = iconSvg ? iconSvg.querySelectorAll('path').length : 0
+      const transform = iconSvg ? getComputedStyle(iconSvg).transform : ''
+      return { pathCount, transform }
+    })
+
+    // 在代码区（scrollLeft === 0）中途向右跟手滑动：检查实时跟随位移与底层大厅浮现
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: 80, y: 380, radiusX: 4, radiusY: 4, id: 1 }],
+    })
+    for (let i = 1; i <= 6; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 80 + (150 * i) / 6, y: 380, radiusX: 4, radiusY: 4, id: 1 }],
+      })
+      await wait(16)
+    }
+    const midEditorDrag = await page.evaluate(() => {
+      const ws = document.querySelector('.workspace')
+      const hub = document.querySelector('.mobile-hub')
+      const editor = document.querySelector('.pane--editor')
+      const reveal = parseFloat(ws?.style.getPropertyValue('--mobile-stage-reveal') || '-1')
+      const hubM = hub ? new DOMMatrix(getComputedStyle(hub).transform) : null
+      const editorM = editor ? new DOMMatrix(getComputedStyle(editor).transform) : null
+      return {
+        isDragging: !!ws?.classList.contains('is-mobile-stage-dragging'),
+        reveal,
+        hubVisible: !!hub && hub.getClientRects().length > 0,
+        hubTy: hubM ? Math.round(hubM.m42 * 10) / 10 : -1,
+        editorTx: editorM ? Math.round(editorM.m41 * 10) / 10 : -1,
+      }
+    })
+    await page.screenshot({
+      path: `${SHOTS}cp-11b-mobile-swipe-mid.png`,
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
+    await page.waitForFunction(
+      () => !document.querySelector('.workspace')?.classList.contains('is-mobile-stage-animating'),
+      { timeout: 10000 },
+    )
+    await wait(120)
+    const afterEditorSwipeRight = await page.evaluate(() => ({
+      inHub: !!document.querySelector('.mobile-hub'),
+      tabBarVisible: !!document.querySelector('.mobile-tab-bar')?.getClientRects().length,
+    }))
+
+    // 在文件大厅中途向左跟手滑动：检查底层大厅下沉 + 代码区从右往左实时覆盖
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: 310, y: 380, radiusX: 4, radiusY: 4, id: 1 }],
+    })
+    for (let i = 1; i <= 6; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x: 310 - (150 * i) / 6, y: 380, radiusX: 4, radiusY: 4, id: 1 }],
+      })
+      await wait(16)
+    }
+    const midHubDrag = await page.evaluate(() => {
+      const ws = document.querySelector('.workspace')
+      const hub = document.querySelector('.mobile-hub')
+      const editor = document.querySelector('.pane--editor')
+      const reveal = parseFloat(ws?.style.getPropertyValue('--mobile-stage-reveal') || '-1')
+      const hubM = hub ? new DOMMatrix(getComputedStyle(hub).transform) : null
+      const editorM = editor ? new DOMMatrix(getComputedStyle(editor).transform) : null
+      return {
+        isDragging: !!ws?.classList.contains('is-mobile-stage-dragging'),
+        reveal,
+        hubTy: hubM ? Math.round(hubM.m42 * 10) / 10 : -1,
+        editorVisible: !!editor && editor.getClientRects().length > 0,
+        editorTx: editorM ? Math.round(editorM.m41 * 10) / 10 : -1,
+      }
+    })
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await page.waitForFunction(() => !document.querySelector('.mobile-hub'), { timeout: 10000 })
+    await page.waitForSelector('.mobile-tab-bar', { visible: true, timeout: 10000 })
+    await wait(320)
+    const afterHubSwipeLeft = await page.evaluate(() => ({
+      hubGone: !document.querySelector('.mobile-hub'),
+      inEditor: !!document.querySelector('.mobile-tab-bar'),
+      activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
+    }))
+
+    // 小幅慢速右拖后松手：未达阈值应自动回弹留在代码区
+    await touchSwipeX(80, 380, 34, 6, 45)
+    await wait(320)
+    const afterCancelSwipe = await page.evaluate(() => ({
+      stayedInEditor: !document.querySelector('.mobile-hub') && !!document.querySelector('.mobile-tab-bar'),
+    }))
+
+    // 注入超长单行触发 Monaco 横向滚动：先左滑横滚到右侧，再右滑回滚；不应误触返回大厅
+    await page.evaluate(() => {
+      document.querySelector('.monaco-editor textarea.inputarea')?.focus()
+    })
+    await page.keyboard.type(`# ${'horizontal_scroll_guard_'.repeat(5)}`)
+    await page.keyboard.press('Enter')
+    await wait(120)
+    const beforeHScroll = await page.evaluate(() => {
+      const slider = document.querySelector('.monaco-scrollable-element .scrollbar.horizontal .slider')
+      return parseFloat(slider?.style.left || '0') || 0
+    })
+    await touchSwipeX(300, 380, -140)
+    await wait(200)
+    const afterHScrollLeftSwipe = await page.evaluate(() => {
+      const slider = document.querySelector('.monaco-scrollable-element .scrollbar.horizontal .slider')
+      return {
+        sliderLeft: parseFloat(slider?.style.left || '0') || 0,
+        stayedInEditor: !document.querySelector('.mobile-hub') && !!document.querySelector('.mobile-tab-bar'),
+      }
+    })
+    await touchSwipeX(120, 380, 90)
+    await wait(350)
+    const afterHScrollRightSwipe = await page.evaluate(() => {
+      const slider = document.querySelector('.monaco-scrollable-element .scrollbar.horizontal .slider')
+      return {
+        sliderLeft: parseFloat(slider?.style.left || '0') || 0,
+        stayedInEditor: !document.querySelector('.mobile-hub') && !!document.querySelector('.mobile-tab-bar'),
+      }
+    })
+
+    // 恢复主屏到 cp-11-mobile-editor（截图校验三条图标与胶囊页头）
+    await page.screenshot({
+      path: `${SHOTS}cp-11-mobile-editor-menu-icon.png`,
+    })
+
+    record(
+      'J5c. 手机端三条抽屉图标与跟手双向轻扫：实时跟随 + 回弹 + 大厅左滑 + Monaco 横滚零冲突',
+      backIconInfo.pathCount === 3 &&
+        backIconInfo.transform === 'none' &&
+        midEditorDrag.isDragging &&
+        midEditorDrag.reveal > 0.3 &&
+        midEditorDrag.reveal < 0.85 &&
+        midEditorDrag.hubVisible &&
+        midEditorDrag.hubTy > 1 &&
+        midEditorDrag.editorTx > 80 &&
+        afterEditorSwipeRight.inHub &&
+        midHubDrag.isDragging &&
+        midHubDrag.reveal > 0.2 &&
+        midHubDrag.reveal < 0.7 &&
+        midHubDrag.hubTy > 1 &&
+        midHubDrag.editorVisible &&
+        midHubDrag.editorTx > 100 &&
+        afterHubSwipeLeft.hubGone &&
+        afterHubSwipeLeft.inEditor &&
+        afterHubSwipeLeft.activeTitle === 'main.py' &&
+        afterCancelSwipe.stayedInEditor &&
+        afterHScrollLeftSwipe.stayedInEditor &&
+        afterHScrollLeftSwipe.sliderLeft > beforeHScroll &&
+        afterHScrollRightSwipe.stayedInEditor,
+      {
+        backIconInfo,
+        midEditorDrag,
+        afterEditorSwipeRight,
+        midHubDrag,
+        afterHubSwipeLeft,
+        afterCancelSwipe,
+        beforeHScroll,
+        afterHScrollLeftSwipe,
+        afterHScrollRightSwipe,
       },
     )
   } finally {
@@ -2307,8 +2473,8 @@ try {
       await wait(300)
 
       await phone.evaluate(() => document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')?.click())
-      await phone.waitForSelector('.mobile-hub__create-menu', { visible: true, timeout: 5000 })
-      await phone.evaluate(() => document.querySelector('.mobile-hub__menu-item')?.click())
+      await phone.waitForSelector('.context-menu', { visible: true, timeout: 5000 })
+      await phone.evaluate(() => document.querySelector('.context-menu__item')?.click())
       await phone.waitForSelector('.mobile-hub__inline-input', { timeout: 5000 })
       await phone.evaluate(() => {
         const input = document.querySelector('.mobile-hub__inline-input')

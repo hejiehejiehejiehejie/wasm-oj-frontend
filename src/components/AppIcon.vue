@@ -360,6 +360,12 @@ const PATHS = {
     'M8 12h13',
     'M8 19h13',
   ],
+  // 三条横线抽屉 / 文件夹切换图标（Lucide `menu`）
+  menu:           [
+    'M4 6h16',
+    'M4 12h16',
+    'M4 18h16',
+  ],
   orderedList:    [
     'M11 5h10',
     'M11 12h10',

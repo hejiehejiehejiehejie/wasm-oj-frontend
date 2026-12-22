@@ -1292,6 +1292,17 @@ defineExpose({
   // 见 App.vue 的 importDroppedItems）：与拖到编辑区那条同源，都走 openNodeById
   openNode: (id) => openNodeById(id),
   execTouchKey,
+  getHorizontalScrollInfo: () => {
+    const ed = editor.value
+    if (!ed) return { scrollLeft: 0, canScrollHorizontally: false }
+    const layoutInfo = ed.getLayoutInfo?.()
+    const scrollWidth = ed.getScrollWidth?.() ?? 0
+    const contentWidth = layoutInfo?.contentWidth ?? 0
+    return {
+      scrollLeft: ed.getScrollLeft?.() ?? 0,
+      canScrollHorizontally: scrollWidth > contentWidth + 2,
+    }
+  },
 })
 </script>
 

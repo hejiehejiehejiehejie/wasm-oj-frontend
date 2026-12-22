@@ -117,17 +117,22 @@ import {
 } from './services/editorViews.js'
 import { isViewId } from './services/editorViewIds.js'
 import {
+  clearMobileStageGesture,
   closeMobileOverlay,
+  consumeMobileStageAnimSuppression,
   enterMobileEditor,
+  finishMobileStageDrag,
   handleMobileBack,
   mobileJudgeSheetState,
   mobileLevel,
   mobileOverlay,
   mobileOverlayStack,
+  mobileStageGesture,
   mobileTabPopoverOpen,
   returnToMobileHub,
   setMobileJudgeSheet,
   syncMobileEmptyTabs,
+  updateMobileStageDrag,
 } from './services/mobileNav.js'
 import { focusedTabId } from './services/tabFlow.js'
 import { confirmCloudEntry } from './services/cloudEntry.js'
@@ -1859,6 +1864,315 @@ function stopBackMobileView() {
   }
 }
 
+// 手机端工作台大厅 ↔ 代码区切换过渡状态：'none' | 'to-editor' | 'to-hub'
+const mobileStageAnim = ref('none')
+let mobileStageAnimTimer = 0
+const MOBILE_STAGE_ANIM_MS = 280
+
+const isMobileStageInteractive = computed(
+  () =>
+    isMobileLayout.value &&
+    !mdFullscreen.value &&
+    (mobileStageGesture.phase === 'dragging' || mobileStageGesture.phase === 'settling'),
+)
+
+const workspaceStyle = computed(() => {
+  const style = {}
+  if (wideBottomTests.value) {
+    style['--wide-tests-h'] = `${wideBottomHeightPx.value}px`
+  }
+  if (isMobileStageInteractive.value) {
+    style['--mobile-stage-reveal'] = String(mobileStageGesture.reveal)
+  }
+  return Object.keys(style).length ? style : null
+})
+
+function clearMobileStageAnim() {
+  if (mobileStageAnimTimer) {
+    window.clearTimeout(mobileStageAnimTimer)
+    mobileStageAnimTimer = 0
+  }
+  mobileStageAnim.value = 'none'
+}
+
+function startMobileStageAnim(direction) {
+  if (mobileStageAnimTimer) {
+    window.clearTimeout(mobileStageAnimTimer)
+    mobileStageAnimTimer = 0
+  }
+  if (reduceMotion.matches) {
+    mobileStageAnim.value = 'none'
+    return
+  }
+  mobileStageAnim.value = direction
+  mobileStageAnimTimer = window.setTimeout(() => {
+    mobileStageAnimTimer = 0
+    mobileStageAnim.value = 'none'
+  }, MOBILE_STAGE_ANIM_MS + 20)
+}
+
+watch(
+  mobileLevel,
+  (next, prev) => {
+    if (!isMobileLayout.value || mdFullscreen.value || !prev || next === prev) return
+    if (consumeMobileStageAnimSuppression()) return
+    if (next === 'editor' && prev === 'hub') {
+      startMobileStageAnim('to-editor')
+    } else if (next === 'hub' && prev === 'editor') {
+      startMobileStageAnim('to-hub')
+    }
+  },
+  { flush: 'sync' },
+)
+
+watch(
+  () => mobileStageGesture.phase,
+  (phase, prev) => {
+    if (phase === 'dragging' && prev === 'idle' && isMobileLayout.value && mobileLevel.value === 'hub') {
+      nextTick(() => editorPane.value?.layout())
+    }
+  },
+)
+
+watch([isMobileLayout, mdFullscreen], ([mobile, full]) => {
+  if (!mobile || full) {
+    clearMobileStageAnim()
+    clearMobileStageGesture()
+  }
+})
+
+// 手机端代码区右滑跟手返回文件大厅（严格避开 Monaco 横向滚动与顶栏滑切手势）
+const EDITOR_SWIPE_ACTIVATE_PX = 12
+const EDITOR_SWIPE_COMMIT_MAX_REVEAL = 0.76
+const EDITOR_SWIPE_VELOCITY_THRESHOLD = 0.32
+const EDITOR_SWIPE_BACK_THRESHOLD_X = 56
+const EDITOR_SWIPE_DOMINANCE_RATIO = 1.5
+let editorSwipeSource = ''
+let editorSwipeStartX = null
+let editorSwipeStartY = null
+let editorSwipeLastX = null
+let editorSwipeLastTime = 0
+let editorSwipeVelX = 0
+let editorSwipeLastDx = 0
+let editorSwipeLastDy = 0
+let editorSwipeDragging = false
+let editorSwipeAborted = false
+let editorSwipeInMonaco = false
+let editorSwipeScrollEls = []
+
+function canRunEditorSwipeBack() {
+  return (
+    isMobileLayout.value &&
+    mobileLevel.value === 'editor' &&
+    !mdFullscreen.value &&
+    mobileOverlay.value === null &&
+    !mobileTabPopoverOpen.value &&
+    mobileJudgeSheetState.value === 'collapsed'
+  )
+}
+
+function editorStageWidth() {
+  const w = workspace.value?.clientWidth || window.innerWidth || 390
+  return Math.max(260, w)
+}
+
+function collectHorizontalScrollableAncestors(target, boundary) {
+  const list = []
+  let el = target instanceof Element ? target : null
+  while (el && el !== boundary) {
+    if (el.scrollWidth > el.clientWidth + 2) {
+      list.push(el)
+    }
+    el = el.parentElement
+  }
+  return list
+}
+
+function hasActiveHorizontalScrollOffset() {
+  if (editorSwipeInMonaco) {
+    const info = editorPane.value?.getHorizontalScrollInfo?.()
+    if (info && info.scrollLeft > 1) return true
+  }
+  return editorSwipeScrollEls.some((el) => el.scrollLeft > 1)
+}
+
+function resetEditorSwipe() {
+  editorSwipeSource = ''
+  editorSwipeStartX = null
+  editorSwipeStartY = null
+  editorSwipeLastX = null
+  editorSwipeLastTime = 0
+  editorSwipeVelX = 0
+  editorSwipeLastDx = 0
+  editorSwipeLastDy = 0
+  editorSwipeDragging = false
+  editorSwipeAborted = false
+  editorSwipeInMonaco = false
+  editorSwipeScrollEls = []
+}
+
+function startEditorSwipe(x, y, source, event) {
+  if (editorSwipeSource && editorSwipeSource !== source) return
+  if (typeof x !== 'number' || typeof y !== 'number' || !canRunEditorSwipeBack()) {
+    resetEditorSwipe()
+    return
+  }
+  const target = event.target
+  if (!(target instanceof Element)) {
+    resetEditorSwipe()
+    return
+  }
+  if (
+    target.closest(
+      '.mobile-tab-bar, .touch-accessory-bar, .md-tools, .selection-handle, .editor-selection-handles, .context-menu, [role="menu"], [role="dialog"], .monaco-menu, .find-widget, .suggest-widget, .parameter-hints-widget, .rename-box, .mobile-judge-sheet, input, textarea, select, button',
+    )
+  ) {
+    resetEditorSwipe()
+    return
+  }
+  editorSwipeSource = source
+  editorSwipeStartX = x
+  editorSwipeStartY = y
+  editorSwipeLastX = x
+  editorSwipeLastTime = performance.now()
+  editorSwipeVelX = 0
+  editorSwipeLastDx = 0
+  editorSwipeLastDy = 0
+  editorSwipeDragging = false
+  editorSwipeInMonaco = Boolean(target.closest('.monaco-editor'))
+  editorSwipeScrollEls = collectHorizontalScrollableAncestors(
+    target,
+    event.currentTarget instanceof Element ? event.currentTarget : null,
+  )
+  editorSwipeAborted = hasActiveHorizontalScrollOffset()
+}
+
+function abortEditorSwipeDrag() {
+  if (editorSwipeDragging) {
+    editorSwipeDragging = false
+    finishMobileStageDrag('editor', { reducedMotion: reduceMotion.matches })
+  }
+  editorSwipeAborted = true
+}
+
+function moveEditorSwipe(x, y, source) {
+  if (editorSwipeSource !== source || editorSwipeAborted) return
+  if (typeof x !== 'number' || typeof y !== 'number') return
+  const now = performance.now()
+  const dt = now - editorSwipeLastTime
+  if (dt > 4 && typeof editorSwipeLastX === 'number') {
+    const instV = (x - editorSwipeLastX) / dt
+    editorSwipeVelX = editorSwipeVelX * 0.4 + instV * 0.6
+    editorSwipeLastX = x
+    editorSwipeLastTime = now
+  }
+  const dx = x - editorSwipeStartX
+  const dy = y - editorSwipeStartY
+  editorSwipeLastDx = dx
+  editorSwipeLastDy = dy
+
+  if (!editorSwipeDragging) {
+    if (dx < -10 || hasActiveHorizontalScrollOffset()) {
+      editorSwipeAborted = true
+      return
+    }
+    if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+      editorSwipeAborted = true
+      return
+    }
+    if (dx > EDITOR_SWIPE_ACTIVATE_PX && dx > Math.abs(dy) * EDITOR_SWIPE_DOMINANCE_RATIO) {
+      editorSwipeDragging = true
+    }
+  }
+
+  if (editorSwipeDragging) {
+    if (hasActiveHorizontalScrollOffset()) {
+      abortEditorSwipeDrag()
+      return
+    }
+    const reveal = Math.max(0, Math.min(1, 1 - (dx - EDITOR_SWIPE_ACTIVATE_PX) / editorStageWidth()))
+    updateMobileStageDrag(reveal)
+  }
+}
+
+function endEditorSwipe(x, y, source, cancelled = false) {
+  if (editorSwipeSource !== source) return
+  const wasDragging = editorSwipeDragging
+  const scrollBlocked = hasActiveHorizontalScrollOffset()
+  const aborted = editorSwipeAborted || cancelled || scrollBlocked
+  const dx = typeof x === 'number' && !Number.isNaN(x) ? x - editorSwipeStartX : editorSwipeLastDx
+  const dy = typeof y === 'number' && !Number.isNaN(y) ? y - editorSwipeStartY : editorSwipeLastDy
+  const velX = editorSwipeVelX
+  resetEditorSwipe()
+
+  if (!wasDragging) {
+    if (aborted || !canRunEditorSwipeBack()) return
+    if (dx > EDITOR_SWIPE_BACK_THRESHOLD_X && dx > Math.abs(dy) * EDITOR_SWIPE_DOMINANCE_RATIO) {
+      returnToMobileHub()
+    }
+    return
+  }
+
+  const reveal = Math.max(0, Math.min(1, 1 - (dx - EDITOR_SWIPE_ACTIVATE_PX) / editorStageWidth()))
+  const commit =
+    !aborted &&
+    canRunEditorSwipeBack() &&
+    (reveal <= EDITOR_SWIPE_COMMIT_MAX_REVEAL || (velX > EDITOR_SWIPE_VELOCITY_THRESHOLD && dx > 40))
+
+  finishMobileStageDrag(commit ? 'hub' : 'editor', {
+    reducedMotion: reduceMotion.matches,
+  })
+}
+
+function onEditorSwipePointerDown(event) {
+  if (event.pointerType !== 'pen') return
+  startEditorSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`, event)
+}
+
+function onEditorSwipePointerMove(event) {
+  if (event.pointerType !== 'pen') return
+  moveEditorSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`)
+}
+
+function onEditorSwipePointerUp(event) {
+  if (event.pointerType !== 'pen') return
+  endEditorSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`, false)
+}
+
+function onEditorSwipePointerCancel(event) {
+  if (event.pointerType !== 'pen') return
+  endEditorSwipe(null, null, `p:${event.pointerId ?? '0'}`, true)
+}
+
+function onEditorSwipeTouchStart(event) {
+  if ((event.touches?.length ?? 0) > 1) {
+    abortEditorSwipeDrag()
+    return
+  }
+  const touch = event.touches?.[0]
+  if (!touch) return
+  startEditorSwipe(touch.clientX, touch.clientY, 'touch', event)
+}
+
+function onEditorSwipeTouchMove(event) {
+  if ((event.touches?.length ?? 0) > 1) {
+    abortEditorSwipeDrag()
+    return
+  }
+  const touch = event.touches?.[0]
+  if (!touch) return
+  moveEditorSwipe(touch.clientX, touch.clientY, 'touch')
+}
+
+function onEditorSwipeTouchEnd(event) {
+  const touch = event.changedTouches?.[0]
+  endEditorSwipe(touch?.clientX, touch?.clientY, 'touch', false)
+}
+
+function onEditorSwipeTouchCancel() {
+  endEditorSwipe(null, null, 'touch', true)
+}
+
 // 切回 Level 2 编辑态或调整评测 Bottom Sheet 高度后触发 Monaco 重排
 watch([mobileLevel, mobileJudgeSheetState], ([level]) => {
   if (isMobileLayout.value && level === 'editor') {
@@ -3108,6 +3422,8 @@ onBeforeUnmount(() => {
   stopBackSubmit()
   stopBackDrawer()
   stopBackMobileView()
+  clearMobileStageAnim()
+  clearMobileStageGesture()
   window.removeEventListener('keydown', onKeydown, true)
   window.removeEventListener('keydown', onBubbleKeydown, false)
   window.removeEventListener('pointermove', onPointerMove)
@@ -3161,15 +3477,20 @@ onBeforeUnmount(() => {
           {
             'is-dragging': dragging,
             'is-collapsed': !panelVisible,
-            'is-mobile-full-stage': isMobileLayout && mobileLevel !== 'editor',
+            'is-mobile-full-stage': isMobileLayout && mobileLevel !== 'editor' && mobileStageAnim !== 'to-hub' && !isMobileStageInteractive,
+            'is-mobile-stage-animating': isMobileLayout && (mobileStageAnim !== 'none' || isMobileStageInteractive),
+            'is-mobile-stage-dragging': isMobileLayout && mobileStageGesture.phase === 'dragging',
+            'is-mobile-stage-settling': isMobileLayout && mobileStageGesture.phase === 'settling',
+            'is-mobile-stage-to-editor': isMobileLayout && mobileStageAnim === 'to-editor',
+            'is-mobile-stage-to-hub': isMobileLayout && mobileStageAnim === 'to-hub',
             'is-mobile-tests-open': isMobileLayout && mobileLevel === 'editor' && mobileJudgeSheetState !== 'collapsed',
             'has-wide-tests-bottom': wideBottomTests,
           },
         ]"
-        :style="wideBottomTests ? { '--wide-tests-h': `${wideBottomHeightPx}px` } : null"
+        :style="workspaceStyle"
       >
       <section
-        v-show="!(isMobileLayout && mobileLevel !== 'editor')"
+        v-show="!(isMobileLayout && mobileLevel !== 'editor' && mobileStageAnim !== 'to-hub' && !isMobileStageInteractive)"
         class="pane pane--editor"
         :class="{
           'is-split': paneSplit,
@@ -3179,6 +3500,14 @@ onBeforeUnmount(() => {
           'is-bar-right': panelPosition === 'right',
         }"
         :style="editorPaneStyle"
+        @pointerdown="onEditorSwipePointerDown"
+        @pointermove="onEditorSwipePointerMove"
+        @pointerup="onEditorSwipePointerUp"
+        @pointercancel="onEditorSwipePointerCancel"
+        @touchstart.passive="onEditorSwipeTouchStart"
+        @touchmove.passive="onEditorSwipeTouchMove"
+        @touchend="onEditorSwipeTouchEnd"
+        @touchcancel="onEditorSwipeTouchCancel"
       >
         <!-- 手机/平板横屏竖排快捷栏：贴在编辑区靠近侧边栏的一侧（被活动栏/侧栏隔开屏幕物理边缘 ≥58px），
              彻底避开设备边缘防误触区与系统侧滑返回热区，且随侧栏左右停靠自动换边。 -->
@@ -3263,13 +3592,18 @@ onBeforeUnmount(() => {
       />
 
       <!-- 手机端（mobile）Level 1 工作台大厅 -->
-      <MobileHub
-        v-if="isMobileLayout && mobileLevel === 'hub' && !mdFullscreen"
-        ref="mobileHubRef"
-        class="mobile-files-stage"
-        :keyboard-up="keyboardUp"
-        @enter-editor="enterMobileEditor"
-      />
+      <Transition
+        :name="mobileStageAnim !== 'none' ? 'mobile-hub-stage' : ''"
+        :css="mobileStageAnim !== 'none'"
+      >
+        <MobileHub
+          v-if="isMobileLayout && (mobileLevel === 'hub' || isMobileStageInteractive) && !mdFullscreen"
+          ref="mobileHubRef"
+          class="mobile-files-stage"
+          :keyboard-up="keyboardUp"
+          @enter-editor="enterMobileEditor"
+        />
+      </Transition>
 
       <!-- 电脑窄屏（desktop-narrow）平级独立底部评测面板（LAYOUT_SPEC §3.3 / §6.1）：
            位于全局工作区底部（28px NarrowStatusBar 上方），脱离 Sidebar 与 EditorPaneGrid -->
@@ -3315,7 +3649,7 @@ onBeforeUnmount(() => {
 
       <!-- 手机端（mobile）Level 3 评测 Bottom Sheet（常驻贴底挂载：collapsed 露头态 → half → full） -->
       <MobileJudgeSheet
-        v-if="isMobileLayout && mobileLevel === 'editor' && !mdFullscreen"
+        v-if="isMobileLayout && (mobileLevel === 'editor' || mobileStageAnim === 'to-hub' || isMobileStageInteractive) && !mdFullscreen"
         :state="mobileJudgeSheetState"
         :keyboard-up="keyboardUp"
         :cases="testCases"
@@ -4329,6 +4663,145 @@ html[data-ambient='off'] .app {
   min-height: 0;
   width: 100%;
   height: auto;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-animating {
+  overflow: hidden;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-animating .mobile-files-stage,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-enter-active,
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-leave-active {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .mobile-files-stage,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .mobile-files-stage {
+  transform: translate3d(0, calc(var(--mobile-stage-reveal, 0) * 16px), 0)
+    scale(calc(1 - var(--mobile-stage-reveal, 0) * 0.015));
+  opacity: calc(1 - var(--mobile-stage-reveal, 0) * 0.28);
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet),
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet) {
+  position: relative;
+  z-index: 38;
+  pointer-events: none;
+  will-change: transform;
+  transform: translate3d(calc((1 - var(--mobile-stage-reveal, 1)) * 100%), 0, 0);
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor {
+  background: var(--bg-editor-pane);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.22);
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .mobile-files-stage,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet) {
+  transition: none;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .mobile-files-stage {
+  transition:
+    transform 240ms var(--ease-motion),
+    opacity 240ms var(--ease-fade);
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet) {
+  transition: transform 240ms var(--ease-motion);
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-enter-active {
+  animation: mobile-hub-rise-in 280ms var(--ease-motion) both;
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-leave-active {
+  animation: mobile-hub-recess-out 280ms var(--ease-motion) both;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet) {
+  position: relative;
+  z-index: 38;
+  will-change: transform;
+  animation: mobile-editor-cover-in 280ms var(--ease-motion) both;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet) {
+  position: relative;
+  z-index: 38;
+  pointer-events: none;
+  will-change: transform;
+  animation: mobile-editor-cover-out 260ms var(--ease-motion) both;
+}
+
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor {
+  background: var(--bg-editor-pane);
+  box-shadow: -8px 0 24px rgba(0, 0, 0, 0.22);
+}
+
+@keyframes mobile-hub-recess-out {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+  to {
+    transform: translate3d(0, 16px, 0) scale(0.985);
+    opacity: 0.72;
+  }
+}
+
+@keyframes mobile-hub-rise-in {
+  from {
+    transform: translate3d(0, 16px, 0) scale(0.985);
+    opacity: 0.72;
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes mobile-editor-cover-in {
+  from {
+    transform: translate3d(100%, 0, 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mobile-editor-cover-out {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-hub-stage-enter-active,
+  .mobile-hub-stage-leave-active,
+  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
+  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet),
+  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor,
+  :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub :deep(.mobile-judge-sheet) {
+    animation: none;
+  }
 }
 
 :where(html[data-layout='desktop-narrow'], html[data-layout='mobile']) .workspace .splitter {

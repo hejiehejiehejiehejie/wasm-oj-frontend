@@ -30,7 +30,12 @@ import {
   useFileNodeActions,
 } from '../services/fileMenuActions.js'
 import { templateForPath } from '../services/fileTemplates.js'
-import { enterMobileEditor, openMobileOverlay } from '../services/mobileNav.js'
+import {
+  enterMobileEditor,
+  finishMobileStageDrag,
+  openMobileOverlay,
+  updateMobileStageDrag,
+} from '../services/mobileNav.js'
 import { modelManager } from '../services/monaco/modelManager.js'
 import { notify } from '../services/notifications.js'
 import { isSolvedNode } from '../services/solvedIndex.js'
@@ -69,12 +74,12 @@ const emit = defineEmits([
 ])
 
 const searchInputRef = ref(null)
+const createBtnRef = ref(null)
 const createInputRef = ref(null)
 const renameInputRef = ref(null)
 
 const searchOpen = ref(false)
 const searchQuery = ref('')
-const createMenuOpen = ref(false)
 const menu = ref(null)
 const moveTargetNode = ref(null)
 const moveSelectedId = ref(null)
@@ -217,7 +222,6 @@ const displayRows = computed(() => (isSearching.value ? searchRows.value : visib
 // ------------------------------------------------------------ 搜索控制
 
 async function focusSearch() {
-  createMenuOpen.value = false
   closeContextMenu()
   searchOpen.value = true
   await nextTick()
@@ -226,7 +230,6 @@ async function focusSearch() {
 }
 
 function toggleSearch() {
-  createMenuOpen.value = false
   if (searchOpen.value) {
     closeSearch()
     return
@@ -306,7 +309,6 @@ function resolveCreateTarget(explicitTarget = null) {
 
 async function startCreate(kind = 'file', explicitTarget = null) {
   const nodeType = kind === 'directory' || kind === 'folder' ? 'directory' : 'file'
-  createMenuOpen.value = false
   closeContextMenu()
   if (renaming.id) cancelRename()
   if (searchOpen.value) closeSearch()
@@ -409,7 +411,6 @@ let committingRename = false
 
 async function startRename(node) {
   if (!node) return
-  createMenuOpen.value = false
   closeContextMenu()
   if (creating.active) cancelCreate()
 
@@ -530,7 +531,6 @@ function importTargetPathFor(node) {
 
 function openRowContextMenu(node, { x, y, anchorRect = null, guardMs = 0 } = {}) {
   if (!node) return
-  createMenuOpen.value = false
   if (renaming.id) cancelRename()
   if (creating.active) cancelCreate()
   selectNode(node.id)
@@ -538,6 +538,7 @@ function openRowContextMenu(node, { x, y, anchorRect = null, guardMs = 0 } = {})
     x,
     y,
     anchorRect,
+    policy: null,
     guardMs,
     node,
     items: buildFileMenuItems(node, {
@@ -744,23 +745,45 @@ function onRowClick(row) {
 // ------------------------------------------------------------ 顶栏动作
 
 function toggleCreateMenu() {
+  if (menu.value && !menu.value.node) {
+    closeContextMenu()
+    return
+  }
   closeContextMenu()
-  createMenuOpen.value = !createMenuOpen.value
-}
-
-function onPickCreate(kind) {
-  void startCreate(kind)
+  if (creating.active) cancelCreate()
+  if (renaming.id) cancelRename()
+  const rect = createBtnRef.value?.getBoundingClientRect?.() ?? null
+  const anchorRect = rect
+    ? { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom }
+    : null
+  menu.value = {
+    x: rect ? rect.right : 16,
+    y: rect ? rect.bottom : 56,
+    anchorRect: null,
+    policy: anchorRect
+      ? {
+          preset: 'element-y',
+          x: anchorRect.right,
+          align: 'right',
+          anchorRect,
+        }
+      : null,
+    guardMs: 0,
+    node: null,
+    items: buildFileMenuItems(null, {
+      hideShortcuts: true,
+      includeFindFile: false,
+    }),
+  }
 }
 
 function onOpenCloudSettings() {
-  createMenuOpen.value = false
   closeContextMenu()
   openMobileOverlay('settings', 'cloud')
   emit('open-settings', 'cloud')
 }
 
 function onOpenMore() {
-  createMenuOpen.value = false
   closeContextMenu()
   openMobileOverlay('more')
   emit('open-more')
@@ -789,14 +812,6 @@ function onDismissInstall() {
 
 // ------------------------------------------------------------ 返回栈消费
 
-const stopBackCreateMenu = watchBackLayer(
-  () => createMenuOpen.value,
-  () => {
-    createMenuOpen.value = false
-  },
-  { priority: BACK_LAYER_PRIORITY.DEFAULT },
-)
-
 const stopBackCreate = watchBackLayer(
   () => creating.active,
   () => cancelCreate(),
@@ -819,11 +834,227 @@ onBeforeUnmount(() => {
   clearLongPressTimer()
   if (suppressClickResetTimer) window.clearTimeout(suppressClickResetTimer)
   if (suppressContextMenuResetTimer) window.clearTimeout(suppressContextMenuResetTimer)
-  stopBackCreateMenu()
   stopBackCreate()
   stopBackRename()
   stopBackSearch()
 })
+
+// ------------------------------------------------------------ 左滑跟手进入代码区手势
+
+const HUB_SWIPE_ACTIVATE_PX = 10
+const HUB_SWIPE_COMMIT_RATIO = 0.24
+const HUB_SWIPE_VELOCITY_THRESHOLD = -0.32
+const HUB_SWIPE_DOMINANCE_RATIO = 1.4
+const hubReduceMotion =
+  typeof window !== 'undefined' ? window.matchMedia('(prefers-reduced-motion: reduce)') : null
+let hubSwipeSource = ''
+let hubSwipeStartX = null
+let hubSwipeStartY = null
+let hubSwipeLastX = null
+let hubSwipeLastTime = 0
+let hubSwipeVelX = 0
+let hubSwipeLastDx = 0
+let hubSwipeLastDy = 0
+let hubSwipeDragging = false
+let hubSwipeAborted = false
+
+function canStartHubSwipe(target) {
+  if (!hasCodeTabs.value) return false
+  if (
+    searchOpen.value ||
+    menu.value ||
+    moveTargetNode.value ||
+    creating.active ||
+    Boolean(renaming.id)
+  ) {
+    return false
+  }
+  if (target instanceof Element) {
+    if (target.closest('input, textarea, select, .mobile-hub__bar, .mobile-hub__fab')) {
+      return false
+    }
+  }
+  return true
+}
+
+function resetHubSwipe() {
+  hubSwipeSource = ''
+  hubSwipeStartX = null
+  hubSwipeStartY = null
+  hubSwipeLastX = null
+  hubSwipeLastTime = 0
+  hubSwipeVelX = 0
+  hubSwipeLastDx = 0
+  hubSwipeLastDy = 0
+  hubSwipeDragging = false
+  hubSwipeAborted = false
+}
+
+function hubStageWidth() {
+  const w = hubRootRef.value?.clientWidth || window.innerWidth || 390
+  return Math.max(260, w)
+}
+
+function startHubSwipe(x, y, source, target) {
+  if (hubSwipeSource && hubSwipeSource !== source) return
+  if (typeof x !== 'number' || typeof y !== 'number') return
+  if (!canStartHubSwipe(target)) {
+    resetHubSwipe()
+    return
+  }
+  hubSwipeSource = source
+  hubSwipeStartX = x
+  hubSwipeStartY = y
+  hubSwipeLastX = x
+  hubSwipeLastTime = performance.now()
+  hubSwipeVelX = 0
+  hubSwipeLastDx = 0
+  hubSwipeLastDy = 0
+  hubSwipeDragging = false
+  hubSwipeAborted = false
+}
+
+function moveHubSwipe(x, y, source) {
+  if (hubSwipeSource !== source || hubSwipeAborted) return
+  if (typeof x !== 'number' || typeof y !== 'number') return
+  const now = performance.now()
+  const dt = now - hubSwipeLastTime
+  if (dt > 4 && typeof hubSwipeLastX === 'number') {
+    const instV = (x - hubSwipeLastX) / dt
+    hubSwipeVelX = hubSwipeVelX * 0.4 + instV * 0.6
+    hubSwipeLastX = x
+    hubSwipeLastTime = now
+  }
+  const dx = x - hubSwipeStartX
+  const dy = y - hubSwipeStartY
+  hubSwipeLastDx = dx
+  hubSwipeLastDy = dy
+
+  if (!hubSwipeDragging) {
+    if (dx > 10 || (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx) * 1.1)) {
+      hubSwipeAborted = true
+      return
+    }
+    if (dx < -HUB_SWIPE_ACTIVATE_PX && Math.abs(dx) > Math.abs(dy) * HUB_SWIPE_DOMINANCE_RATIO) {
+      hubSwipeDragging = true
+      clearLongPressTimer()
+      suppressNextRowClick = true
+      scheduleClickSuppressionReset()
+    }
+  }
+
+  if (hubSwipeDragging) {
+    const reveal = Math.max(0, Math.min(1, (-dx - HUB_SWIPE_ACTIVATE_PX) / hubStageWidth()))
+    updateMobileStageDrag(reveal)
+  }
+}
+
+function endHubSwipe(x, y, source, cancelled = false) {
+  if (hubSwipeSource !== source) return
+  const wasDragging = hubSwipeDragging
+  const aborted = hubSwipeAborted || cancelled
+  const dx = typeof x === 'number' && !Number.isNaN(x) ? x - hubSwipeStartX : hubSwipeLastDx
+  const dy = typeof y === 'number' && !Number.isNaN(y) ? y - hubSwipeStartY : hubSwipeLastDy
+  const velX = hubSwipeVelX
+  resetHubSwipe()
+
+  const canEnter =
+    !aborted &&
+    hasCodeTabs.value &&
+    !searchOpen.value &&
+    !menu.value &&
+    !moveTargetNode.value &&
+    !creating.active &&
+    !renaming.id
+
+  if (!wasDragging) {
+    if (
+      canEnter &&
+      dx < -52 &&
+      Math.abs(dx) > Math.abs(dy) * HUB_SWIPE_DOMINANCE_RATIO
+    ) {
+      clearLongPressTimer()
+      suppressNextRowClick = true
+      scheduleClickSuppressionReset()
+      onResumeSession()
+    }
+    return
+  }
+
+  const reveal = Math.max(0, Math.min(1, (-dx - HUB_SWIPE_ACTIVATE_PX) / hubStageWidth()))
+  const commit =
+    canEnter &&
+    (reveal >= HUB_SWIPE_COMMIT_RATIO || (velX < HUB_SWIPE_VELOCITY_THRESHOLD && dx < -36))
+
+  if (commit) {
+    clearLongPressTimer()
+    suppressNextRowClick = true
+    scheduleClickSuppressionReset()
+  }
+  finishMobileStageDrag(commit ? 'editor' : 'hub', {
+    reducedMotion: Boolean(hubReduceMotion?.matches),
+  })
+}
+
+function onHubPointerDown(event) {
+  if (event.pointerType !== 'pen') return
+  startHubSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`, event.target)
+}
+
+function onHubPointerMove(event) {
+  if (event.pointerType !== 'pen') return
+  moveHubSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`)
+}
+
+function onHubPointerUp(event) {
+  if (event.pointerType !== 'pen') return
+  endHubSwipe(event.clientX, event.clientY, `p:${event.pointerId ?? '0'}`, false)
+}
+
+function onHubPointerCancel(event) {
+  if (event.pointerType !== 'pen') return
+  endHubSwipe(null, null, `p:${event.pointerId ?? '0'}`, true)
+}
+
+function onHubTouchStart(event) {
+  if ((event.touches?.length ?? 0) > 1) {
+    hubSwipeAborted = true
+    if (hubSwipeDragging) {
+      hubSwipeDragging = false
+      resetHubSwipe()
+      finishMobileStageDrag('hub', { reducedMotion: Boolean(hubReduceMotion?.matches) })
+    }
+    return
+  }
+  const touch = event.touches?.[0]
+  if (!touch) return
+  startHubSwipe(touch.clientX, touch.clientY, 'touch', event.target)
+}
+
+function onHubTouchMove(event) {
+  if ((event.touches?.length ?? 0) > 1) {
+    hubSwipeAborted = true
+    if (hubSwipeDragging) {
+      resetHubSwipe()
+      finishMobileStageDrag('hub', { reducedMotion: Boolean(hubReduceMotion?.matches) })
+    }
+    return
+  }
+  const touch = event.touches?.[0]
+  if (!touch) return
+  moveHubSwipe(touch.clientX, touch.clientY, 'touch')
+}
+
+function onHubTouchEnd(event) {
+  const touch = event.changedTouches?.[0]
+  endHubSwipe(touch?.clientX, touch?.clientY, 'touch', false)
+}
+
+function onHubTouchCancel() {
+  endHubSwipe(null, null, 'touch', true)
+}
+
+const hubRootRef = ref(null)
 
 defineExpose({
   startCreate,
@@ -832,7 +1063,19 @@ defineExpose({
 </script>
 
 <template>
-  <section class="mobile-hub" :aria-label="t('app.mobile.hubTitle')">
+  <section
+    ref="hubRootRef"
+    class="mobile-hub"
+    :aria-label="t('app.mobile.hubTitle')"
+    @pointerdown="onHubPointerDown"
+    @pointermove="onHubPointerMove"
+    @pointerup="onHubPointerUp"
+    @pointercancel="onHubPointerCancel"
+    @touchstart.passive="onHubTouchStart"
+    @touchmove.passive="onHubTouchMove"
+    @touchend="onHubTouchEnd"
+    @touchcancel="onHubTouchCancel"
+  >
     <!-- 1. 唯一全宽 56px 顶栏 -->
     <header class="mobile-hub__bar">
       <div class="mobile-hub__brand" role="img" :aria-label="t('app.mobile.hubTitle')">
@@ -912,50 +1155,18 @@ defineExpose({
       <div class="mobile-hub__actions">
         <div class="mobile-hub__create-wrap">
           <button
+            ref="createBtnRef"
             type="button"
             class="mobile-hub__icon-btn"
-            :class="{ 'is-active': createMenuOpen }"
+            :class="{ 'is-active': Boolean(menu && !menu.node) }"
             :aria-label="t('app.mobile.newItem')"
             :title="t('app.mobile.newItem')"
             aria-haspopup="menu"
-            :aria-expanded="createMenuOpen"
+            :aria-expanded="Boolean(menu && !menu.node)"
             @click="toggleCreateMenu"
           >
             <AppIcon name="plus" :size="20" :stroke-width="2.25" />
           </button>
-
-          <div
-            v-if="createMenuOpen"
-            class="mobile-hub__menu-backdrop"
-            aria-hidden="true"
-            @click="createMenuOpen = false"
-          ></div>
-
-          <div
-            v-if="createMenuOpen"
-            class="mobile-hub__create-menu"
-            role="menu"
-            :aria-label="t('app.mobile.newItem')"
-          >
-            <button
-              type="button"
-              class="mobile-hub__menu-item"
-              role="menuitem"
-              @click="onPickCreate('file')"
-            >
-              <AppIcon name="file-plus" :size="16" class="mobile-hub__menu-icon" />
-              <span>{{ t('app.mobile.newFile') }}</span>
-            </button>
-            <button
-              type="button"
-              class="mobile-hub__menu-item"
-              role="menuitem"
-              @click="onPickCreate('directory')"
-            >
-              <AppIcon name="folder-plus" :size="16" class="mobile-hub__menu-icon" />
-              <span>{{ t('app.mobile.newFolder') }}</span>
-            </button>
-          </div>
         </div>
 
         <button
@@ -1382,6 +1593,7 @@ defineExpose({
       :x="menu.x"
       :y="menu.y"
       :anchor-rect="menu.anchorRect"
+      :policy="menu.policy"
       :items="menu.items"
       :open-guard-ms="menu.guardMs"
       @select="onMenuSelect"
@@ -1471,6 +1683,7 @@ defineExpose({
   gap: 0;
   padding: 0;
   background: var(--hub-bg);
+  overflow: hidden;
   box-sizing: border-box;
 }
 
@@ -1513,11 +1726,13 @@ defineExpose({
   position: absolute;
   left: 0;
   right: 0;
-  top: 100%;
-  height: 14px;
+  /* 向上搭接 2px 实色区，消除高分屏 / 缩放下 top: 100% 亚像素取整造成的 1px 透字细缝 */
+  top: calc(100% - 2px);
+  height: 16px;
   background: linear-gradient(
     to bottom,
     var(--mobile-header-bg) 0%,
+    var(--mobile-header-bg) 2px,
     color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
   );
   pointer-events: none;
@@ -1612,63 +1827,11 @@ defineExpose({
   background: var(--ok);
 }
 
-/* ---- 顶栏「+」轻量新建菜单 ---- */
+/* ---- 顶栏「+」新建按钮包裹 ---- */
 
 .mobile-hub__create-wrap {
   position: relative;
   display: inline-flex;
-}
-
-.mobile-hub__menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 95;
-}
-
-.mobile-hub__create-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  min-width: 172px;
-  padding: 4px;
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  background: var(--bg-raised);
-  box-shadow: var(--menu-shadow);
-  z-index: 96;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mobile-hub__menu-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-:where(html.is-hoverable) .mobile-hub__menu-item:hover,
-.mobile-hub__menu-item:active {
-  background: var(--settings-row-hover);
-}
-
-.mobile-hub__menu-icon {
-  flex: 0 0 auto;
-  color: var(--text-dim);
 }
 
 /* ---- PWA 安装提示横幅（Edge-to-Edge） ---- */
@@ -1777,6 +1940,7 @@ defineExpose({
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
+  touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
   user-select: none;
   -webkit-user-select: none;
