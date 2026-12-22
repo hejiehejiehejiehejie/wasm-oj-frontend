@@ -736,6 +736,17 @@ function onCloseFromOverview(id) {
 
 <style scoped>
 .mobile-tab-bar {
+  --tab-pill-bg: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 78%, var(--bg-raised)) 80%,
+    transparent
+  );
+  --tab-pill-bg-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 45%, var(--bg-raised)) 88%,
+    transparent
+  );
+  --tab-pill-shadow: none;
   position: absolute;
   top: 0;
   left: 0;
@@ -749,6 +760,20 @@ function onCloseFromOverview(id) {
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
+}
+
+:root[data-scheme='light'] .mobile-tab-bar {
+  --tab-pill-bg: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 72%, var(--bg-raised)) 84%,
+    transparent
+  );
+  --tab-pill-bg-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 86%, var(--bg-raised)) 92%,
+    transparent
+  );
+  --tab-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
 .mobile-tab-bar__backdrop {
@@ -777,8 +802,8 @@ function onCloseFromOverview(id) {
 .mobile-tab-bar__backdrop-tint {
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--bg-editor-pane) 92%, transparent) 0%,
-    color-mix(in srgb, var(--bg-editor-pane) 62%, transparent) 55%,
+    color-mix(in srgb, var(--bg-editor-pane) 82%, transparent) 0%,
+    color-mix(in srgb, var(--bg-editor-pane) 46%, transparent) 54%,
     color-mix(in srgb, var(--bg-editor-pane) 0%, transparent) 100%
   );
 }
@@ -800,12 +825,12 @@ function onCloseFromOverview(id) {
   align-items: center;
   justify-content: center;
   height: 40px;
-  border: 1px solid var(--border-soft);
+  border: none;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--bg-fab, var(--bg-raised)) 82%, transparent);
+  background: var(--tab-pill-bg);
   color: var(--text);
   backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--tab-pill-shadow);
   box-sizing: border-box;
   flex: 0 0 auto;
   cursor: pointer;
@@ -813,7 +838,6 @@ function onCloseFromOverview(id) {
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color 140ms var(--ease-fade),
-    border-color 140ms var(--ease-fade),
     color 140ms var(--ease-fade),
     transform 120ms var(--ease-motion),
     opacity 140ms var(--ease-fade);
@@ -830,12 +854,12 @@ function onCloseFromOverview(id) {
 }
 
 :where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__back:hover {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
   color: var(--text);
 }
 
 .mobile-tab-bar__pill.mobile-tab-bar__back:active {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
   color: var(--text);
   transform: scale(0.94);
 }
@@ -851,11 +875,11 @@ function onCloseFromOverview(id) {
 
 :where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__doc:hover,
 .mobile-tab-bar__pill.mobile-tab-bar__doc.is-open {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
 }
 
 .mobile-tab-bar__pill.mobile-tab-bar__doc:active {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
   transform: scale(0.985);
 }
 
@@ -974,12 +998,12 @@ function onCloseFromOverview(id) {
 }
 
 :where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__run:not(:disabled):not(.is-running):hover {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
   color: var(--run-accent);
 }
 
 .mobile-tab-bar__pill.mobile-tab-bar__run:not(:disabled):not(.is-running):active {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
   color: var(--run-accent);
   transform: scale(0.94);
 }
@@ -1000,7 +1024,7 @@ function onCloseFromOverview(id) {
 
 :where(html.is-hoverable) .mobile-tab-bar__pill.mobile-tab-bar__run.is-running:not(:disabled):hover,
 .mobile-tab-bar__pill.mobile-tab-bar__run.is-running:not(:disabled):active {
-  background: color-mix(in srgb, var(--bg-control) 86%, transparent);
+  background: var(--tab-pill-bg-active);
   color: var(--info);
 }
 

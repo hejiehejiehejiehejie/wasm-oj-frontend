@@ -887,18 +887,21 @@ async function verifyNarrowSmoke(browser, url) {
           !!backStyle &&
           Math.round(backBox?.width ?? 0) === Math.round(backBox?.height ?? 0) &&
           parseFloat(backStyle.borderRadius) >= 100 &&
-          backStyle.borderTopWidth === '1px' &&
+          backStyle.borderTopWidth === '0px' &&
+          backStyle.boxShadow === 'none' &&
           backStyle.backdropFilter.includes('blur'),
         docCapsule:
           !!docStyle &&
           parseFloat(docStyle.borderRadius) >= 100 &&
-          docStyle.borderTopWidth === '1px' &&
+          docStyle.borderTopWidth === '0px' &&
+          docStyle.boxShadow === 'none' &&
           docStyle.backdropFilter.includes('blur'),
         runCircleCapsule:
           !!runStyle &&
           Math.round(runBox?.width ?? 0) === Math.round(runBox?.height ?? 0) &&
           parseFloat(runStyle.borderRadius) >= 100 &&
-          runStyle.borderTopWidth === '1px' &&
+          runStyle.borderTopWidth === '0px' &&
+          runStyle.boxShadow === 'none' &&
           runStyle.backdropFilter.includes('blur'),
         hostStartsAtTop: !!hostBox && Math.round(hostBox.top) === 0,
         firstLineClear: Number.isFinite(firstLineTop) && !!docBox && firstLineTop >= docBox.bottom + 4,
