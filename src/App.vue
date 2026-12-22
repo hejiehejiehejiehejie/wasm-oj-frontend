@@ -4709,6 +4709,14 @@ html[data-ambient='off'] .app {
   opacity: calc(1 - var(--mobile-stage-reveal, 0) * 0.28);
 }
 
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-hub__fab),
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-hub__fab) {
+  transform: translate3d(0, calc(var(--mobile-stage-reveal, 0) * 8px), 0)
+    scale(calc(1 - var(--mobile-stage-reveal, 0) * 0.02));
+  filter: brightness(calc(1 - var(--mobile-stage-reveal, 0) * 0.16));
+  will-change: transform, filter;
+}
+
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet),
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor,
@@ -4727,6 +4735,7 @@ html[data-ambient='off'] .app {
 }
 
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .mobile-files-stage,
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-hub__fab),
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging .pane--editor,
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-dragging :deep(.mobile-judge-sheet) {
   transition: none;
@@ -4738,6 +4747,12 @@ html[data-ambient='off'] .app {
     opacity 240ms var(--ease-fade);
 }
 
+:where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-hub__fab) {
+  transition:
+    transform 240ms var(--ease-motion),
+    filter 240ms var(--ease-fade);
+}
+
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling .pane--editor,
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-settling :deep(.mobile-judge-sheet) {
   transition: transform 240ms var(--ease-motion);
@@ -4747,8 +4762,18 @@ html[data-ambient='off'] .app {
   animation: mobile-hub-rise-in 280ms var(--ease-motion) both;
 }
 
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-enter-active :deep(.mobile-hub__fab) {
+  animation: mobile-hub-fab-rise-in 280ms var(--ease-motion) both;
+  will-change: transform, filter;
+}
+
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-leave-active {
   animation: mobile-hub-recess-out 280ms var(--ease-motion) both;
+}
+
+:where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-leave-active :deep(.mobile-hub__fab) {
+  animation: mobile-hub-fab-recess-out 280ms var(--ease-motion) both;
+  will-change: transform, filter;
 }
 
 :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
@@ -4796,6 +4821,28 @@ html[data-ambient='off'] .app {
   }
 }
 
+@keyframes mobile-hub-fab-recess-out {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+  }
+  to {
+    transform: translate3d(0, 8px, 0) scale(0.98);
+    filter: brightness(0.84);
+  }
+}
+
+@keyframes mobile-hub-fab-rise-in {
+  from {
+    transform: translate3d(0, 8px, 0) scale(0.98);
+    filter: brightness(0.84);
+  }
+  to {
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: brightness(1);
+  }
+}
+
 @keyframes mobile-editor-cover-in {
   from {
     transform: translate3d(100%, 0, 0);
@@ -4817,6 +4864,8 @@ html[data-ambient='off'] .app {
 @media (prefers-reduced-motion: reduce) {
   .mobile-hub-stage-enter-active,
   .mobile-hub-stage-leave-active,
+  :where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-enter-active :deep(.mobile-hub__fab),
+  :where(html[data-layout='mobile']) .workspace .mobile-files-stage.mobile-hub-stage-leave-active :deep(.mobile-hub__fab),
   :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor .pane--editor,
   :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-editor :deep(.mobile-judge-sheet),
   :where(html[data-layout='mobile']) .workspace.is-mobile-stage-to-hub .pane--editor,
