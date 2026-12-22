@@ -13,13 +13,13 @@
  */
 import { computed, inject, nextTick, onBeforeUnmount, ref, unref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { appViewportBox, onViewportChange } from '../composables/useMobileKeyboard.js'
 import { t } from '../i18n/index.js'
 import { leafById } from '../services/editorPanes.js'
 import { isViewId } from '../services/editorViewIds.js'
 import { fileIconName } from '../services/fileIcons.js'
 import { handleMobileBack, mobileTabPopoverOpen } from '../services/mobileNav.js'
 import { modelManager } from '../services/monaco/modelManager.js'
+import { layoutMode } from '../services/shellSettings.js'
 import { closeTabItem, focusTab } from '../services/tabFlow.js'
 import { stripOrder } from '../services/tabStrip.js'
 import { getNodeById, workspace } from '../services/vfs/workspaceStore.js'
@@ -27,6 +27,11 @@ import { getNodeById, workspace } from '../services/vfs/workspaceStore.js'
 const SWIPE_THRESHOLD_X = 40
 const SWIPE_DOMINANCE_RATIO = 1.4
 const SWIPE_DRAG_LIMIT = 18
+
+const SHEET_DRAG_SLOP = 6
+const SHEET_CLOSE_DISTANCE = 80
+const SHEET_FLICK_MIN_DY = 28
+const SHEET_FLICK_VELOCITY = 0.45
 
 /**
  * @typedef {Object} MobileTabBarProps
@@ -60,11 +65,15 @@ const runCtx = inject('mobileRunContext', null)
 
 const headerRef = ref(null)
 const docRef = ref(null)
-const popoverPos = ref({ top: 56, maxHeight: 260 })
 
 const dragOffsetX = ref(0)
 const isDragging = ref(false)
 const switchAnim = ref('')
+
+const isSheetDragging = ref(false)
+const sheetDragY = ref(0)
+
+const isSheetOpen = computed(() => layoutMode.value === 'mobile' && mobileTabPopoverOpen.value)
 
 const codeTabs = computed(() => {
   const rawTabs = props.paneId ? (leafById(props.paneId)?.tabs ?? []) : stripOrder.value
@@ -136,7 +145,9 @@ const docDragStyle = computed(() =>
   dragOffsetX.value !== 0 ? { transform: `translateX(${dragOffsetX.value}px)` } : undefined,
 )
 
-const canCloseOthers = computed(() => codeTabs.value.length > 1)
+const sheetStyle = computed(() =>
+  sheetDragY.value > 0 ? { '--sheet-drag-y': `${Math.round(sheetDragY.value)}px` } : undefined,
+)
 
 function tabName(id) {
   return getNodeById(id)?.name ?? t('app.tabs.untitled')
@@ -161,22 +172,6 @@ function prefersReducedMotion() {
   )
 }
 
-function updatePopoverPosition() {
-  const docRect = docRef.value?.getBoundingClientRect?.()
-  const headerRect = headerRef.value?.getBoundingClientRect?.()
-  const anchorBottom =
-    docRect && docRect.bottom > 0
-      ? docRect.bottom
-      : headerRect && headerRect.bottom > 0
-        ? headerRect.bottom
-        : 48
-  const box = appViewportBox()
-  const top = Math.round(anchorBottom + 8)
-  const viewportBottom = box && box.bottom > 0 ? box.bottom : window.innerHeight || 640
-  const maxHeight = Math.min(280, Math.max(160, Math.round((viewportBottom - top) * 0.48)))
-  popoverPos.value = { top, maxHeight }
-}
-
 function closePopover() {
   if (mobileTabPopoverOpen.value) {
     mobileTabPopoverOpen.value = false
@@ -184,41 +179,157 @@ function closePopover() {
 }
 
 function onPopoverKeydown(event) {
-  if (event.key === 'Escape' && mobileTabPopoverOpen.value) {
+  if (event.key === 'Escape' && isSheetOpen.value) {
     event.preventDefault()
     event.stopPropagation()
     closePopover()
   }
 }
 
-let offViewport = null
+let keydownBound = false
 
 function bindPopoverListeners() {
-  if (offViewport) return
+  if (keydownBound) return
   window.addEventListener('keydown', onPopoverKeydown, true)
-  window.addEventListener('resize', updatePopoverPosition)
-  offViewport = onViewportChange(updatePopoverPosition)
+  keydownBound = true
 }
 
 function unbindPopoverListeners() {
+  if (!keydownBound) return
   window.removeEventListener('keydown', onPopoverKeydown, true)
-  window.removeEventListener('resize', updatePopoverPosition)
-  offViewport?.()
-  offViewport = null
+  keydownBound = false
 }
 
 watch(
-  mobileTabPopoverOpen,
+  isSheetOpen,
   (open) => {
     if (open) {
-      nextTick(updatePopoverPosition)
+      isSheetDragging.value = false
+      sheetDragY.value = 0
       bindPopoverListeners()
     } else {
+      isSheetDragging.value = false
       unbindPopoverListeners()
     }
   },
   { immediate: true },
 )
+
+let sheetPointerId = null
+let sheetTouchOnly = false
+let sheetDragStartY = 0
+let sheetDragStartTime = 0
+let sheetDidDrag = false
+
+function beginSheetDrag(clientY, pointerId, touchOnly) {
+  if (!isSheetOpen.value) return
+  if (typeof clientY !== 'number' || Number.isNaN(clientY)) return
+  sheetPointerId = pointerId
+  sheetTouchOnly = touchOnly
+  sheetDragStartY = clientY
+  sheetDragStartTime = performance.now()
+  sheetDidDrag = false
+  isSheetDragging.value = true
+}
+
+function moveSheetDrag(clientY) {
+  if (!isSheetDragging.value) return
+  if (typeof clientY !== 'number' || Number.isNaN(clientY)) return
+  const dy = clientY - sheetDragStartY
+  if (Math.abs(dy) >= SHEET_DRAG_SLOP) {
+    sheetDidDrag = true
+  }
+  sheetDragY.value = Math.max(0, dy)
+}
+
+function finishSheetDrag(cancelled = false) {
+  if (!isSheetDragging.value) return
+  const dy = sheetDragY.value
+  const elapsed = Math.max(16, performance.now() - sheetDragStartTime)
+  const velocity = dy / elapsed
+  const wasDragged = sheetDidDrag
+
+  isSheetDragging.value = false
+  sheetPointerId = null
+  sheetTouchOnly = false
+  sheetDidDrag = false
+
+  if (cancelled || !wasDragged) {
+    sheetDragY.value = 0
+    return
+  }
+
+  const shouldClose =
+    dy >= SHEET_CLOSE_DISTANCE || (dy >= SHEET_FLICK_MIN_DY && velocity >= SHEET_FLICK_VELOCITY)
+  if (shouldClose) {
+    closePopover()
+  } else {
+    sheetDragY.value = 0
+  }
+}
+
+function onSheetPointerDown(event) {
+  if (event.button !== undefined && event.button !== 0 && event.pointerType === 'mouse') return
+  if (event.target?.closest?.('.mobile-tab-popover__close')) return
+  if (isSheetDragging.value) return
+  try {
+    event.currentTarget?.setPointerCapture?.(event.pointerId)
+  } catch {
+    // 兼容不支持 pointer capture 的环境
+  }
+  beginSheetDrag(event.clientY, event.pointerId ?? 'mouse', false)
+}
+
+function onSheetPointerMove(event) {
+  if (!isSheetDragging.value || sheetTouchOnly) return
+  if (sheetPointerId !== null && event.pointerId !== undefined && event.pointerId !== sheetPointerId) {
+    return
+  }
+  moveSheetDrag(event.clientY)
+}
+
+function onSheetPointerUp(event) {
+  if (!isSheetDragging.value || sheetTouchOnly) return
+  if (sheetPointerId !== null && event.pointerId !== undefined && event.pointerId !== sheetPointerId) {
+    return
+  }
+  finishSheetDrag(false)
+}
+
+function onSheetPointerCancel(event) {
+  if (!isSheetDragging.value || sheetTouchOnly) return
+  if (sheetPointerId !== null && event.pointerId !== undefined && event.pointerId !== sheetPointerId) {
+    return
+  }
+  finishSheetDrag(true)
+}
+
+function onSheetTouchStart(event) {
+  if (event.target?.closest?.('.mobile-tab-popover__close')) return
+  if (isSheetDragging.value) return
+  const y = event.touches?.[0]?.clientY
+  beginSheetDrag(y, null, true)
+}
+
+function onSheetTouchMove(event) {
+  if (!isSheetDragging.value || !sheetTouchOnly) return
+  const y = event.touches?.[0]?.clientY
+  moveSheetDrag(y)
+}
+
+function onSheetTouchEnd() {
+  if (!isSheetDragging.value || !sheetTouchOnly) return
+  finishSheetDrag(false)
+}
+
+function onSheetTouchCancel() {
+  if (!isSheetDragging.value || !sheetTouchOnly) return
+  finishSheetDrag(true)
+}
+
+function onSheetAfterLeave() {
+  sheetDragY.value = 0
+}
 
 let swipeStartX = null
 let swipeStartY = null
@@ -428,24 +539,6 @@ function onCloseFromOverview(id) {
     closePopover()
   }
 }
-
-function onCloseOtherTabs() {
-  if (!canCloseOthers.value) return
-  const keepId =
-    activeTabId.value && codeTabs.value.includes(activeTabId.value)
-      ? activeTabId.value
-      : codeTabs.value[0]
-  const others = codeTabs.value.filter((id) => id !== keepId)
-  for (const id of others) {
-    closeTabItem(id)
-    emit('close-tab', id)
-  }
-  if (keepId && activeTabId.value !== keepId) {
-    focusTab(keepId)
-    emit('select-tab', keepId)
-  }
-  closePopover()
-}
 </script>
 
 <template>
@@ -470,8 +563,8 @@ function onCloseOtherTabs() {
         ref="docRef"
         type="button"
         class="mobile-tab-bar__pill mobile-tab-bar__doc"
-        :class="{ 'is-open': mobileTabPopoverOpen }"
-        :aria-expanded="mobileTabPopoverOpen"
+        :class="{ 'is-open': isSheetOpen }"
+        :aria-expanded="isSheetOpen"
         aria-haspopup="dialog"
         :aria-label="docAriaLabel"
         :title="docTitleAttr"
@@ -530,80 +623,113 @@ function onCloseOtherTabs() {
     </div>
 
     <Teleport to="body">
-      <div
-        v-if="mobileTabPopoverOpen"
-        class="mobile-tab-popover-scrim"
-        aria-hidden="true"
-        @click="closePopover"
-        @wheel.prevent
-        @contextmenu.prevent
-      ></div>
-      <section
-        v-if="mobileTabPopoverOpen"
-        class="mobile-tab-popover"
-        role="dialog"
-        aria-modal="true"
-        :aria-label="t('app.mobile.tabOverview')"
-        :style="{
-          top: `${popoverPos.top}px`,
-          maxHeight: `${popoverPos.maxHeight}px`,
-        }"
-        @click.stop
-      >
-        <div class="mobile-tab-popover__list-wrap">
-          <p v-if="codeTabs.length === 0" class="mobile-tab-popover__empty">
-            {{ t('app.mobile.noOpenTabs') }}
-          </p>
+      <Transition name="mobile-tab-scrim">
+        <div
+          v-if="isSheetOpen"
+          class="mobile-tab-popover-scrim"
+          aria-hidden="true"
+          @click="closePopover"
+          @wheel.prevent
+          @contextmenu.prevent
+        ></div>
+      </Transition>
 
-          <ul v-else class="mobile-tab-popover__list" role="list">
-            <li
-              v-for="id in codeTabs"
-              :key="id"
-              class="mobile-tab-popover__item"
-              :class="{ 'is-active': id === activeTabId }"
-            >
-              <button
-                type="button"
-                class="mobile-tab-popover__item-main"
-                :aria-current="id === activeTabId ? 'true' : undefined"
-                @click="onSelectFromOverview(id)"
-              >
-                <AppIcon
-                  :name="tabIcon(id)"
-                  :size="15"
-                  class="mobile-tab-popover__file-icon"
-                  :class="`is-${tabIcon(id)}`"
-                />
-                <span class="mobile-tab-popover__item-name">{{ tabName(id) }}</span>
-                <span
-                  v-if="isDirty(id)"
-                  class="mobile-tab-popover__item-dirty"
-                  :title="t('app.tabs.dirty')"
-                  :aria-label="t('app.tabs.dirty')"
-                ></span>
-              </button>
-              <button
-                type="button"
-                class="mobile-tab-popover__item-close"
-                :aria-label="t('app.mobile.closeTab')"
-                :title="t('app.mobile.closeTab')"
-                @click.stop="onCloseFromOverview(id)"
-              >
-                <AppIcon name="close" :size="14" />
-              </button>
-            </li>
-          </ul>
-        </div>
-
-        <button
-          v-if="canCloseOthers"
-          type="button"
-          class="mobile-tab-popover__close-others"
-          @click="onCloseOtherTabs"
+      <Transition name="mobile-tab-sheet" @after-leave="onSheetAfterLeave">
+        <section
+          v-if="isSheetOpen"
+          class="mobile-tab-popover"
+          :class="{ 'is-dragging': isSheetDragging }"
+          :style="sheetStyle"
+          role="dialog"
+          aria-modal="true"
+          :aria-label="t('app.mobile.openTabsTitle')"
+          @click.stop
         >
-          {{ t('app.mobile.closeOtherTabs') }}
-        </button>
-      </section>
+          <div
+            class="mobile-tab-popover__top"
+            @pointerdown="onSheetPointerDown"
+            @pointermove="onSheetPointerMove"
+            @pointerup="onSheetPointerUp"
+            @pointercancel="onSheetPointerCancel"
+            @touchstart.passive="onSheetTouchStart"
+            @touchmove.passive="onSheetTouchMove"
+            @touchend="onSheetTouchEnd"
+            @touchcancel="onSheetTouchCancel"
+          >
+            <div class="mobile-tab-popover__handle-wrap" aria-hidden="true">
+              <span class="mobile-tab-popover__handle"></span>
+            </div>
+
+            <div class="mobile-tab-popover__header">
+              <span class="mobile-tab-popover__spacer" aria-hidden="true"></span>
+              <h2 class="mobile-tab-popover__title">{{ t('app.mobile.openTabsTitle') }}</h2>
+              <button
+                type="button"
+                class="mobile-tab-popover__close"
+                :aria-label="t('app.mobile.close')"
+                :title="t('app.mobile.close')"
+                @click="closePopover"
+              >
+                <AppIcon name="close" :size="16" />
+              </button>
+            </div>
+          </div>
+
+          <div class="mobile-tab-popover__body">
+            <div class="mobile-tab-popover__card">
+              <p v-if="codeTabs.length === 0" class="mobile-tab-popover__empty">
+                {{ t('app.mobile.noOpenTabs') }}
+              </p>
+
+              <ul v-else class="mobile-tab-popover__list" role="list">
+                <li
+                  v-for="id in codeTabs"
+                  :key="id"
+                  class="mobile-tab-popover__item"
+                  :class="{ 'is-active': id === activeTabId }"
+                >
+                  <button
+                    type="button"
+                    class="mobile-tab-popover__item-main"
+                    :aria-current="id === activeTabId ? 'true' : undefined"
+                    @click="onSelectFromOverview(id)"
+                  >
+                    <AppIcon
+                      :name="tabIcon(id)"
+                      :size="17"
+                      class="mobile-tab-popover__file-icon"
+                      :class="`is-${tabIcon(id)}`"
+                    />
+                    <span class="mobile-tab-popover__item-name">{{ tabName(id) }}</span>
+                    <span
+                      v-if="isDirty(id)"
+                      class="mobile-tab-popover__item-dirty"
+                      :title="t('app.tabs.dirty')"
+                      :aria-label="t('app.tabs.dirty')"
+                    ></span>
+                    <AppIcon
+                      v-if="id === activeTabId"
+                      name="check"
+                      :size="16"
+                      class="mobile-tab-popover__item-check"
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    class="mobile-tab-popover__item-close"
+                    :aria-label="t('app.mobile.closeTab')"
+                    :title="t('app.mobile.closeTab')"
+                    @click.stop="onCloseFromOverview(id)"
+                  >
+                    <AppIcon name="close" :size="15" />
+                  </button>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </Transition>
     </Teleport>
   </header>
 </template>
@@ -907,7 +1033,7 @@ function onCloseOtherTabs() {
   opacity: 0.38;
 }
 
-/* ---- 胶囊下方浮空文件总览面板（Teleport 到 body） ---- */
+/* ---- 贴底文件切换抽屉（Antigravity Bottom Sheet，Teleport 到 body） ---- */
 .mobile-tab-popover-scrim {
   position: fixed;
   inset: 0;
@@ -919,42 +1045,170 @@ function onCloseOtherTabs() {
 
 .mobile-tab-popover {
   position: fixed;
-  left: 12px;
-  right: 12px;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 125;
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  background: var(--bg-sidebar-solid, var(--menu-bg));
-  box-shadow: var(--menu-shadow);
+  max-height: 70dvh;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-sizing: border-box;
+  border-top: 1px solid var(--border-soft);
+  border-right: none;
+  border-bottom: none;
+  border-left: none;
+  border-radius: 20px 20px 0 0;
+  background: var(--bg-ground);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.22);
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
-  animation: mobile-tab-popover-in 0.16s var(--ease-motion) forwards;
+  transform: translateY(var(--sheet-drag-y, 0px));
+  transition: transform 220ms var(--ease-motion);
 }
 
-@keyframes mobile-tab-popover-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
+.mobile-tab-popover.is-dragging {
+  transition: none;
 }
 
-.mobile-tab-popover__list-wrap {
+.mobile-tab-scrim-enter-active {
+  transition: opacity 260ms var(--ease-fade);
+}
+
+.mobile-tab-scrim-leave-active {
+  transition: opacity 220ms var(--ease-fade);
+}
+
+.mobile-tab-scrim-enter-from,
+.mobile-tab-scrim-leave-to {
+  opacity: 0;
+}
+
+.mobile-tab-sheet-enter-active {
+  transition: transform 280ms var(--ease-motion);
+  will-change: transform;
+}
+
+.mobile-tab-sheet-leave-active {
+  transition: transform 220ms var(--ease-motion);
+  will-change: transform;
+}
+
+.mobile-tab-sheet-enter-from,
+.mobile-tab-sheet-leave-to {
+  transform: translateY(100%);
+}
+
+.mobile-tab-popover__top {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  touch-action: none;
+}
+
+.mobile-tab-popover__handle-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 0 4px;
+}
+
+.mobile-tab-popover__handle {
+  width: 36px;
+  height: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text-dim) 34%, transparent);
+  transition:
+    background-color 140ms var(--ease-fade),
+    width 140ms var(--ease-motion);
+}
+
+.mobile-tab-popover.is-dragging .mobile-tab-popover__handle {
+  width: 44px;
+  background: color-mix(in srgb, var(--text-dim) 56%, transparent);
+}
+
+.mobile-tab-popover__header {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 12px;
+}
+
+.mobile-tab-popover__spacer {
+  width: 36px;
+  height: 36px;
+}
+
+.mobile-tab-popover__title {
+  margin: 0;
+  font-family: var(--font-sans, system-ui);
+  font-size: 16.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--text);
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-tab-popover__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--bg-fab, var(--bg-control));
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms var(--ease-fade),
+    color 140ms var(--ease-fade),
+    transform 120ms var(--ease-motion);
+}
+
+:where(html.is-hoverable) .mobile-tab-popover__close:hover,
+.mobile-tab-popover__close:active {
+  background: var(--bg-control-hover, var(--icon-hover-bg));
+  color: var(--text);
+}
+
+.mobile-tab-popover__close:active {
+  transform: scale(0.94);
+}
+
+.mobile-tab-popover__body {
   flex: 1 1 auto;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 6px 8px;
+  padding: 0 14px;
+}
+
+.mobile-tab-popover__card {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid var(--border-soft);
+  background: var(--bg-editor-pane);
   overflow: hidden;
 }
 
 .mobile-tab-popover__empty {
   margin: 0;
-  padding: 12px 8px;
+  padding: 20px 16px;
   text-align: center;
-  font-size: var(--font-size-caption);
+  font-size: var(--font-size-body);
   color: var(--text-dim);
 }
 
@@ -964,19 +1218,27 @@ function onCloseOtherTabs() {
   list-style: none;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.mobile-tab-popover__list::-webkit-scrollbar {
+  display: none;
 }
 
 .mobile-tab-popover__item {
   display: flex;
   align-items: center;
   gap: 4px;
-  min-height: 36px;
-  padding: 0 4px 0 8px;
-  border-radius: 6px;
-  transition: background-color 0.12s ease;
+  min-height: 50px;
+  border-radius: 0;
+  transition: background-color 120ms var(--ease-fade);
+}
+
+.mobile-tab-popover__item + .mobile-tab-popover__item {
+  border-top: 1px solid var(--border-hairline);
 }
 
 .mobile-tab-popover__item.is-active {
@@ -990,11 +1252,11 @@ function onCloseOtherTabs() {
 .mobile-tab-popover__item-main {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 36px;
-  padding: 0;
+  min-height: 50px;
+  padding: 0 6px 0 16px;
   border: none;
   background: transparent;
   color: var(--text);
@@ -1002,6 +1264,14 @@ function onCloseOtherTabs() {
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-tab-popover__item-main:active {
+  background: var(--bg-hover-soft);
+}
+
+.mobile-tab-popover__item.is-active .mobile-tab-popover__item-main:active {
+  background: transparent;
 }
 
 .mobile-tab-popover__file-icon {
@@ -1024,7 +1294,9 @@ function onCloseOtherTabs() {
 .mobile-tab-popover__item-name {
   flex: 1 1 auto;
   min-width: 0;
+  font-family: var(--font-sans, system-ui);
   font-size: var(--font-size-body);
+  font-weight: 500;
   line-height: 1.3;
   color: var(--text);
   overflow: hidden;
@@ -1033,7 +1305,7 @@ function onCloseOtherTabs() {
 }
 
 .mobile-tab-popover__item.is-active .mobile-tab-popover__item-name {
-  font-weight: 500;
+  font-weight: 600;
   color: var(--accent-text);
 }
 
@@ -1045,12 +1317,18 @@ function onCloseOtherTabs() {
   flex: 0 0 auto;
 }
 
+.mobile-tab-popover__item-check {
+  flex: 0 0 auto;
+  color: var(--accent-text);
+}
+
 .mobile-tab-popover__item-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
+  margin-right: 8px;
   border: none;
   border-radius: var(--menu-item-radius);
   background: transparent;
@@ -1059,6 +1337,7 @@ function onCloseOtherTabs() {
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 120ms var(--ease-fade), color 120ms var(--ease-fade);
 }
 
 :where(html.is-hoverable) .mobile-tab-popover__item-close:hover,
@@ -1067,30 +1346,20 @@ function onCloseOtherTabs() {
   color: var(--text);
 }
 
-.mobile-tab-popover__close-others {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  height: 34px;
-  padding: 0 12px;
-  border: none;
-  border-top: 1px solid var(--border-divider);
-  background: transparent;
-  color: var(--text-dim);
-  font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-caption);
-  font-weight: 500;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition: color 0.12s ease, background-color 0.12s ease;
-}
+@media (prefers-reduced-motion: reduce) {
+  .mobile-tab-popover,
+  .mobile-tab-popover__handle,
+  .mobile-tab-popover__close,
+  .mobile-tab-scrim-enter-active,
+  .mobile-tab-scrim-leave-active,
+  .mobile-tab-sheet-enter-active,
+  .mobile-tab-sheet-leave-active {
+    transition: none;
+  }
 
-:where(html.is-hoverable) .mobile-tab-popover__close-others:hover,
-.mobile-tab-popover__close-others:active {
-  background: var(--bg-hover-soft);
-  color: var(--text);
+  .mobile-tab-sheet-enter-from,
+  .mobile-tab-sheet-leave-to {
+    transform: none;
+  }
 }
 </style>

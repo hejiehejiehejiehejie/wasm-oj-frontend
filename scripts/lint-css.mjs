@@ -91,6 +91,8 @@ const PILL_OK = [
   /\.mobile-hub__fab/,
   // 手机端编码页顶部悬浮三枚胶囊（返回圆钮 + 文档标题胶囊 + 运行圆钮）：按设计为 999px 全圆角胶囊
   /\.mobile-tab-bar__pill/,
+  // 手机端底部文件抽屉右上角圆形关闭钮
+  /\.mobile-tab-popover__close/,
 ]
 
 /** 圆角按 §1.A「刻意不迁的形状」放行的选择器（值本身不在三档里，但有几何理由） */
@@ -128,6 +130,8 @@ const RADIUS_OK = [
   // 窄屏合一浮层的顶部组件快捷块（2026-12-12 全屏画布重构）：与组件菜单扁块 /
   // 快捷设置步进胶囊同一档 8px「块圆角」。
   /\.settings-sheet__comp/,
+  // 手机端底部文件抽屉大圆角分组卡（18px）
+  /\.mobile-tab-popover__card/,
 ]
 
 const RULES = {

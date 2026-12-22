@@ -261,7 +261,7 @@ async function step(name, fn) {
  *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、去噪文件树、长按/contextmenu 共用 ContextMenu 浮层、贴底活跃会话通栏）；
  *   J2) 点击 ⚙ 打开扁平全屏覆盖层（.mobile-overlay：56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭；
  *   J3) Level 2 编码：悬浮三胶囊 .mobile-tab-bar + 双层羽化遮罩 + 水平轻扫标题区切换文件且不误弹下拉 + 底部直角无拖拽条 Peek Bar；
- *   J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净；
+ *   J4) 点击标题展开贴底抽屉 .mobile-tab-popover（顶部拖拽条 + 居中标题 + 右侧圆形 × + 单层圆角分组卡片列表，无「关闭其他」），支持点文件切换、单文件关闭、点 × / 遮罩 / 下滑拖拽关闭；
  *   J5) Level 3 .mobile-judge-sheet：'half'（44px 合并头部 / 内层 .tests-pane__title 隐藏 / 直角无圆角露底 / 上半屏代码可视）
  *       ↔ 'full' 切换，及点击顶栏运行钮自动拉起 'half'；
  *   J5b) 逐级返回到 Level 1 大厅 + 原生列表点选 main.py 进入 Level 2 + 0 报错无溢出。
@@ -930,26 +930,61 @@ async function verifyNarrowSmoke(browser, url) {
       { editorState, afterSwipe },
     )
 
-    // ---- J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净 ----
+    // ---- J4) 点击标题展开贴底抽屉 .mobile-tab-popover（Antigravity Bottom Sheet，无「关闭其他」），校验切文件 / 单关 / × / 遮罩 / 拖拽关闭 ----
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
     await page.waitForSelector('.mobile-tab-popover', { visible: true, timeout: 10000 })
-    await wait(300)
+    await wait(350)
 
     const popoverOpen = await page.evaluate(() => {
       const pop = document.querySelector('.mobile-tab-popover')
       const scrim = document.querySelector('.mobile-tab-popover-scrim')
+      const handle = pop?.querySelector('.mobile-tab-popover__handle') ?? null
+      const title = pop?.querySelector('.mobile-tab-popover__title') ?? null
+      const closeBtn = pop?.querySelector('.mobile-tab-popover__close') ?? null
+      const card = pop?.querySelector('.mobile-tab-popover__card') ?? null
       const items = [...document.querySelectorAll('.mobile-tab-popover__item')]
-      const closeOthers = pop?.querySelector('.mobile-tab-popover__close-others') ?? null
+      const tabBar = document.querySelector('.mobile-tab-bar')
+      const judgePeek = document.querySelector('.mobile-judge-sheet')
       const popBox = pop?.getBoundingClientRect() ?? null
+      const closeBox = closeBtn?.getBoundingClientRect() ?? null
+      const popStyle = pop ? getComputedStyle(pop) : null
+      const closeStyle = closeBtn ? getComputedStyle(closeBtn) : null
+      const cardStyle = card ? getComputedStyle(card) : null
       return {
         visible: !!pop && pop.getClientRects().length > 0,
         scrimVisible: !!scrim && scrim.getClientRects().length > 0,
+        bottomAttached:
+          !!popBox &&
+          Math.round(popBox.left) === 0 &&
+          Math.round(popBox.right) === window.innerWidth &&
+          Math.abs(popBox.bottom - window.innerHeight) <= 2 &&
+          popBox.height <= window.innerHeight * 0.72 + 2,
+        topRoundedOnly:
+          !!popStyle &&
+          parseFloat(popStyle.borderTopLeftRadius) >= 18 &&
+          parseFloat(popStyle.borderTopRightRadius) >= 18 &&
+          popStyle.borderBottomLeftRadius === '0px' &&
+          popStyle.borderBottomRightRadius === '0px',
+        aboveBarAndPeek:
+          !!popStyle &&
+          !!tabBar &&
+          !!judgePeek &&
+          Number(popStyle.zIndex) > Number(getComputedStyle(tabBar).zIndex) &&
+          Number(popStyle.zIndex) > Number(getComputedStyle(judgePeek).zIndex),
+        handleVisible: !!handle && handle.getClientRects().length > 0,
+        titleVisible: !!title && title.getClientRects().length > 0 && title.textContent.trim().length > 0,
+        closeBtnCircle:
+          !!closeBox &&
+          !!closeStyle &&
+          Math.round(closeBox.width) >= 34 &&
+          Math.round(closeBox.width) === Math.round(closeBox.height) &&
+          parseFloat(closeStyle.borderRadius) >= 100,
+        cardRounded: !!cardStyle && parseFloat(cardStyle.borderRadius) >= 16,
+        comfortRows: items.length >= 2 && items.every((el) => Math.round(el.getBoundingClientRect().height) >= 48),
+        noCloseOthers: !pop?.querySelector('.mobile-tab-popover__close-others'),
         noQuickSwitch: !pop?.querySelector('.mobile-tab-popover__quick-switch'),
         noQuickStepper: !pop?.querySelector('.mobile-tab-popover__quick-stepper'),
         noFooterNewBtn: !pop?.querySelector('.mobile-tab-popover__footer'),
-        noDuplicateTitleHeader: !pop?.querySelector('.mobile-tab-popover__header'),
-        closeOthersVisible: !!closeOthers && closeOthers.getClientRects().length > 0,
-        closeOthersFlat: !!closeOthers && getComputedStyle(closeOthers).backgroundColor === 'rgba(0, 0, 0, 0)',
         itemNames: items.map(
           (el) => el.querySelector('.mobile-tab-popover__item-name')?.textContent.trim() ?? '',
         ),
@@ -962,51 +997,137 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
+    // 1) 点击背景遮罩关闭
     await page.evaluate(() => document.querySelector('.mobile-tab-popover-scrim')?.click())
     await page.waitForFunction(() => !document.querySelector('.mobile-tab-popover'), {
       timeout: 10000,
     })
-    await wait(250)
+    await wait(150)
     const popoverClosedByScrim = await page.evaluate(() => ({
       gone: !document.querySelector('.mobile-tab-popover'),
       scrimGone: !document.querySelector('.mobile-tab-popover-scrim'),
     }))
 
-    // 重开并点「关闭其他」，验证关闭其他标签并干净收起下拉
+    // 2) 重开后点击列表里的 main.py 切换文件并自动关闭抽屉
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
-    await page.waitForSelector('.mobile-tab-popover__close-others', { visible: true, timeout: 10000 })
-    await wait(150)
-    await page.evaluate(() => document.querySelector('.mobile-tab-popover__close-others')?.click())
+    await page.waitForSelector('.mobile-tab-popover', { visible: true, timeout: 10000 })
+    await wait(320)
+    await page.evaluate(() => {
+      const btn = [...document.querySelectorAll('.mobile-tab-popover__item-main')].find(
+        (el) => el.querySelector('.mobile-tab-popover__item-name')?.textContent.trim() === 'main.py',
+      )
+      btn?.click()
+    })
     await page.waitForFunction(() => !document.querySelector('.mobile-tab-popover'), {
       timeout: 10000,
     })
+    await wait(150)
+    const switchedFromSheet = await page.evaluate(() => ({
+      gone: !document.querySelector('.mobile-tab-popover'),
+      activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
+    }))
+
+    // 3) 重开后点击右上角圆形 × 关闭抽屉
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
+    await page.waitForSelector('.mobile-tab-popover__close', { visible: true, timeout: 10000 })
+    await wait(320)
+    await page.evaluate(() => document.querySelector('.mobile-tab-popover__close')?.click())
+    await page.waitForFunction(() => !document.querySelector('.mobile-tab-popover'), {
+      timeout: 10000,
+    })
+    await wait(150)
+    const closedByHeaderBtn = !await page.evaluate(() => !!document.querySelector('.mobile-tab-popover'))
+
+    // 4) 重开后验证拖拽：短距离缓慢下滑回弹不关闭，超过阈值下滑关闭
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
+    await page.waitForSelector('.mobile-tab-popover__top', { visible: true, timeout: 10000 })
+    await wait(320)
+    const dragAnchor = await page.evaluate(() => {
+      const r = document.querySelector('.mobile-tab-popover__top').getBoundingClientRect()
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + 16) }
+    })
+    await touchSwipeY(dragAnchor.x, dragAnchor.y, 26, 6, 40)
+    await wait(260)
+    const stayedAfterShortDrag = await page.evaluate(() => !!document.querySelector('.mobile-tab-popover'))
+
+    await touchSwipeY(dragAnchor.x, dragAnchor.y, 120, 8, 16)
+    await page.waitForFunction(() => !document.querySelector('.mobile-tab-popover'), {
+      timeout: 10000,
+    })
+    await wait(150)
+    const closedByDrag = !await page.evaluate(() => !!document.querySelector('.mobile-tab-popover'))
+
+    // 5) 重开后点击 main.py 行右侧 × 仅关闭该文件，再收起抽屉，验证只剩 main.cpp
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__doc')?.click())
+    await page.waitForSelector('.mobile-tab-popover__item-close', { visible: true, timeout: 10000 })
+    await wait(320)
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.mobile-tab-popover__item')].find(
+        (el) => el.querySelector('.mobile-tab-popover__item-name')?.textContent.trim() === 'main.py',
+      )
+      row?.querySelector('.mobile-tab-popover__item-close')?.click()
+    })
     await wait(200)
-    const afterCloseOthers = await page.evaluate(() => ({
+    const afterSingleClose = await page.evaluate(() => ({
+      sheetStillOpen: !!document.querySelector('.mobile-tab-popover'),
+      remainingItems: [...document.querySelectorAll('.mobile-tab-popover__item-name')].map((el) =>
+        el.textContent.trim(),
+      ),
+    }))
+    await page.evaluate(() => document.querySelector('.mobile-tab-popover__close')?.click())
+    await page.waitForFunction(() => !document.querySelector('.mobile-tab-popover'), {
+      timeout: 10000,
+    })
+    await wait(150)
+    const afterSheetFinished = await page.evaluate(() => ({
       popoverGone: !document.querySelector('.mobile-tab-popover'),
       activeTitle: document.querySelector('.mobile-tab-bar__title')?.textContent.trim() ?? '',
       countBadgeGone: !document.querySelector('.mobile-tab-bar__count'),
     }))
 
     record(
-      'J4. 手机端紧凑标签下拉：纯净列表 + 底部文字型关闭其他（无快捷设置/大按钮/重复标题）+ 关闭干净',
+      'J4. 手机端贴底文件抽屉：底部展开 / 无关闭其他 / 切文件 / 单关 / ×・遮罩・拖拽关闭',
       popoverOpen.visible &&
         popoverOpen.scrimVisible &&
+        popoverOpen.bottomAttached &&
+        popoverOpen.topRoundedOnly &&
+        popoverOpen.aboveBarAndPeek &&
+        popoverOpen.handleVisible &&
+        popoverOpen.titleVisible &&
+        popoverOpen.closeBtnCircle &&
+        popoverOpen.cardRounded &&
+        popoverOpen.comfortRows &&
+        popoverOpen.noCloseOthers &&
         popoverOpen.noQuickSwitch &&
         popoverOpen.noQuickStepper &&
         popoverOpen.noFooterNewBtn &&
-        popoverOpen.noDuplicateTitleHeader &&
-        popoverOpen.closeOthersVisible &&
-        popoverOpen.closeOthersFlat &&
         popoverOpen.itemNames.includes('main.cpp') &&
         popoverOpen.itemNames.includes('main.py') &&
         popoverOpen.insideViewport &&
         !popoverOpen.horizontalScroll &&
         popoverClosedByScrim.gone &&
         popoverClosedByScrim.scrimGone &&
-        afterCloseOthers.popoverGone &&
-        afterCloseOthers.activeTitle === 'main.cpp' &&
-        afterCloseOthers.countBadgeGone,
-      { popoverOpen, popoverClosedByScrim, afterCloseOthers },
+        switchedFromSheet.gone &&
+        switchedFromSheet.activeTitle === 'main.py' &&
+        closedByHeaderBtn &&
+        stayedAfterShortDrag &&
+        closedByDrag &&
+        afterSingleClose.sheetStillOpen &&
+        afterSingleClose.remainingItems.length === 1 &&
+        afterSingleClose.remainingItems[0] === 'main.cpp' &&
+        afterSheetFinished.popoverGone &&
+        afterSheetFinished.activeTitle === 'main.cpp' &&
+        afterSheetFinished.countBadgeGone,
+      {
+        popoverOpen,
+        popoverClosedByScrim,
+        switchedFromSheet,
+        closedByHeaderBtn,
+        stayedAfterShortDrag,
+        closedByDrag,
+        afterSingleClose,
+        afterSheetFinished,
+      },
     )
 
     // ---- J5) Level 3 评测 Bottom Sheet（'half' ↔ 'full' + 顶栏运行钮自动拉起 'half'）----
