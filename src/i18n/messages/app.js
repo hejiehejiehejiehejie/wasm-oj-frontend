@@ -126,7 +126,7 @@ export default {
 
       /** 手机端「更多」同级页面的分组标题（MobileMoreView） */
       morePage: {
-        tools: '组件与同步',
+        tools: '组件与工具',
         preferences: '快捷偏好',
         support: '支持',
         unbound: '未绑定',
@@ -381,7 +381,7 @@ export default {
       },
 
       morePage: {
-        tools: 'Tools & Sync',
+        tools: 'Components & Tools',
         preferences: 'Quick Preferences',
         support: 'Support',
         unbound: 'Not linked',

@@ -131,10 +131,11 @@ function canStep(row, delta) {
       <div class="mobile-more__card mobile-more__cta-card">
         <template v-if="installRows.length > 0">
           <button
-            v-for="row in installRows"
+            v-for="(row, index) in installRows"
             :key="row.id"
             type="button"
-            class="mobile-more__row mobile-more__row--link mobile-more__row--divided"
+            class="mobile-more__row mobile-more__row--link"
+            :class="{ 'mobile-more__row--divided': index > 0 }"
             @click="row.run()"
           >
             <span class="mobile-more__row-main">

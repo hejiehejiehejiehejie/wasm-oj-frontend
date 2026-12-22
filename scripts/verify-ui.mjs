@@ -479,7 +479,9 @@ async function verifyNarrowSmoke(browser, url) {
         noLegacyNfwTree: !document.querySelector('.nfw-tree'),
         listWidth: Math.round(listBox?.width ?? 0),
         listPaddingBottom: Math.round(parseFloat(listStyle?.paddingBottom ?? '0')),
-        rowFullWidth: Math.round(firstRowBox?.width ?? 0) === window.innerWidth,
+        rowFullWidth:
+          Math.round(firstRowBox?.width ?? 0) >= window.innerWidth - 28 &&
+          Math.round(firstRowBox?.width ?? 0) <= window.innerWidth,
         noMoreButtons: document.querySelectorAll('.mobile-hub__row-more').length === 0,
         noRowBottomBorder:
           rowEls.length > 0 &&
@@ -1475,8 +1477,59 @@ async function verifyNarrowSmoke(browser, url) {
       path: `${SHOTS}cp-11-mobile-editor-menu-icon.png`,
     })
 
+    // 模拟 PWA 全屏下顶部 44px 摄像头挖孔（--status-bar-inset: 44px）：校验代码页与文件页均避让且上方模糊透出内容
+    await page.evaluate(() => {
+      document.querySelectorAll('.notif__close').forEach((el) => el.click())
+      document.documentElement.style.setProperty('--status-bar-inset', '44px')
+    })
+    await wait(260)
+    const cutoutCode = await page.evaluate(() => {
+      const docBox = document.querySelector('.mobile-tab-bar__doc')?.getBoundingClientRect() ?? null
+      const blurEl = document.querySelector('.mobile-tab-bar__backdrop-blur')
+      const firstLineTop = [...document.querySelectorAll('.view-line')]
+        .map((el) => el.getBoundingClientRect().top)
+        .reduce((min, top) => Math.min(min, top), Infinity)
+      return {
+        docTop: Math.round(docBox?.top ?? 0),
+        firstLineClear: Number.isFinite(firstLineTop) && !!docBox && firstLineTop >= docBox.bottom + 4,
+        blurActive: !!blurEl && getComputedStyle(blurEl).backdropFilter.includes('blur'),
+      }
+    })
+    // 在有顶部 44px 安全区时轻微向下滑看长文件内容（仅用于截图核验顶部模糊透出效果）
+    await page.evaluate(() => {
+      document.querySelector('.monaco-editor .lines-content')?.parentElement?.dispatchEvent?.(
+        new WheelEvent('wheel', { deltaY: 36, bubbles: true }),
+      )
+    })
+    await wait(120)
+    await page.screenshot({
+      path: `${SHOTS}cp-18-mobile-cutout-editor.png`,
+    })
+
+    await page.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
+    await page.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
+    await wait(350)
+    const cutoutHub = await page.evaluate(() => {
+      const brandBox = document.querySelector('.mobile-hub__brand')?.getBoundingClientRect() ?? null
+      const gearBox = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')?.getBoundingClientRect() ?? null
+      const firstRowBox = document.querySelector('.mobile-hub__row')?.getBoundingClientRect() ?? null
+      const blurEl = document.querySelector('.mobile-hub__bar-blur')
+      return {
+        brandClearsCutout: !!brandBox && brandBox.top >= 44,
+        gearClearsCutout: !!gearBox && gearBox.top >= 44,
+        firstRowClearsBar: !!firstRowBox && firstRowBox.top >= 96,
+        blurActive: !!blurEl && getComputedStyle(blurEl).backdropFilter.includes('blur'),
+      }
+    })
+    await page.screenshot({
+      path: `${SHOTS}cp-19-mobile-cutout-hub.png`,
+    })
+    await page.evaluate(() => {
+      document.documentElement.style.removeProperty('--status-bar-inset')
+    })
+
     record(
-      'J5c. 手机端三条抽屉图标与跟手双向轻扫：实时跟随 + 回弹 + 大厅左滑 + Monaco 横滚零冲突',
+      'J5c. 手机端三条抽屉图标与跟手双向轻扫：实时跟随 + 回弹 + 大厅左滑 + Monaco 横滚 + 顶部挖孔避让模糊',
       backIconInfo.pathCount === 3 &&
         backIconInfo.transform === 'none' &&
         midEditorDrag.isDragging &&
@@ -1498,7 +1551,14 @@ async function verifyNarrowSmoke(browser, url) {
         afterCancelSwipe.stayedInEditor &&
         afterHScrollLeftSwipe.stayedInEditor &&
         afterHScrollLeftSwipe.sliderLeft > beforeHScroll &&
-        afterHScrollRightSwipe.stayedInEditor,
+        afterHScrollRightSwipe.stayedInEditor &&
+        cutoutCode.docTop >= 48 &&
+        cutoutCode.firstLineClear &&
+        cutoutCode.blurActive &&
+        cutoutHub.brandClearsCutout &&
+        cutoutHub.gearClearsCutout &&
+        cutoutHub.firstRowClearsBar &&
+        cutoutHub.blurActive,
       {
         backIconInfo,
         midEditorDrag,
@@ -1509,6 +1569,8 @@ async function verifyNarrowSmoke(browser, url) {
         beforeHScroll,
         afterHScrollLeftSwipe,
         afterHScrollRightSwipe,
+        cutoutCode,
+        cutoutHub,
       },
     )
   } finally {

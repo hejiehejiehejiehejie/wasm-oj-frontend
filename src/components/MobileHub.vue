@@ -1076,9 +1076,15 @@ defineExpose({
     @touchend="onHubTouchEnd"
     @touchcancel="onHubTouchCancel"
   >
-    <!-- 1. 唯一全宽 56px 顶栏 -->
+    <!-- 1. 唯一全宽悬浮顶栏（含安全区/挖孔避让 + 底部模糊透出） -->
     <header class="mobile-hub__bar">
-      <div class="mobile-hub__brand" role="img" :aria-label="t('app.mobile.hubTitle')">
+      <div class="mobile-hub__bar-backdrop" aria-hidden="true">
+        <div class="mobile-hub__bar-blur"></div>
+        <div class="mobile-hub__bar-tint"></div>
+      </div>
+
+      <div class="mobile-hub__bar-row">
+        <div class="mobile-hub__brand" role="img" :aria-label="t('app.mobile.hubTitle')">
         <svg
           class="mobile-hub__logo"
           viewBox="14 14 100 100"
@@ -1195,6 +1201,7 @@ defineExpose({
           <AppIcon name="gear" :size="20" :stroke-width="2.25" />
         </button>
       </div>
+      </div>
     </header>
 
     <!-- 2. PWA 未安装横幅（Edge-to-Edge 横条） -->
@@ -1234,6 +1241,7 @@ defineExpose({
     <!-- 4. 全宽原生文件列表 -->
     <div
       class="mobile-hub__list"
+      :class="{ 'has-install-banner': showInstallBanner }"
       role="tree"
       :aria-label="t('app.sidebar.explorer')"
       @scroll.passive="onListScroll"
@@ -1317,7 +1325,7 @@ defineExpose({
               <span v-if="row.isDir" class="mobile-hub__row-arrow" aria-hidden="true">
                 <AppIcon
                   name="chevron"
-                  :size="14"
+                  :size="15"
                   class="mobile-hub__arrow-icon"
                   :class="{ 'is-expanded': row.expanded }"
                 />
@@ -1698,44 +1706,75 @@ defineExpose({
   --hub-fab-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
-/* ---- 唯一全宽 56px 顶栏 ---- */
+/* ---- 唯一全宽悬浮顶栏（含安全区/挖孔避让与毛玻璃模糊透出） ---- */
 
 .mobile-hub__bar {
   --mobile-header-bg: var(--bg-panel);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  width: 100%;
+  height: calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  padding:
+    var(--mobile-safe-top, env(safe-area-inset-top, 0px))
+    max(8px, env(safe-area-inset-right, 0px))
+    0
+    max(16px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  background: transparent;
+  border-bottom: none;
+  border-radius: 0;
+  pointer-events: none;
+}
+
+.mobile-hub__bar-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(70px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  z-index: 0;
+  pointer-events: none;
+}
+
+.mobile-hub__bar-blur,
+.mobile-hub__bar-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mobile-hub__bar-blur {
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 50%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 50%, rgba(0, 0, 0, 0) 100%);
+}
+
+.mobile-hub__bar-tint {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--mobile-header-bg) 64%, transparent) 0%,
+    color-mix(in srgb, var(--mobile-header-bg) 36%, transparent) 58%,
+    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
+  );
+}
+
+.mobile-hub__bar-row {
   position: relative;
-  z-index: 4;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   width: 100%;
   height: 56px;
-  padding: 0 8px 0 16px;
-  box-sizing: border-box;
-  background: var(--mobile-header-bg);
-  border-bottom: none;
-  border-radius: 0;
-  flex: 0 0 auto;
-}
-
-.mobile-hub__bar::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  /* 向上搭接 2px 实色区，消除高分屏 / 缩放下 top: 100% 亚像素取整造成的 1px 透字细缝 */
-  top: calc(100% - 2px);
-  height: 16px;
-  background: linear-gradient(
-    to bottom,
-    var(--mobile-header-bg) 0%,
-    var(--mobile-header-bg) 2px,
-    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
-  );
   pointer-events: none;
 }
 
 .mobile-hub__brand {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   justify-content: flex-start;
@@ -1767,6 +1806,7 @@ defineExpose({
 }
 
 .mobile-hub__actions {
+  pointer-events: auto;
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1839,7 +1879,8 @@ defineExpose({
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  padding: 14px 16px 10px;
+  margin-top: calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 10px max(16px, env(safe-area-inset-left, 0px));
   border-bottom: 1px solid var(--border-hairline);
   border-radius: 0;
   background: var(--bg-panel);
@@ -1930,13 +1971,13 @@ defineExpose({
 /* ---- 全宽原生文件列表（Visual alignment with FileExplorer） ---- */
 
 .mobile-hub__list {
+  --hub-row-pad-x: 8px;
+  --hub-tree-indent: 10px;
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
-  --hub-row-pad-x: 8px;
-  --hub-tree-indent: 10px;
   padding:
-    10px
+    calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)) + 10px)
     calc(12px + env(safe-area-inset-right, 0px))
     calc(96px + env(safe-area-inset-bottom, 0px))
     calc(12px + env(safe-area-inset-left, 0px));
@@ -1949,6 +1990,10 @@ defineExpose({
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   box-sizing: border-box;
+}
+
+.mobile-hub__list.has-install-banner {
+  padding-top: 10px;
 }
 
 .mobile-hub__row {

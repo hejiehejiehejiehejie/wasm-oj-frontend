@@ -639,10 +639,10 @@ function openLink(notif, event) {
 /* 手机端（mobile）锚在 .workspace 顶部页头下方：跨越文件 / 代码 / 评测 / 更多四屏可见，
    同时避开底部通栏导航、软键盘与评测页脚。纵向轻微滑入，不引发横向滚动条。 */
 :where(html[data-layout='mobile']) .notif-center {
-  top: calc(var(--workspace-pad) + 42px);
+  top: calc(54px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
   bottom: auto;
-  left: calc(var(--workspace-pad) + 6px);
-  right: calc(var(--workspace-pad) + 6px);
+  left: max(10px, env(safe-area-inset-left, 0px));
+  right: max(10px, env(safe-area-inset-right, 0px));
   width: auto;
   max-width: 420px;
   margin-inline: auto;

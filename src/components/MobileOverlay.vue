@@ -144,6 +144,14 @@ function onCloseAll() {
       aria-modal="true"
     >
       <header class="mobile-overlay__bar">
+        <div
+          v-if="renderedKind === 'more'"
+          class="mobile-overlay__bar-backdrop"
+          aria-hidden="true"
+        >
+          <div class="mobile-overlay__bar-blur"></div>
+          <div class="mobile-overlay__bar-tint"></div>
+        </div>
         <button
           v-if="showBackBtn"
           type="button"
@@ -166,7 +174,26 @@ function onCloseAll() {
           :title="t('app.mobile.close')"
           @click="onCloseAll"
         >
-          <AppIcon name="close" :size="18" :stroke-width="2.25" />
+          <svg
+            viewBox="0 0 24 24"
+            width="18"
+            height="18"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M6.5 6.5L17.5 17.5"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+            />
+            <path
+              d="M17.5 6.5L6.5 17.5"
+              stroke="currentColor"
+              stroke-width="2.1"
+              stroke-linecap="round"
+            />
+          </svg>
         </button>
         <span v-else class="mobile-overlay__edge-spacer" aria-hidden="true"></span>
       </header>
@@ -228,7 +255,7 @@ function onCloseAll() {
   gap: 0;
   background: var(--mobile-header-bg);
   padding:
-    env(safe-area-inset-top, 0px)
+    var(--mobile-safe-top, env(safe-area-inset-top, 0px))
     env(safe-area-inset-right, 0px)
     0
     env(safe-area-inset-left, 0px);
@@ -238,6 +265,7 @@ function onCloseAll() {
 
 .mobile-overlay.is-flat-canvas {
   --mobile-header-bg: var(--bg-ground);
+  padding-top: 0;
 }
 
 .mobile-overlay__bar {
@@ -257,7 +285,65 @@ function onCloseAll() {
   flex: 0 0 auto;
 }
 
-.mobile-overlay__bar::after {
+.mobile-overlay.is-flat-canvas .mobile-overlay__bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 6;
+  height: calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  padding:
+    var(--mobile-safe-top, env(safe-area-inset-top, 0px))
+    max(12px, env(safe-area-inset-right, 0px))
+    0
+    max(12px, env(safe-area-inset-left, 0px));
+  background: transparent;
+  pointer-events: none;
+}
+
+.mobile-overlay.is-flat-canvas .mobile-overlay__bar > button,
+.mobile-overlay.is-flat-canvas .mobile-overlay__title {
+  position: relative;
+  z-index: 1;
+}
+
+.mobile-overlay.is-flat-canvas .mobile-overlay__bar > button {
+  pointer-events: auto;
+}
+
+.mobile-overlay__bar-backdrop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: calc(70px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
+  z-index: 0;
+  pointer-events: none;
+}
+
+.mobile-overlay__bar-blur,
+.mobile-overlay__bar-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.mobile-overlay__bar-blur {
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 50%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 50%, rgba(0, 0, 0, 0) 100%);
+}
+
+.mobile-overlay__bar-tint {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--mobile-header-bg) 64%, transparent) 0%,
+    color-mix(in srgb, var(--mobile-header-bg) 36%, transparent) 58%,
+    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
+  );
+}
+
+.mobile-overlay:not(.is-flat-canvas) .mobile-overlay__bar::after {
   content: '';
   position: absolute;
   left: 0;
@@ -319,26 +405,37 @@ function onCloseAll() {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid var(--border-soft);
+  line-height: 0;
+  border: none;
   border-radius: 999px;
-  background: var(--bg-fab, var(--bg-control));
-  color: var(--text-dim);
+  box-shadow: none;
+  background: var(--bg-control);
+  color: var(--text);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade), transform 120ms var(--ease-motion);
+  transition: background-color 140ms var(--ease-fade), transform 120ms var(--ease-motion);
 }
 
-:root[data-scheme='light'] .mobile-overlay__close {
-  border-color: transparent;
-  background: color-mix(in srgb, var(--bg-control) 88%, var(--bg-control-hover));
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.07);
+html[data-scheme='light'] .mobile-overlay__close {
+  border: none;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 :where(html.is-hoverable) .mobile-overlay__close:hover,
 .mobile-overlay__close:active {
-  background: var(--bg-control-hover, var(--icon-hover-bg));
+  border: none;
+  box-shadow: none;
+  background: var(--bg-control-hover);
   color: var(--text);
+}
+
+html[data-scheme='light']:where(html.is-hoverable) .mobile-overlay__close:hover,
+html[data-scheme='light'] .mobile-overlay__close:active {
+  border: none;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 
 .mobile-overlay__close:active {
@@ -369,6 +466,7 @@ function onCloseAll() {
 
 .mobile-overlay__body.is-flat-canvas {
   background: var(--bg-ground);
+  padding-top: calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
   padding-bottom: 0;
 }
 
@@ -449,6 +547,14 @@ function onCloseAll() {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mobile-overlay__close {
+    transition: none;
+  }
+
+  .mobile-overlay__close:active {
+    transform: none;
+  }
+
   .mobile-overlay-modal-enter-active,
   .mobile-overlay-modal-leave-active,
   .mobile-overlay-sub-push-enter-active,

@@ -443,6 +443,17 @@ const mobileFloatingHeaderActive = computed(() => isMobileLayout.value && !mdFul
 const mobileStagePaddingActive = computed(
   () => mobileFloatingHeaderActive.value && !mdBarVisible.value,
 )
+const safeTopProbeRef = ref(null)
+const mobileSafeTopPx = ref(0)
+let safeTopObserver = null
+
+function syncMobileSafeTop() {
+  const next = safeTopProbeRef.value?.getBoundingClientRect?.().height ?? 0
+  const rounded = Math.max(0, Math.round(next))
+  if (rounded !== mobileSafeTopPx.value) {
+    mobileSafeTopPx.value = rounded
+  }
+}
 
 /**
  * 外部文件正被拖在页面上时，顶上那枚线框亮一档、微微放大 —— 这是空态唯一的拖拽反馈。
@@ -536,7 +547,7 @@ function currentEditorOptions(settings = props.settings, scale = props.uiScale) 
     lineCount: editor.value?.getModel()?.getLineCount() ?? 1,
   })
   if (!mobileStagePaddingActive.value) return base
-  const mobileTop = Math.round(MOBILE_HEADER_TOP_PADDING * scale)
+  const mobileTop = Math.round(MOBILE_HEADER_TOP_PADDING * scale + mobileSafeTopPx.value)
   return {
     ...base,
     padding: {
@@ -841,7 +852,12 @@ onMounted(() => {
       syncGutterCompact()
     })
     paneWidthObserver.observe(host.value)
+    if (safeTopProbeRef.value) {
+      safeTopObserver = new ResizeObserver(syncMobileSafeTop)
+      safeTopObserver.observe(safeTopProbeRef.value)
+    }
   }
+  syncMobileSafeTop()
 
   // 启动时安静挂上当前 model（不抢焦点；会话恢复已建好 model）
   if (paneActiveId.value) {
@@ -943,6 +959,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onWindowKeydown, true)
   paneWidthObserver?.disconnect()
   paneWidthObserver = null
+  safeTopObserver?.disconnect()
+  safeTopObserver = null
   window.cancelAnimationFrame(scrollFrame)
   if (smartKeysTimer) {
     window.clearTimeout(smartKeysTimer)
@@ -1073,10 +1091,21 @@ watch(narrowLayout, () => {
   editor.value?.updateOptions(currentEditorOptions())
 })
 
-// 移动端悬浮页头显隐或从 mobile 切回桌面端时，刷新 Monaco 顶部留白并重排（切回非移动端恢复默认 padding.top）
-watch(mobileStagePaddingActive, () => {
+// 移动端悬浮页头显隐、安全区高度或从 mobile 切回桌面端时，刷新 Monaco 顶部留白并重排
+watch([mobileStagePaddingActive, mobileSafeTopPx], () => {
   editor.value?.updateOptions(currentEditorOptions())
   nextTick(() => editor.value?.layout())
+})
+
+watch(mobileFloatingHeaderActive, (active) => {
+  nextTick(() => {
+    if (active && safeTopProbeRef.value && typeof ResizeObserver === 'function') {
+      safeTopObserver?.disconnect()
+      safeTopObserver = new ResizeObserver(syncMobileSafeTop)
+      safeTopObserver.observe(safeTopProbeRef.value)
+    }
+    syncMobileSafeTop()
+  })
 })
 
 // 行号栏换档：窄屏 / 宽屏切换（旋屏、拖窗口跨过 600px）、窗格被拖宽拖窄、题解切双栏，
@@ -1322,6 +1351,12 @@ defineExpose({
       'is-mobile-header': mobileFloatingHeaderActive,
     }"
   >
+    <span
+      v-if="mobileFloatingHeaderActive"
+      ref="safeTopProbeRef"
+      class="editor-pane__safe-probe"
+      aria-hidden="true"
+    ></span>
     <!-- 全屏编辑时页签栏整条让位（Esc 或再点一次那颗按钮退出）；
          条带里一张页签都没有了才收掉那条空横条（判据见 stripEmpty —— 不是「有没有活跃文件」，
          全折叠时 activeId 是 null 但芯片还得留着让人点开） -->
@@ -1809,12 +1844,22 @@ defineExpose({
   position: relative;
 }
 
+.editor-pane__safe-probe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: var(--mobile-safe-top, env(safe-area-inset-top, 0px));
+  pointer-events: none;
+  visibility: hidden;
+}
+
 .editor-pane.is-mobile-header .editor-pane__bar {
-  margin-top: calc(56px + env(safe-area-inset-top, 0px));
+  margin-top: calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
 }
 
 .editor-pane.is-mobile-header .editor-pane__empty {
-  padding-top: calc(56px + env(safe-area-inset-top, 0px));
+  padding-top: calc(56px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
 }
 
 .editor-pane__stage {

@@ -670,7 +670,26 @@ function onCloseFromOverview(id) {
                 :title="t('app.mobile.close')"
                 @click="closePopover"
               >
-                <AppIcon name="close" :size="18" :stroke-width="2.25" />
+                <svg
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M6.5 6.5L17.5 17.5"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                  />
+                  <path
+                    d="M17.5 6.5L6.5 17.5"
+                    stroke="currentColor"
+                    stroke-width="2.1"
+                    stroke-linecap="round"
+                  />
+                </svg>
               </button>
             </div>
           </div>
@@ -707,13 +726,6 @@ function onCloseFromOverview(id) {
                       :title="t('app.tabs.dirty')"
                       :aria-label="t('app.tabs.dirty')"
                     ></span>
-                    <AppIcon
-                      v-if="id === activeTabId"
-                      name="check"
-                      :size="16"
-                      class="mobile-tab-popover__item-check"
-                      aria-hidden="true"
-                    />
                   </button>
                   <button
                     type="button"
@@ -753,7 +765,11 @@ function onCloseFromOverview(id) {
   right: 0;
   z-index: 20;
   width: 100%;
-  padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 0;
+  padding:
+    calc(8px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)))
+    max(12px, env(safe-area-inset-right, 0px))
+    0
+    max(12px, env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   background: transparent;
   border-bottom: none;
@@ -777,7 +793,7 @@ function onCloseFromOverview(id) {
   top: 0;
   left: 0;
   right: 0;
-  height: calc(68px + env(safe-area-inset-top, 0px));
+  height: calc(74px + var(--mobile-safe-top, env(safe-area-inset-top, 0px)));
   z-index: 0;
   pointer-events: none;
 }
@@ -790,16 +806,16 @@ function onCloseFromOverview(id) {
 }
 
 .mobile-tab-bar__backdrop-blur {
-  backdrop-filter: blur(8px);
-  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 42%, rgba(0, 0, 0, 0) 100%);
-  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 42%, rgba(0, 0, 0, 0) 100%);
+  backdrop-filter: blur(14px);
+  -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 52%, rgba(0, 0, 0, 0) 100%);
+  mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 52%, rgba(0, 0, 0, 0) 100%);
 }
 
 .mobile-tab-bar__backdrop-tint {
   background: linear-gradient(
     to bottom,
-    color-mix(in srgb, var(--bg-editor-pane) 82%, transparent) 0%,
-    color-mix(in srgb, var(--bg-editor-pane) 46%, transparent) 54%,
+    color-mix(in srgb, var(--bg-editor-pane) 62%, transparent) 0%,
+    color-mix(in srgb, var(--bg-editor-pane) 36%, transparent) 58%,
     color-mix(in srgb, var(--bg-editor-pane) 0%, transparent) 100%
   );
 }
@@ -1178,23 +1194,39 @@ function onCloseFromOverview(id) {
   width: 36px;
   height: 36px;
   padding: 0;
-  border: 1px solid var(--border-soft);
+  line-height: 0;
+  border: none;
   border-radius: 999px;
-  background: var(--bg-fab, var(--bg-control));
-  color: var(--text-dim);
+  box-shadow: none;
+  background: var(--bg-control);
+  color: var(--text);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   transition:
     background-color 140ms var(--ease-fade),
-    color 140ms var(--ease-fade),
     transform 120ms var(--ease-motion);
+}
+
+html[data-scheme='light'] .mobile-tab-popover__close {
+  border: none;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 :where(html.is-hoverable) .mobile-tab-popover__close:hover,
 .mobile-tab-popover__close:active {
-  background: var(--bg-control-hover, var(--icon-hover-bg));
+  border: none;
+  box-shadow: none;
+  background: var(--bg-control-hover);
   color: var(--text);
+}
+
+html[data-scheme='light']:where(html.is-hoverable) .mobile-tab-popover__close:hover,
+html[data-scheme='light'] .mobile-tab-popover__close:active {
+  border: none;
+  box-shadow: none;
+  background: color-mix(in srgb, var(--text) 14%, transparent);
 }
 
 .mobile-tab-popover__close:active {
@@ -1215,7 +1247,7 @@ function onCloseFromOverview(id) {
   display: flex;
   flex-direction: column;
   border-radius: 18px;
-  border: 1px solid var(--border-soft);
+  border: none;
   background: var(--bg-editor-pane);
   overflow: hidden;
 }
@@ -1333,11 +1365,6 @@ function onCloseFromOverview(id) {
   flex: 0 0 auto;
 }
 
-.mobile-tab-popover__item-check {
-  flex: 0 0 auto;
-  color: var(--accent-text);
-}
-
 .mobile-tab-popover__item-close {
   display: inline-flex;
   align-items: center;
@@ -1371,6 +1398,10 @@ function onCloseFromOverview(id) {
   .mobile-tab-sheet-enter-active,
   .mobile-tab-sheet-leave-active {
     transition: none;
+  }
+
+  .mobile-tab-popover__close:active {
+    transform: none;
   }
 
   .mobile-tab-sheet-enter-from,

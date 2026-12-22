@@ -3457,6 +3457,7 @@ onBeforeUnmount(() => {
       'is-keyboard': keyboardMode,
       'is-short': shortViewport,
       'is-typing': keyboardMode && keyboardUp,
+      'has-fullscreen-status': isFullscreen && showFullscreenStatusBar,
     }"
   >
     <!-- 临时调试读数条已删（2026-12-02）：安卓状态栏改为透明沉浸后，这条 fixed 在
@@ -4042,6 +4043,26 @@ html[data-ambient='off'] .app {
    放在所有 `.app` 规则之后：`:where()` 不计特异性，靠源序压过上面两条 padding-top。 */
 :where(html[data-platform='android']) .app {
   padding-top: var(--status-bar-inset, 0px);
+}
+
+/* 手机端全宽画布统一下放顶部安全区 / 挖孔避让变量：
+   - `.app` 自身不垫实色 padding-top，让工作区顶到屏幕最上沿（y=0），避免在 PWA 全屏或刘海屏顶部留出一道死板暗带；
+   - 由各手机端页头（代码三胶囊 / 大厅顶栏 / 更多设置顶栏）统一消费 `--mobile-safe-top`，配合背景毛玻璃模糊透出下方滚动内容。 */
+:where(html[data-layout='mobile']) .app {
+  --mobile-safe-top: max(env(safe-area-inset-top, 0px), var(--status-bar-inset, 0px));
+  padding-top: 0;
+}
+
+:where(html[data-layout='mobile']) .app.has-fullscreen-status {
+  --mobile-safe-top: max(30px, env(safe-area-inset-top, 0px), var(--status-bar-inset, 0px));
+}
+
+:where(html[data-layout='mobile']) .app > :deep(.fullscreen-status) {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
 }
 
 /* 键盘弹起时贴着底边的是键盘，Home 指示条被盖住，底部安全区不用再让出来 */
