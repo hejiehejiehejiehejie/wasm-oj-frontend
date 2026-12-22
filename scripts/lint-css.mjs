@@ -87,6 +87,8 @@ const PILL_OK = [
   // 胶囊内按钮 / 选中锚点都是 pill 形，999px 按设计如此 —— 正则同时覆盖
   // .activity-bar 与 .activity-bar__item（含 is-active）。
   /\.activity-bar/,
+  // 手机端大厅底部悬浮双胶囊（左大胶囊 + 右圆形搜索/关闭钮）：按设计为 999px 全圆角胶囊
+  /\.mobile-hub__fab/,
 ]
 
 /** 圆角按 §1.A「刻意不迁的形状」放行的选择器（值本身不在三档里，但有几何理由） */

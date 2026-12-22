@@ -412,10 +412,10 @@ async function verifyNarrowSmoke(browser, url) {
       const bar = document.querySelector('.mobile-hub__bar')
       const brand = document.querySelector('.mobile-hub__brand')
       const logoSvg = brand?.querySelector('.mobile-hub__logo')
-      const searchBtn = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:nth-child(1)')
       const createBtn = document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')
       const cloudBtn = document.querySelector('.mobile-hub__cloud-btn')
       const gearBtn = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')
+      const topActionCount = document.querySelectorAll('.mobile-hub__actions .mobile-hub__icon-btn').length
       const list = document.querySelector('.mobile-hub__list')
       const rowEls = [...document.querySelectorAll('.mobile-hub__row')]
       const dirEls = rowEls.filter((el) => el.classList.contains('is-dir'))
@@ -423,23 +423,28 @@ async function verifyNarrowSmoke(browser, url) {
       const mainRow = rowEls.find((el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp')
       const nestedRow = rowEls.find((el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'A.cpp')
       const nestedBefore = nestedRow ? getComputedStyle(nestedRow, '::before') : null
-      const session = document.querySelector('.mobile-hub__session')
-      const sessionName = document.querySelector('.mobile-hub__session-name')?.textContent.trim() ?? ''
+      const fabWrap = document.querySelector('.mobile-hub__fab')
+      const fabMain = document.querySelector('.mobile-hub__fab-main')
+      const fabAction = document.querySelector('.mobile-hub__fab-action')
+      const fabName = document.querySelector('.mobile-hub__fab-name')?.textContent.trim() ?? ''
       const barBox = bar?.getBoundingClientRect() ?? null
       const brandBox = brand?.getBoundingClientRect() ?? null
       const logoBox = logoSvg?.getBoundingClientRect() ?? null
-      const searchBox = searchBtn?.getBoundingClientRect() ?? null
       const createBox = createBtn?.getBoundingClientRect() ?? null
       const cloudBox = cloudBtn?.getBoundingClientRect() ?? null
       const gearBox = gearBtn?.getBoundingClientRect() ?? null
       const listBox = list?.getBoundingClientRect() ?? null
+      const listStyle = list ? getComputedStyle(list) : null
       const firstRowBox = rowEls[0]?.getBoundingClientRect() ?? null
-      const sessionBox = session?.getBoundingClientRect() ?? null
+      const fabMainBox = fabMain?.getBoundingClientRect() ?? null
+      const fabActionBox = fabAction?.getBoundingClientRect() ?? null
       const centerY = (b) => (b ? Math.round(b.top + b.height / 2) : -1)
       return {
         hubVisible: !!hub && hub.getClientRects().length > 0,
         barHeight: Math.round(barBox?.height ?? 0),
         barWidth: Math.round(barBox?.width ?? 0),
+        topActionCount,
+        noTopSearchBar: !document.querySelector('.mobile-hub__search'),
         brandLogoPresent:
           !!brand &&
           !!logoSvg &&
@@ -449,17 +454,16 @@ async function verifyNarrowSmoke(browser, url) {
         singleRowTopBar:
           !!barBox &&
           !!brandBox &&
-          !!searchBox &&
           !!createBox &&
           !!cloudBox &&
           !!gearBox &&
-          Math.abs(centerY(brandBox) - centerY(searchBox)) <= 3 &&
-          Math.abs(centerY(searchBox) - centerY(createBox)) <= 3 &&
+          Math.abs(centerY(brandBox) - centerY(createBox)) <= 3 &&
           Math.abs(centerY(createBox) - centerY(cloudBox)) <= 3 &&
           Math.abs(centerY(cloudBox) - centerY(gearBox)) <= 3,
         cloudIconOnly: !!cloudBtn && cloudBtn.textContent.trim() === '',
         noLegacyNfwTree: !document.querySelector('.nfw-tree'),
         listWidth: Math.round(listBox?.width ?? 0),
+        listPaddingBottom: Math.round(parseFloat(listStyle?.paddingBottom ?? '0')),
         rowFullWidth: Math.round(firstRowBox?.width ?? 0) === window.innerWidth,
         noMoreButtons: document.querySelectorAll('.mobile-hub__row-more').length === 0,
         noRowBottomBorder:
@@ -483,11 +487,20 @@ async function verifyNarrowSmoke(browser, url) {
           parseFloat(nestedBefore.width) >= 10 &&
           nestedBefore.backgroundImage.includes('gradient'),
         rows,
-        sessionVisible: !!session && (sessionBox?.height ?? 0) > 0,
-        sessionFullWidth: Math.round(sessionBox?.width ?? 0) === window.innerWidth,
-        sessionRadius: session ? getComputedStyle(session).borderRadius : null,
-        sessionName,
-        sessionBottom: Math.round(sessionBox?.bottom ?? 0),
+        fabVisible: !!fabWrap && !!fabMain && !!fabAction && (fabMainBox?.height ?? 0) >= 48,
+        fabFloatingInsets:
+          !!fabMainBox &&
+          !!fabActionBox &&
+          Math.round(fabMainBox.left) >= 12 &&
+          Math.round(window.innerWidth - fabActionBox.right) >= 12 &&
+          Math.round(fabActionBox.left - fabMainBox.right) >= 8 &&
+          Math.round(window.innerHeight - fabMainBox.bottom) >= 10,
+        fabMainRadius: fabMain ? parseFloat(getComputedStyle(fabMain).borderRadius) : 0,
+        fabActionSquareCircle:
+          !!fabActionBox &&
+          Math.round(fabActionBox.width) === Math.round(fabActionBox.height) &&
+          parseFloat(getComputedStyle(fabAction).borderRadius) >= 100,
+        fabName,
         viewportH: window.innerHeight,
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
@@ -496,6 +509,31 @@ async function verifyNarrowSmoke(browser, url) {
       path: `${SHOTS}cp-10-mobile-hub.png`,
       captureBeyondViewport: false,
     })
+
+    // 底部双胶囊原位变形测试：点击右侧搜索圆钮 -> 左胶囊变输入框并聚焦 -> 输入过滤 -> 点击 × 还原
+    await page.evaluate(() => document.querySelector('.mobile-hub__fab-action')?.click())
+    await page.waitForSelector('.mobile-hub__fab-search .mobile-hub__fab-input', { visible: true, timeout: 10000 })
+    await wait(150)
+    await page.type('.mobile-hub__fab-input', 'py')
+    await wait(200)
+    const fabSearchState = await page.evaluate(() => ({
+      searchActive: !!document.querySelector('.mobile-hub__fab-search'),
+      actionIsClose: !!document.querySelector('.mobile-hub__fab-action.is-search'),
+      filteredRows: [...document.querySelectorAll('.mobile-hub__row-name')].map((el) => el.textContent.trim()),
+      inputFocused: document.activeElement?.classList.contains('mobile-hub__fab-input') ?? false,
+    }))
+    await page.screenshot({
+      path: `${SHOTS}cp-10b-mobile-hub-search.png`,
+      captureBeyondViewport: false,
+    })
+    await page.evaluate(() => document.querySelector('.mobile-hub__fab-action')?.click())
+    await page.waitForSelector('.mobile-hub__fab-main', { visible: true, timeout: 10000 })
+    await wait(200)
+    const fabRestored = await page.evaluate(() => ({
+      mainVisible: !!document.querySelector('.mobile-hub__fab-main'),
+      searchGone: !document.querySelector('.mobile-hub__fab-search'),
+      rowCount: document.querySelectorAll('.mobile-hub__row').length,
+    }))
 
     // 真实触屏长按 main.cpp（> 420ms）就近弹出共用 ContextMenu 浮层，松手瞬间无误触，点遮罩关闭
     const mainRowCenter = await page.evaluate(() => {
@@ -598,15 +636,18 @@ async function verifyNarrowSmoke(browser, url) {
     await wait(200)
 
     record(
-      'J1. 手机端 Level 1 大厅：56px 顶栏 4 图标 / 对齐桌面树去噪列表与共用 ContextMenu / 贴底活跃会话通栏',
+      'J1. 手机端 Level 1 大厅：56px 顶栏 3 图标 / 对齐桌面树与共用 ContextMenu / 底部悬浮双胶囊',
       hubState.hubVisible &&
         hubState.barHeight === 56 &&
         hubState.barWidth === 390 &&
+        hubState.topActionCount === 3 &&
+        hubState.noTopSearchBar &&
         hubState.brandLogoPresent &&
         hubState.singleRowTopBar &&
         hubState.cloudIconOnly &&
         hubState.noLegacyNfwTree &&
         hubState.listWidth === 390 &&
+        hubState.listPaddingBottom >= 80 &&
         hubState.rowFullWidth &&
         hubState.noMoreButtons &&
         hubState.noRowBottomBorder &&
@@ -615,12 +656,19 @@ async function verifyNarrowSmoke(browser, url) {
         hubState.nestedGuideLineOk &&
         hubState.rows.includes('main.cpp') &&
         hubState.rows.includes('main.py') &&
-        hubState.sessionVisible &&
-        hubState.sessionFullWidth &&
-        hubState.sessionRadius === '0px' &&
-        hubState.sessionName === 'main.cpp' &&
-        hubState.sessionBottom <= hubState.viewportH &&
+        hubState.fabVisible &&
+        hubState.fabFloatingInsets &&
+        hubState.fabMainRadius >= 100 &&
+        hubState.fabActionSquareCircle &&
+        hubState.fabName === 'main.cpp' &&
         !hubState.horizontalScroll &&
+        fabSearchState.searchActive &&
+        fabSearchState.actionIsClose &&
+        fabSearchState.filteredRows.length === 1 &&
+        fabSearchState.filteredRows[0] === 'main.py' &&
+        fabRestored.mainVisible &&
+        fabRestored.searchGone &&
+        fabRestored.rowCount >= 3 &&
         guardHeld &&
         contextMenuOpen.visible &&
         contextMenuOpen.role === 'menu' &&
@@ -634,7 +682,7 @@ async function verifyNarrowSmoke(browser, url) {
         dirContextMenu.role === 'menu' &&
         dirContextMenu.inViewport &&
         dirContextMenu.itemCount >= 5,
-      { hubState, guardHeld, contextMenuOpen, contextMenuClosed, dirContextMenu },
+      { hubState, fabSearchState, fabRestored, guardHeld, contextMenuOpen, contextMenuClosed, dirContextMenu },
     )
 
     // ---- J2) 点击 ⚙ 打开扁平 .mobile-overlay（56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭 ----
@@ -727,7 +775,7 @@ async function verifyNarrowSmoke(browser, url) {
     )
 
     // ---- J3) 进入 Level 2 编码：48px 无框三段式顶栏 + 水平轻扫切文件 + 底部直角无拖拽条 Peek Bar ----
-    await page.evaluate(() => document.querySelector('.mobile-hub__session')?.click())
+    await page.evaluate(() => document.querySelector('.mobile-hub__fab-main')?.click())
     await page.waitForFunction(() => !document.querySelector('.mobile-hub'), { timeout: 10000 })
     await page.waitForSelector('.mobile-tab-bar', { visible: true, timeout: 10000 })
     await wait(400)
@@ -1034,7 +1082,7 @@ async function verifyNarrowSmoke(browser, url) {
     await wait(300)
     const afterBack2 = await page.evaluate(() => ({
       inHub: !!document.querySelector('.mobile-hub'),
-      sessionVisible: !!document.querySelector('.mobile-hub__session'),
+      sessionVisible: !!document.querySelector('.mobile-hub__fab-main'),
       horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
     }))
 
@@ -1943,7 +1991,7 @@ try {
       )
 
       // 3) 进 Level 2 → 开总览 → back 关总览 → 开评测 → back 收评测 → back 回大厅
-      await phone.evaluate(() => document.querySelector('.mobile-hub__session')?.click())
+      await phone.evaluate(() => document.querySelector('.mobile-hub__fab-main')?.click())
       await phone.waitForSelector('.mobile-tab-bar', { visible: true, timeout: 10000 })
       await wait(300)
 

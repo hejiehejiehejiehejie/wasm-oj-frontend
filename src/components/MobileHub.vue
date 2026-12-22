@@ -2,11 +2,11 @@
 /**
  * MobileHub —— 移动端 Level 1 全宽工作台大厅。
  *
- * 1. 唯一全宽 56px 顶栏：左侧品牌 Logo（复用 safari-pinned-tab.svg 单色剪影，跟随主题 currentColor）+ 右侧 4 枚 >= 40x40px 图标按钮（搜索 / 新建 / 云同步 / 更多设置）；
- * 2. 可展开行内搜索栏 + Edge-to-Edge PWA 安装横幅；
+ * 1. 唯一全宽 56px 顶栏：左侧品牌 Logo（复用 safari-pinned-tab.svg 单色剪影，跟随主题 currentColor）+ 右侧 3 枚 >= 40x40px 图标按钮（新建 / 云同步 / 更多设置）；
+ * 2. Edge-to-Edge PWA 安装横幅；
  * 3. 对齐桌面 FileExplorer 的全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、长按（400ms）或 contextmenu 就近弹出共用 ContextMenu；
  *    支持行内新建与行内重命名（显式确认/取消钮 + Enter/Esc）；
- * 4. 贴底活跃会话通栏（非圆角浮岛）：存在已打开代码文件且软键盘收起时展示，一键回到 Level 2 编码光标处。
+ * 4. 底部悬浮双胶囊（左大胶囊继续编码 / 无文件时新建文件，右圆形搜索/关闭钮；搜索态原位变形为搜索框与关闭钮）。
  */
 import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import AppDialog from './AppDialog.vue'
@@ -771,6 +771,14 @@ function onResumeSession() {
   emit('enter-editor')
 }
 
+function onPrimaryCapsuleClick() {
+  if (hasCodeTabs.value) {
+    onResumeSession()
+    return
+  }
+  void startCreate('file')
+}
+
 async function onInstallApp() {
   await install()
 }
@@ -801,6 +809,12 @@ const stopBackRename = watchBackLayer(
   { priority: BACK_LAYER_PRIORITY.DEFAULT },
 )
 
+const stopBackSearch = watchBackLayer(
+  () => searchOpen.value,
+  () => closeSearch(),
+  { priority: BACK_LAYER_PRIORITY.DEFAULT },
+)
+
 onBeforeUnmount(() => {
   clearLongPressTimer()
   if (suppressClickResetTimer) window.clearTimeout(suppressClickResetTimer)
@@ -808,6 +822,7 @@ onBeforeUnmount(() => {
   stopBackCreateMenu()
   stopBackCreate()
   stopBackRename()
+  stopBackSearch()
 })
 
 defineExpose({
@@ -836,18 +851,6 @@ defineExpose({
       </div>
 
       <div class="mobile-hub__actions">
-        <button
-          type="button"
-          class="mobile-hub__icon-btn"
-          :class="{ 'is-active': searchOpen }"
-          :aria-label="t('app.mobile.searchFiles')"
-          :title="t('app.mobile.searchFiles')"
-          :aria-pressed="searchOpen"
-          @click="toggleSearch"
-        >
-          <AppIcon name="search" :size="18" />
-        </button>
-
         <div class="mobile-hub__create-wrap">
           <button
             type="button"
@@ -924,44 +927,7 @@ defineExpose({
       </div>
     </header>
 
-    <!-- 2. 行内搜索栏 -->
-    <div v-if="searchOpen" class="mobile-hub__search">
-      <div class="mobile-hub__search-field">
-        <AppIcon name="search" :size="15" class="mobile-hub__search-icon" />
-        <input
-          ref="searchInputRef"
-          v-model="searchQuery"
-          type="text"
-          enterkeyhint="search"
-          class="mobile-hub__search-input"
-          :placeholder="t('app.mobile.searchPlaceholder')"
-          :aria-label="t('app.mobile.searchFiles')"
-          autocomplete="off"
-          spellcheck="false"
-          @keydown="onSearchKeydown"
-        />
-        <button
-          v-if="searchQuery"
-          type="button"
-          class="mobile-hub__search-clear"
-          :aria-label="t('app.mobile.close')"
-          @mousedown.prevent
-          @click="clearSearchQuery"
-        >
-          <AppIcon name="close" :size="14" />
-        </button>
-      </div>
-
-      <button
-        type="button"
-        class="mobile-hub__search-cancel"
-        @click="closeSearch"
-      >
-        {{ t('app.cancel') }}
-      </button>
-    </div>
-
-    <!-- 3. PWA 未安装横幅（Edge-to-Edge 横条） -->
+    <!-- 2. PWA 未安装横幅（Edge-to-Edge 横条） -->
     <aside
       v-if="showInstallBanner"
       class="mobile-hub__install"
@@ -1255,42 +1221,95 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 5. 贴底活跃会话通栏（非圆角浮岛） -->
-    <button
-      v-if="hasCodeTabs && !keyboardUp"
-      type="button"
-      class="mobile-hub__session"
-      :aria-label="`${t('app.mobile.activeSessionLabel')}: ${activeSessionName} · ${t('app.mobile.activeSession')}`"
-      @click="onResumeSession"
-    >
-      <span class="mobile-hub__session-main">
-        <AppIcon
-          :name="activeSessionIcon"
-          :size="16"
-          class="mobile-hub__session-icon"
-          :class="`is-${activeSessionIcon}`"
+    <!-- 4. 底部悬浮双胶囊（左大胶囊 + 右小圆） -->
+    <div class="mobile-hub__fab" :class="{ 'is-keyboard-up': keyboardUp }">
+      <div
+        v-if="searchOpen"
+        class="mobile-hub__fab-pill mobile-hub__fab-search"
+      >
+        <AppIcon name="search" :size="16" class="mobile-hub__fab-search-icon" />
+        <input
+          ref="searchInputRef"
+          v-model="searchQuery"
+          type="text"
+          enterkeyhint="search"
+          class="mobile-hub__fab-input"
+          :placeholder="t('app.mobile.searchPlaceholder')"
+          :aria-label="t('app.mobile.searchFiles')"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown="onSearchKeydown"
         />
-        <span class="mobile-hub__session-name">{{ activeSessionName }}</span>
-        <AppIcon
-          v-if="activeSessionSolved"
-          name="check"
-          :size="12"
-          class="mobile-hub__session-solved"
-          aria-hidden="true"
-        />
-        <span
-          v-if="activeSessionDirty"
-          class="mobile-hub__session-dirty"
-          :title="t('app.tabs.dirty')"
-          :aria-label="t('app.tabs.dirty')"
-        ></span>
-      </span>
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="mobile-hub__fab-clear"
+          :aria-label="t('app.mobile.close')"
+          @mousedown.prevent
+          @click="clearSearchQuery"
+        >
+          <AppIcon name="close" :size="14" />
+        </button>
+      </div>
 
-      <span class="mobile-hub__session-cta">
-        <span>{{ t('app.mobile.activeSession') }}</span>
-        <AppIcon name="chevron" :size="14" class="mobile-hub__session-arrow" />
-      </span>
-    </button>
+      <button
+        v-else
+        type="button"
+        class="mobile-hub__fab-pill mobile-hub__fab-main"
+        :class="{ 'is-empty': !hasCodeTabs }"
+        :aria-label="
+          hasCodeTabs
+            ? `${t('app.mobile.activeSessionLabel')}: ${activeSessionName} · ${t('app.mobile.activeSession')}`
+            : t('app.mobile.newFile')
+        "
+        @click="onPrimaryCapsuleClick"
+      >
+        <template v-if="hasCodeTabs">
+          <span class="mobile-hub__fab-file">
+            <AppIcon
+              :name="activeSessionIcon"
+              :size="16"
+              class="mobile-hub__fab-icon"
+              :class="`is-${activeSessionIcon}`"
+            />
+            <span class="mobile-hub__fab-name">{{ activeSessionName }}</span>
+            <AppIcon
+              v-if="activeSessionSolved"
+              name="check"
+              :size="12"
+              class="mobile-hub__fab-solved"
+              aria-hidden="true"
+            />
+            <span
+              v-if="activeSessionDirty"
+              class="mobile-hub__fab-dirty"
+              :title="t('app.tabs.dirty')"
+              :aria-label="t('app.tabs.dirty')"
+            ></span>
+          </span>
+          <AppIcon name="chevron" :size="14" class="mobile-hub__fab-arrow" aria-hidden="true" />
+        </template>
+
+        <template v-else>
+          <span class="mobile-hub__fab-file">
+            <AppIcon name="plus" :size="16" class="mobile-hub__fab-plus" aria-hidden="true" />
+            <span class="mobile-hub__fab-name">{{ t('app.mobile.newFile') }}</span>
+          </span>
+        </template>
+      </button>
+
+      <button
+        type="button"
+        class="mobile-hub__fab-pill mobile-hub__fab-action"
+        :class="{ 'is-search': searchOpen }"
+        :aria-label="searchOpen ? t('app.mobile.close') : t('app.mobile.searchFiles')"
+        :title="searchOpen ? t('app.mobile.close') : t('app.mobile.searchFiles')"
+        :aria-expanded="searchOpen"
+        @click="toggleSearch"
+      >
+        <AppIcon :name="searchOpen ? 'close' : 'search'" :size="18" />
+      </button>
+    </div>
 
     <!-- 6. 共用就近上下文菜单 -->
     <ContextMenu
@@ -1366,6 +1385,7 @@ defineExpose({
 
 <style scoped>
 .mobile-hub {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex: 1 1 0;
@@ -1530,93 +1550,6 @@ defineExpose({
   color: var(--text-dim);
 }
 
-/* ---- 行内搜索栏 ---- */
-
-.mobile-hub__search {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 8px 10px 8px 14px;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-hairline);
-  box-sizing: border-box;
-}
-
-.mobile-hub__search-field {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 6px 0 10px;
-  border: 1px solid var(--border-soft);
-  border-radius: 6px;
-  background: var(--bg-field);
-  box-sizing: border-box;
-}
-
-.mobile-hub__search-icon {
-  flex: 0 0 auto;
-  color: var(--text-faint);
-}
-
-.mobile-hub__search-input {
-  flex: 1 1 0;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: none;
-  background: transparent;
-  color: var(--text);
-  font: inherit;
-  font-size: var(--font-size-input);
-  outline: none;
-}
-
-.mobile-hub__search-input::placeholder {
-  color: var(--text-faint);
-}
-
-.mobile-hub__search-clear {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-
-.mobile-hub__search-cancel {
-  flex: 0 0 auto;
-  min-height: 36px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--accent-text, var(--accent));
-  font: inherit;
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-:where(html.is-hoverable) .mobile-hub__search-cancel:hover,
-.mobile-hub__search-cancel:active {
-  background: var(--accent-face-soft);
-}
-
 /* ---- PWA 安装提示横幅（Edge-to-Edge） ---- */
 
 .mobile-hub__install {
@@ -1719,7 +1652,7 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
-  padding: 6px 0 24px;
+  padding: 6px 0 calc(88px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -2020,37 +1953,66 @@ defineExpose({
   background: var(--bg-control-hover);
 }
 
-/* ---- 贴底活跃会话通栏（非圆角浮岛） ---- */
+/* ---- 底部悬浮双胶囊（左大胶囊 + 右圆形搜索/关闭钮） ---- */
 
-.mobile-hub__session {
-  flex: 0 0 auto;
+.mobile-hub__fab {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: none;
+  box-sizing: border-box;
+}
+
+.mobile-hub__fab.is-keyboard-up {
+  bottom: 12px;
+}
+
+.mobile-hub__fab-pill {
+  pointer-events: auto;
+  height: 50px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--bg-fab, var(--bg-raised));
+  color: var(--text);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: var(--menu-backdrop);
+  box-sizing: border-box;
+  transition:
+    background-color 140ms var(--ease-fade),
+    border-color 140ms var(--ease-fade),
+    transform 120ms var(--ease-motion);
+}
+
+.mobile-hub__fab-main {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  width: 100%;
-  min-height: 48px;
-  padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px));
-  border: none;
-  border-top: 1px solid var(--border-hairline);
-  border-radius: 0;
-  background: var(--bg-raised);
-  color: var(--text);
+  padding: 0 16px;
   font: inherit;
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  box-sizing: border-box;
-  transition: background-color 140ms var(--ease-fade);
 }
 
-:where(html.is-hoverable) .mobile-hub__session:hover,
-.mobile-hub__session:active {
+:where(html.is-hoverable) .mobile-hub__fab-main:hover,
+.mobile-hub__fab-main:active {
   background: var(--bg-control);
 }
 
-.mobile-hub__session-main {
+.mobile-hub__fab-main:active {
+  transform: scale(0.99);
+}
+
+.mobile-hub__fab-file {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -2058,32 +2020,37 @@ defineExpose({
   min-width: 0;
 }
 
-.mobile-hub__session-icon {
+.mobile-hub__fab-icon,
+.mobile-hub__fab-plus {
   flex: 0 0 auto;
   color: var(--text-dim);
 }
 
-.mobile-hub__session-icon.is-cpp {
+.mobile-hub__fab-plus {
+  color: var(--accent-text, var(--accent));
+}
+
+.mobile-hub__fab-icon.is-cpp {
   color: var(--icon-cpp);
 }
 
-.mobile-hub__session-icon.is-header {
+.mobile-hub__fab-icon.is-header {
   color: var(--icon-code);
 }
 
-.mobile-hub__session-icon.is-python {
+.mobile-hub__fab-icon.is-python {
   color: var(--icon-python);
 }
 
-.mobile-hub__session-icon.is-markdown {
+.mobile-hub__fab-icon.is-markdown {
   color: var(--icon-markdown);
 }
 
-.mobile-hub__session-icon.is-file {
+.mobile-hub__fab-icon.is-file {
   color: var(--text-dim);
 }
 
-.mobile-hub__session-name {
+.mobile-hub__fab-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2095,12 +2062,17 @@ defineExpose({
   color: var(--text);
 }
 
-.mobile-hub__session-solved {
+.mobile-hub__fab-main.is-empty .mobile-hub__fab-name {
+  font-family: inherit;
+  font-weight: 500;
+}
+
+.mobile-hub__fab-solved {
   flex: 0 0 auto;
   color: var(--ok);
 }
 
-.mobile-hub__session-dirty {
+.mobile-hub__fab-dirty {
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
@@ -2108,20 +2080,95 @@ defineExpose({
   background: var(--warn);
 }
 
-.mobile-hub__session-cta {
+.mobile-hub__fab-arrow {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  transform: rotate(-90deg);
+}
+
+.mobile-hub__fab-search {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 16px;
+}
+
+.mobile-hub__fab-search:focus-within {
+  border-color: var(--focus);
+}
+
+.mobile-hub__fab-search-icon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.mobile-hub__fab-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-input);
+  outline: none;
+}
+
+.mobile-hub__fab-input::placeholder {
+  color: var(--text-faint);
+}
+
+.mobile-hub__fab-clear {
   flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  color: var(--accent-text, var(--accent));
-  font-size: var(--font-size-caption);
-  font-weight: 600;
-  white-space: nowrap;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-.mobile-hub__session-arrow {
+:where(html.is-hoverable) .mobile-hub__fab-clear:hover,
+.mobile-hub__fab-clear:active {
+  background: var(--icon-hover-bg);
+  color: var(--text);
+}
+
+.mobile-hub__fab-action {
   flex: 0 0 auto;
-  transform: rotate(-90deg);
+  width: 50px;
+  min-width: 50px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(html.is-hoverable) .mobile-hub__fab-action:hover,
+.mobile-hub__fab-action:active {
+  background: var(--bg-control);
+}
+
+.mobile-hub__fab-action:active {
+  transform: scale(0.95);
+}
+
+.mobile-hub__fab-action.is-search {
+  color: var(--text-dim);
 }
 
 /* ---- 移动到目录选择器 ---- */
