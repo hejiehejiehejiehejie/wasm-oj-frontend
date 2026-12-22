@@ -1,26 +1,49 @@
 <script setup>
 /**
- * MobileHub —— 移动端 Level 1 工作台大厅。
+ * MobileHub —— 移动端 Level 1 全宽工作台大厅。
  *
- * 1. 单行顶栏：工作区标题 + 云同步状态按钮 + 全局设置/更多入口；
- * 2. PWA 未安装横幅：可安装且未关闭时展示一键安装与暂不提示；
- * 3. 主体文件树：复用 `<NarrowFileWorkbench :hub-mode="true">`，单击文件直入 Level 2、长按文件触发只读快速预览；
- * 4. 底部活跃会话迷你条：存在已打开代码文件且软键盘收起时展示，一键回到 Level 2 编码光标处。
+ * 1. 唯一全宽 56px 顶栏：左侧工作区标题 + 右侧 4 枚 >= 40x40px 图标按钮（搜索 / 新建 / 云同步 / 更多设置）；
+ * 2. 可展开行内搜索栏 + Edge-to-Edge PWA 安装横幅；
+ * 3. 原生全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、右侧固定 `⋯` 或长按弹出 MobileFilePreviewSheet；
+ *    支持行内新建与行内重命名（显式确认/取消钮 + Enter/Esc）；
+ * 4. 贴底活跃会话通栏（非圆角浮岛）：存在已打开代码文件且软键盘收起时展示，一键回到 Level 2 编码光标处。
  */
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
-import NarrowFileWorkbench from './NarrowFileWorkbench.vue'
+import FileActionDialogs from './FileActionDialogs.vue'
+import MobileFilePreviewSheet from './MobileFilePreviewSheet.vue'
 import { useInstallPrompt } from '../composables/useInstallPrompt.js'
 import { usePersistentRef } from '../composables/usePersistentRef.js'
 import { t } from '../i18n/index.js'
+import { BACK_LAYER_PRIORITY, watchBackLayer } from '../services/backStack.js'
 import { cloudAccount } from '../services/cloudSession.js'
 import { fileTabs } from '../services/editorPanes.js'
 import { isViewId } from '../services/editorViewIds.js'
 import { fileIconName } from '../services/fileIcons.js'
+import { useFileNodeActions } from '../services/fileMenuActions.js'
+import { templateForPath } from '../services/fileTemplates.js'
 import { enterMobileEditor, openMobileOverlay } from '../services/mobileNav.js'
 import { modelManager } from '../services/monaco/modelManager.js'
+import { notify } from '../services/notifications.js'
 import { isSolvedNode } from '../services/solvedIndex.js'
-import { getNodeById, workspace } from '../services/vfs/workspaceStore.js'
+import { assertName, dirname, join, stem } from '../services/vfs/paths.js'
+import { uniqueNameIn } from '../services/vfs/treeOps.js'
+import { getVFS } from '../services/vfs/vfsFactory.js'
+import {
+  createDirectory,
+  createFile,
+  getNodeById,
+  openFile,
+  pinTab,
+  renameNode,
+  revealId,
+  selectNode,
+  toggleExpand,
+  workspace,
+} from '../services/vfs/workspaceStore.js'
+
+const LONG_PRESS_MS = 450
+const LONG_PRESS_MOVE_TOLERANCE = 10
 
 const props = defineProps({
   /** 移动端软键盘是否已弹起 */
@@ -36,14 +59,20 @@ const emit = defineEmits([
   'open-settings',
 ])
 
-const workbenchRef = ref(null)
+const searchInputRef = ref(null)
+const createInputRef = ref(null)
+const renameInputRef = ref(null)
+
+const searchOpen = ref(false)
+const searchQuery = ref('')
+const createMenuOpen = ref(false)
+const previewTarget = ref(null)
 
 const openCodeTabs = computed(() => fileTabs())
 const hasCodeTabs = computed(() => openCodeTabs.value.length > 0)
 
 const cloudHandle = computed(() => cloudAccount.value?.handle || '')
 const cloudBound = computed(() => Boolean(cloudHandle.value))
-const cloudStatusLabel = computed(() => cloudHandle.value || t('app.mobile.cloudSync'))
 const cloudAriaLabel = computed(() =>
   cloudBound.value
     ? t('app.mobile.cloudBound', { handle: cloudHandle.value })
@@ -83,25 +112,526 @@ const activeSessionSolved = computed(() =>
   activeSessionNode.value ? isSolvedNode(activeSessionNode.value) : false,
 )
 
-function onEnterEditor(payload) {
-  if (!payload?.opened && fileTabs().length === 0) return
-  enterMobileEditor()
-  emit('enter-editor')
+// ------------------------------------------------------------ 文件树展平与搜索
+
+const expandedSet = computed(() => new Set(workspace.expandedIds))
+
+const visibleTreeRows = computed(() => {
+  const rows = []
+  const walk = (nodes, depth) => {
+    for (const node of nodes) {
+      const isDir = node.type === 'directory'
+      const expanded = isDir && expandedSet.value.has(node.id)
+      rows.push({
+        id: node.id,
+        node,
+        depth,
+        isDir,
+        expanded,
+        parentPath: dirname(node.path),
+      })
+      if (expanded && node.children?.length) {
+        walk(node.children, depth + 1)
+      }
+    }
+  }
+  walk(workspace.tree, 0)
+  return rows
+})
+
+const allFileNodes = computed(() => {
+  const out = []
+  const walk = (nodes) => {
+    for (const node of nodes) {
+      if (node.type === 'file') out.push(node)
+      else if (node.children?.length) walk(node.children)
+    }
+  }
+  walk(workspace.tree)
+  return out
+})
+
+function fuzzyScore(needle, haystack) {
+  const q = needle.toLowerCase()
+  const s = haystack.toLowerCase()
+  if (!q) return 0
+  if (s === q) return 1000
+  if (s.startsWith(q)) return 600 - (s.length - q.length)
+  const idx = s.indexOf(q)
+  if (idx !== -1) return 350 - idx * 2 - (s.length - q.length) * 0.2
+  let qi = 0
+  let score = 0
+  let streak = 0
+  for (let i = 0; i < s.length && qi < q.length; i += 1) {
+    if (s[i] === q[qi]) {
+      qi += 1
+      streak += 1
+      score += 12 + streak * 6
+    } else {
+      streak = 0
+    }
+  }
+  return qi === q.length ? score : -1
 }
 
-function onResumeSession() {
-  enterMobileEditor()
-  emit('enter-editor')
+const isSearching = computed(() => searchQuery.value.trim().length > 0)
+
+const searchRows = computed(() => {
+  const q = searchQuery.value.trim()
+  if (!q) return []
+  const scored = []
+  for (const node of allFileNodes.value) {
+    const nameScore = fuzzyScore(q, node.name)
+    const pathScore = fuzzyScore(q, node.path.replace(/^\/+/, ''))
+    const best = Math.max(nameScore >= 0 ? nameScore + 120 : -1, pathScore)
+    if (best >= 0) {
+      scored.push({
+        id: node.id,
+        node,
+        depth: 0,
+        isDir: false,
+        expanded: false,
+        parentPath: dirname(node.path),
+        score: best,
+      })
+    }
+  }
+  scored.sort((a, b) => b.score - a.score || a.node.path.localeCompare(b.node.path))
+  return scored
+})
+
+const displayRows = computed(() => (isSearching.value ? searchRows.value : visibleTreeRows.value))
+
+// ------------------------------------------------------------ 搜索控制
+
+async function focusSearch() {
+  createMenuOpen.value = false
+  previewTarget.value = null
+  searchOpen.value = true
+  await nextTick()
+  searchInputRef.value?.focus()
+  searchInputRef.value?.select?.()
+}
+
+function toggleSearch() {
+  createMenuOpen.value = false
+  if (searchOpen.value) {
+    closeSearch()
+    return
+  }
+  void focusSearch()
+}
+
+function closeSearch() {
+  searchQuery.value = ''
+  searchOpen.value = false
+  searchInputRef.value?.blur()
+}
+
+function clearSearchQuery() {
+  searchQuery.value = ''
+  searchInputRef.value?.focus()
+}
+
+function onSearchKeydown(event) {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeSearch()
+    return
+  }
+  if (event.key === 'Enter') {
+    const first = searchRows.value[0]
+    if (first && !first.isDir) {
+      event.preventDefault()
+      void openAndEnterEditor(first.node)
+    }
+  }
+}
+
+// ------------------------------------------------------------ 行内新建
+
+const creating = reactive({
+  active: false,
+  type: 'file',
+  targetId: 'root',
+  targetPath: '/',
+  depth: 0,
+  value: '',
+  error: '',
+})
+
+let committingCreate = false
+
+function resolveCreateTarget(explicitTarget = null) {
+  const candidate =
+    explicitTarget !== null && explicitTarget !== undefined
+      ? explicitTarget
+      : (workspace.selectedId ? getNodeById(workspace.selectedId) : null)
+
+  if (!candidate) {
+    return { targetId: 'root', targetPath: '/', depth: 0 }
+  }
+  if (candidate.type === 'directory') {
+    if (!workspace.expandedIds.includes(candidate.id)) toggleExpand(candidate.id)
+    const row = visibleTreeRows.value.find((item) => item.id === candidate.id)
+    return {
+      targetId: candidate.id,
+      targetPath: candidate.path,
+      depth: row ? row.depth + 1 : 1,
+    }
+  }
+  const parentId = candidate.parentId || 'root'
+  const parentPath = dirname(candidate.path)
+  if (parentId !== 'root' && !workspace.expandedIds.includes(parentId)) toggleExpand(parentId)
+  const row = visibleTreeRows.value.find((item) => item.id === candidate.id)
+  return {
+    targetId: parentId,
+    targetPath: parentPath,
+    depth: row ? row.depth : 0,
+  }
+}
+
+async function startCreate(kind = 'file', explicitTarget = null) {
+  const nodeType = kind === 'directory' || kind === 'folder' ? 'directory' : 'file'
+  createMenuOpen.value = false
+  previewTarget.value = null
+  if (renaming.id) cancelRename()
+  if (searchOpen.value) closeSearch()
+
+  const { targetId, targetPath, depth } = resolveCreateTarget(explicitTarget)
+  const baseName = nodeType === 'file' ? 'new.cpp' : t('explorer.defaultFolderName')
+  let defaultName = baseName
+  try {
+    defaultName = await uniqueNameIn(getVFS(), targetPath, baseName, nodeType)
+  } catch {
+    /* 使用默认名兜底 */
+  }
+
+  creating.active = true
+  creating.type = nodeType
+  creating.targetId = targetId
+  creating.targetPath = targetPath
+  creating.depth = depth
+  creating.value = defaultName
+  creating.error = ''
+
+  await nextTick()
+  const rawEl = createInputRef.value
+  const el = Array.isArray(rawEl) ? rawEl[0] : rawEl
+  if (el) {
+    el.focus()
+    const end = nodeType === 'file' ? stem(defaultName).length : defaultName.length
+    el.setSelectionRange(0, end)
+  }
+}
+
+function cancelCreate() {
+  creating.active = false
+  creating.value = ''
+  creating.error = ''
+}
+
+async function commitCreate() {
+  if (!creating.active || committingCreate) return
+  const name = creating.value.trim()
+  if (!name) {
+    cancelCreate()
+    return
+  }
+  committingCreate = true
+  creating.error = ''
+  try {
+    assertName(name)
+    const fullPath = join(creating.targetPath, name)
+    if (creating.type === 'file') {
+      const node = await createFile(fullPath, templateForPath(fullPath), { open: false })
+      cancelCreate()
+      if (node) {
+        revealId(node.id)
+        selectNode(node.id)
+      }
+    } else {
+      const dir = await createDirectory(fullPath)
+      cancelCreate()
+      if (dir) {
+        revealId(dir.id)
+        selectNode(dir.id)
+        if (!workspace.expandedIds.includes(dir.id)) toggleExpand(dir.id)
+      }
+    }
+  } catch (err) {
+    creating.error = err?.message || t('explorer.createFailed')
+  } finally {
+    committingCreate = false
+  }
+}
+
+function onCreateKeydown(event) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    cancelCreate()
+    return
+  }
+  if (event.key === 'Enter') {
+    if (event.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    event.stopPropagation()
+    void commitCreate()
+    return
+  }
+  event.stopPropagation()
+}
+
+// ------------------------------------------------------------ 行内重命名
+
+const renaming = reactive({
+  id: null,
+  node: null,
+  value: '',
+  error: '',
+})
+
+let committingRename = false
+
+async function startRename(node) {
+  if (!node) return
+  createMenuOpen.value = false
+  previewTarget.value = null
+  if (creating.active) cancelCreate()
+
+  renaming.id = node.id
+  renaming.node = node
+  renaming.value = node.name
+  renaming.error = ''
+  selectNode(node.id)
+
+  await nextTick()
+  const rawEl = renameInputRef.value
+  const el = Array.isArray(rawEl) ? rawEl[0] : rawEl
+  if (el) {
+    el.focus()
+    const end = node.type === 'file' ? stem(node.name).length : node.name.length
+    el.setSelectionRange(0, end)
+  }
+}
+
+function cancelRename() {
+  renaming.id = null
+  renaming.node = null
+  renaming.value = ''
+  renaming.error = ''
+}
+
+async function commitRename() {
+  if (!renaming.id || !renaming.node || committingRename) return
+  const node = renaming.node
+  const trimmed = renaming.value.trim()
+  if (!trimmed || trimmed === node.name) {
+    cancelRename()
+    return
+  }
+  committingRename = true
+  renaming.error = ''
+  try {
+    assertName(trimmed)
+    const targetPath = join(dirname(node.path), trimmed)
+    await renameNode(node.path, targetPath)
+    cancelRename()
+  } catch (err) {
+    renaming.error = err?.message || t('explorer.renameFailed')
+  } finally {
+    committingRename = false
+  }
+}
+
+function onRenameKeydown(event) {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    event.stopPropagation()
+    cancelRename()
+    return
+  }
+  if (event.key === 'Enter') {
+    if (event.isComposing || event.keyCode === 229) return
+    event.preventDefault()
+    event.stopPropagation()
+    void commitRename()
+    return
+  }
+  event.stopPropagation()
+}
+
+// ------------------------------------------------------------ 文件操作（打开、速览抽屉、副本、删除）
+
+const fileActions = useFileNodeActions({
+  onNotice: (message) => {
+    if (message) notify({ type: 'info', message, duration: 2800 })
+  },
+  onAfterDelete: (deletedList) => {
+    const deletedIds = new Set(deletedList.map((item) => item.id))
+    if (previewTarget.value && (deletedIds.has(previewTarget.value.id) || !getNodeById(previewTarget.value.id))) {
+      previewTarget.value = null
+    }
+    if (renaming.id && (deletedIds.has(renaming.id) || !getNodeById(renaming.id))) {
+      cancelRename()
+    }
+  },
+})
+
+async function openAndEnterEditor(node) {
+  if (!node || node.type !== 'file') return
+  try {
+    await openFile(node.id, node)
+    pinTab(node.id)
+    enterMobileEditor()
+    emit('enter-editor')
+  } catch (err) {
+    notify({ type: 'error', message: err?.message || t('explorer.createFailed') })
+  }
+}
+
+function openPreviewSheet(node) {
+  if (!node) return
+  createMenuOpen.value = false
+  if (renaming.id) cancelRename()
+  if (creating.active) cancelCreate()
+  selectNode(node.id)
+  previewTarget.value = node
+}
+
+function closePreviewSheet() {
+  previewTarget.value = null
+}
+
+function onSheetOpenInEditor(node) {
+  previewTarget.value = null
+  void openAndEnterEditor(node)
+}
+
+function onSheetRename(node) {
+  void startRename(node)
+}
+
+async function onSheetDuplicate(node) {
+  if (!node || node.type !== 'file') return
+  previewTarget.value = null
+  try {
+    const live = modelManager.peekValue(node.id)
+    const content = live !== null ? live : await getVFS().readFile(node.path)
+    const dirPath = dirname(node.path)
+    const copyName = await uniqueNameIn(getVFS(), dirPath, node.name, 'file')
+    const created = await createFile(join(dirPath, copyName), content ?? '', { open: false })
+    if (created) {
+      revealId(created.id)
+      selectNode(created.id)
+    }
+  } catch (err) {
+    notify({ type: 'error', message: err?.message || t('explorer.createFailed') })
+  }
+}
+
+function onSheetDelete(node) {
+  if (!node) return
+  previewTarget.value = null
+  fileActions.requestDelete(node.id, { useMultiSelection: false })
+}
+
+function onSheetNewFileHere(node) {
+  void startCreate('file', node)
+}
+
+function onSheetNewFolderHere(node) {
+  void startCreate('directory', node)
+}
+
+// ------------------------------------------------------------ 长按与点击手势
+
+let longPressTimer = 0
+let longPressStart = null
+let suppressNextRowClick = false
+
+function clearLongPressTimer() {
+  if (longPressTimer) {
+    window.clearTimeout(longPressTimer)
+    longPressTimer = 0
+  }
+  longPressStart = null
+}
+
+function consumeLongPressSuppression() {
+  if (!suppressNextRowClick) return false
+  suppressNextRowClick = false
+  return true
+}
+
+function onRowPointerDown(event, row) {
+  if (event.pointerType === 'mouse') return
+  if (renaming.id === row.id) return
+  if (event.target instanceof Element && event.target.closest('button, input')) return
+  clearLongPressTimer()
+  longPressStart = { x: event.clientX, y: event.clientY }
+  longPressTimer = window.setTimeout(() => {
+    longPressTimer = 0
+    longPressStart = null
+    suppressNextRowClick = true
+    window.setTimeout(() => {
+      suppressNextRowClick = false
+    }, 350)
+    openPreviewSheet(row.node)
+  }, LONG_PRESS_MS)
+}
+
+function onRowPointerMove(event) {
+  if (!longPressTimer || !longPressStart) return
+  const dx = event.clientX - longPressStart.x
+  const dy = event.clientY - longPressStart.y
+  if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE) {
+    clearLongPressTimer()
+  }
+}
+
+function onRowPointerUpOrCancel() {
+  clearLongPressTimer()
+}
+
+function onRowClick(row) {
+  if (consumeLongPressSuppression()) return
+  if (renaming.id === row.id) return
+  if (row.isDir) {
+    selectNode(row.id)
+    toggleExpand(row.id)
+    return
+  }
+  void openAndEnterEditor(row.node)
+}
+
+// ------------------------------------------------------------ 顶栏动作
+
+function toggleCreateMenu() {
+  createMenuOpen.value = !createMenuOpen.value
+}
+
+function onPickCreate(kind) {
+  void startCreate(kind)
 }
 
 function onOpenCloudSettings() {
+  createMenuOpen.value = false
   openMobileOverlay('settings', 'cloud')
   emit('open-settings', 'cloud')
 }
 
 function onOpenMore() {
+  createMenuOpen.value = false
   openMobileOverlay('more')
   emit('open-more')
+}
+
+function onResumeSession() {
+  enterMobileEditor()
+  emit('enter-editor')
 }
 
 async function onInstallApp() {
@@ -112,33 +642,122 @@ function onDismissInstall() {
   installDismissed.value = true
 }
 
+// ------------------------------------------------------------ 返回栈消费
+
+const stopBackCreateMenu = watchBackLayer(
+  () => createMenuOpen.value,
+  () => {
+    createMenuOpen.value = false
+  },
+  { priority: BACK_LAYER_PRIORITY.DEFAULT },
+)
+
+const stopBackCreate = watchBackLayer(
+  () => creating.active,
+  () => cancelCreate(),
+  { priority: BACK_LAYER_PRIORITY.DEFAULT },
+)
+
+const stopBackRename = watchBackLayer(
+  () => Boolean(renaming.id),
+  () => cancelRename(),
+  { priority: BACK_LAYER_PRIORITY.DEFAULT },
+)
+
+onBeforeUnmount(() => {
+  clearLongPressTimer()
+  stopBackCreateMenu()
+  stopBackCreate()
+  stopBackRename()
+})
+
 defineExpose({
-  startCreate: (...args) => workbenchRef.value?.startCreate(...args),
-  focusSearch: (...args) => workbenchRef.value?.focusSearch(...args),
+  startCreate,
+  focusSearch,
 })
 </script>
 
 <template>
   <section class="mobile-hub" :aria-label="t('app.mobile.hubTitle')">
+    <!-- 1. 唯一全宽 56px 顶栏 -->
     <header class="mobile-hub__bar">
       <h1 class="mobile-hub__title">{{ t('app.mobile.hubTitle') }}</h1>
 
       <div class="mobile-hub__actions">
         <button
           type="button"
-          class="mobile-hub__cloud-btn"
+          class="mobile-hub__icon-btn"
+          :class="{ 'is-active': searchOpen }"
+          :aria-label="t('app.mobile.searchFiles')"
+          :title="t('app.mobile.searchFiles')"
+          :aria-pressed="searchOpen"
+          @click="toggleSearch"
+        >
+          <AppIcon name="search" :size="18" />
+        </button>
+
+        <div class="mobile-hub__create-wrap">
+          <button
+            type="button"
+            class="mobile-hub__icon-btn"
+            :class="{ 'is-active': createMenuOpen }"
+            :aria-label="t('app.mobile.newItem')"
+            :title="t('app.mobile.newItem')"
+            aria-haspopup="menu"
+            :aria-expanded="createMenuOpen"
+            @click="toggleCreateMenu"
+          >
+            <AppIcon name="plus" :size="18" />
+          </button>
+
+          <div
+            v-if="createMenuOpen"
+            class="mobile-hub__menu-backdrop"
+            aria-hidden="true"
+            @click="createMenuOpen = false"
+          ></div>
+
+          <div
+            v-if="createMenuOpen"
+            class="mobile-hub__create-menu"
+            role="menu"
+            :aria-label="t('app.mobile.newItem')"
+          >
+            <button
+              type="button"
+              class="mobile-hub__menu-item"
+              role="menuitem"
+              @click="onPickCreate('file')"
+            >
+              <AppIcon name="file-plus" :size="16" class="mobile-hub__menu-icon" />
+              <span>{{ t('app.mobile.newFile') }}</span>
+            </button>
+            <button
+              type="button"
+              class="mobile-hub__menu-item"
+              role="menuitem"
+              @click="onPickCreate('directory')"
+            >
+              <AppIcon name="folder-plus" :size="16" class="mobile-hub__menu-icon" />
+              <span>{{ t('app.mobile.newFolder') }}</span>
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          class="mobile-hub__icon-btn mobile-hub__cloud-btn"
           :class="{ 'is-bound': cloudBound }"
           :aria-label="cloudAriaLabel"
           :title="cloudAriaLabel"
           @click="onOpenCloudSettings"
         >
-          <AppIcon name="cloud" :size="15" class="mobile-hub__cloud-icon" />
+          <AppIcon name="cloud" :size="18" class="mobile-hub__cloud-icon" />
           <span
             class="mobile-hub__cloud-dot"
             :class="{ 'is-bound': cloudBound }"
             aria-hidden="true"
           ></span>
-          <span class="mobile-hub__cloud-text">{{ cloudStatusLabel }}</span>
         </button>
 
         <button
@@ -148,11 +767,49 @@ defineExpose({
           :title="t('app.mobile.globalSettings')"
           @click="onOpenMore"
         >
-          <AppIcon name="gear" :size="16" />
+          <AppIcon name="gear" :size="18" />
         </button>
       </div>
     </header>
 
+    <!-- 2. 行内搜索栏 -->
+    <div v-if="searchOpen" class="mobile-hub__search">
+      <div class="mobile-hub__search-field">
+        <AppIcon name="search" :size="15" class="mobile-hub__search-icon" />
+        <input
+          ref="searchInputRef"
+          v-model="searchQuery"
+          type="text"
+          enterkeyhint="search"
+          class="mobile-hub__search-input"
+          :placeholder="t('app.mobile.searchPlaceholder')"
+          :aria-label="t('app.mobile.searchFiles')"
+          autocomplete="off"
+          spellcheck="false"
+          @keydown="onSearchKeydown"
+        />
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="mobile-hub__search-clear"
+          :aria-label="t('app.mobile.close')"
+          @mousedown.prevent
+          @click="clearSearchQuery"
+        >
+          <AppIcon name="close" :size="14" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        class="mobile-hub__search-cancel"
+        @click="closeSearch"
+      >
+        {{ t('app.cancel') }}
+      </button>
+    </div>
+
+    <!-- 3. PWA 未安装横幅（Edge-to-Edge 横条） -->
     <aside
       v-if="showInstallBanner"
       class="mobile-hub__install"
@@ -186,16 +843,265 @@ defineExpose({
       </div>
     </aside>
 
-    <div class="mobile-hub__body">
-      <NarrowFileWorkbench
-        ref="workbenchRef"
-        class="mobile-files-stage"
-        :hub-mode="true"
-        :keyboard-up="keyboardUp"
-        @close="onEnterEditor"
-      />
+    <!-- 4. 全宽原生文件列表 -->
+    <div
+      class="mobile-hub__list"
+      role="tree"
+      :aria-label="t('app.sidebar.explorer')"
+    >
+      <!-- 根目录行内新建 -->
+      <template v-if="creating.active && creating.targetId === 'root'">
+        <div class="mobile-hub__inline-row" :style="{ '--depth': 0 }">
+          <AppIcon
+            :name="creating.type === 'file' ? 'file' : 'folder'"
+            :size="16"
+            class="mobile-hub__row-icon"
+          />
+          <input
+            ref="createInputRef"
+            v-model="creating.value"
+            type="text"
+            class="mobile-hub__inline-input"
+            enterkeyhint="done"
+            autocomplete="off"
+            spellcheck="false"
+            :placeholder="creating.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
+            @keydown="onCreateKeydown"
+          />
+          <div class="mobile-hub__inline-btns">
+            <button
+              type="button"
+              class="mobile-hub__inline-btn mobile-hub__inline-btn--ok"
+              :aria-label="t('app.save')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click.stop="commitCreate"
+            >
+              <AppIcon name="check" :size="15" />
+            </button>
+            <button
+              type="button"
+              class="mobile-hub__inline-btn"
+              :aria-label="t('app.cancel')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click.stop="cancelCreate"
+            >
+              <AppIcon name="close" :size="15" />
+            </button>
+          </div>
+        </div>
+        <p v-if="creating.error" class="mobile-hub__inline-error" :style="{ '--depth': 0 }">
+          {{ creating.error }}
+        </p>
+      </template>
+
+      <template v-if="displayRows.length">
+        <template v-for="row in displayRows" :key="row.id">
+          <div
+            class="mobile-hub__row"
+            :class="{
+              'is-dir': row.isDir,
+              'is-active': !row.isDir && workspace.activeId === row.id,
+              'is-renaming': renaming.id === row.id,
+            }"
+            :style="{ '--depth': isSearching ? 0 : row.depth }"
+            :data-hub-id="row.id"
+            role="treeitem"
+            :aria-selected="!row.isDir && workspace.activeId === row.id"
+            :aria-expanded="row.isDir ? row.expanded : undefined"
+            @click="onRowClick(row)"
+            @pointerdown="onRowPointerDown($event, row)"
+            @pointermove="onRowPointerMove"
+            @pointerup="onRowPointerUpOrCancel"
+            @pointercancel="onRowPointerUpOrCancel"
+          >
+            <div class="mobile-hub__row-main">
+              <span v-if="row.isDir" class="mobile-hub__row-arrow" aria-hidden="true">
+                <AppIcon
+                  name="chevron"
+                  :size="14"
+                  class="mobile-hub__arrow-icon"
+                  :class="{ 'is-expanded': row.expanded }"
+                />
+              </span>
+
+              <AppIcon
+                :name="row.isDir ? 'folder' : fileIconName(row.node.name)"
+                :size="16"
+                class="mobile-hub__row-icon"
+                :class="row.isDir ? 'is-folder' : `is-${fileIconName(row.node.name)}`"
+              />
+
+              <template v-if="renaming.id === row.id">
+                <input
+                  ref="renameInputRef"
+                  v-model="renaming.value"
+                  type="text"
+                  class="mobile-hub__inline-input"
+                  enterkeyhint="done"
+                  autocomplete="off"
+                  spellcheck="false"
+                  @click.stop
+                  @keydown="onRenameKeydown"
+                />
+                <div class="mobile-hub__inline-btns" @click.stop>
+                  <button
+                    type="button"
+                    class="mobile-hub__inline-btn mobile-hub__inline-btn--ok"
+                    :aria-label="t('app.save')"
+                    @pointerdown.prevent
+                    @mousedown.prevent
+                    @click.stop="commitRename"
+                  >
+                    <AppIcon name="check" :size="15" />
+                  </button>
+                  <button
+                    type="button"
+                    class="mobile-hub__inline-btn"
+                    :aria-label="t('app.cancel')"
+                    @pointerdown.prevent
+                    @mousedown.prevent
+                    @click.stop="cancelRename"
+                  >
+                    <AppIcon name="close" :size="15" />
+                  </button>
+                </div>
+              </template>
+
+              <template v-else>
+                <span class="mobile-hub__row-text">
+                  <span class="mobile-hub__row-name">{{ row.node.name }}</span>
+                  <span
+                    v-if="isSearching && row.parentPath !== '/'"
+                    class="mobile-hub__row-path"
+                  >
+                    {{ row.parentPath }}
+                  </span>
+                </span>
+
+                <AppIcon
+                  v-if="!row.isDir && isSolvedNode(row.node)"
+                  name="check"
+                  :size="13"
+                  class="mobile-hub__row-solved"
+                  aria-hidden="true"
+                />
+                <span
+                  v-if="!row.isDir && modelManager.isDirty(row.id)"
+                  class="mobile-hub__row-dirty"
+                  :title="t('app.tabs.dirty')"
+                  :aria-label="t('app.tabs.dirty')"
+                ></span>
+              </template>
+            </div>
+
+            <button
+              v-if="renaming.id !== row.id"
+              type="button"
+              class="mobile-hub__row-more"
+              :aria-label="t('app.mobile.moreActions')"
+              :title="t('app.mobile.moreActions')"
+              @pointerdown.stop
+              @click.stop="openPreviewSheet(row.node)"
+            >
+              <AppIcon name="ellipsis" :size="16" />
+            </button>
+          </div>
+
+          <p
+            v-if="renaming.id === row.id && renaming.error"
+            class="mobile-hub__inline-error"
+            :style="{ '--depth': isSearching ? 0 : row.depth }"
+          >
+            {{ renaming.error }}
+          </p>
+
+          <!-- 目录内行内新建 -->
+          <template v-if="creating.active && creating.targetId === row.id">
+            <div class="mobile-hub__inline-row" :style="{ '--depth': creating.depth }">
+              <AppIcon
+                :name="creating.type === 'file' ? 'file' : 'folder'"
+                :size="16"
+                class="mobile-hub__row-icon"
+              />
+              <input
+                ref="createInputRef"
+                v-model="creating.value"
+                type="text"
+                class="mobile-hub__inline-input"
+                enterkeyhint="done"
+                autocomplete="off"
+                spellcheck="false"
+                :placeholder="creating.type === 'file' ? 'new.cpp' : t('explorer.menu.newFolder')"
+                @keydown="onCreateKeydown"
+              />
+              <div class="mobile-hub__inline-btns">
+                <button
+                  type="button"
+                  class="mobile-hub__inline-btn mobile-hub__inline-btn--ok"
+                  :aria-label="t('app.save')"
+                  @pointerdown.prevent
+                  @mousedown.prevent
+                  @click.stop="commitCreate"
+                >
+                  <AppIcon name="check" :size="15" />
+                </button>
+                <button
+                  type="button"
+                  class="mobile-hub__inline-btn"
+                  :aria-label="t('app.cancel')"
+                  @pointerdown.prevent
+                  @mousedown.prevent
+                  @click.stop="cancelCreate"
+                >
+                  <AppIcon name="close" :size="15" />
+                </button>
+              </div>
+            </div>
+            <p
+              v-if="creating.error"
+              class="mobile-hub__inline-error"
+              :style="{ '--depth': creating.depth }"
+            >
+              {{ creating.error }}
+            </p>
+          </template>
+
+          <!-- 已展开空目录提示 -->
+          <div
+            v-if="
+              !isSearching &&
+              row.isDir &&
+              row.expanded &&
+              !row.node.children?.length &&
+              !(creating.active && creating.targetId === row.id)
+            "
+            class="mobile-hub__empty-dir"
+            :style="{ '--depth': row.depth + 1 }"
+          >
+            {{ t('app.mobile.emptyDir') }}
+          </div>
+        </template>
+      </template>
+
+      <div v-else-if="!creating.active" class="mobile-hub__empty">
+        <p class="mobile-hub__empty-text">
+          {{ isSearching ? t('explorer.search.noResults') : t('explorer.emptyTree') }}
+        </p>
+        <button
+          v-if="!isSearching"
+          type="button"
+          class="mobile-hub__empty-btn"
+          @click="startCreate('file')"
+        >
+          <AppIcon name="file-plus" :size="15" />
+          <span>{{ t('app.mobile.newFile') }}</span>
+        </button>
+      </div>
     </div>
 
+    <!-- 5. 贴底活跃会话通栏（非圆角浮岛） -->
     <button
       v-if="hasCodeTabs && !keyboardUp"
       type="button"
@@ -210,25 +1116,20 @@ defineExpose({
           class="mobile-hub__session-icon"
           :class="`is-${activeSessionIcon}`"
         />
-        <span class="mobile-hub__session-meta">
-          <span class="mobile-hub__session-label">{{ t('app.mobile.activeSessionLabel') }}</span>
-          <span class="mobile-hub__session-file">
-            <span class="mobile-hub__session-name">{{ activeSessionName }}</span>
-            <AppIcon
-              v-if="activeSessionSolved"
-              name="check"
-              :size="12"
-              class="mobile-hub__session-solved"
-              aria-hidden="true"
-            />
-            <span
-              v-if="activeSessionDirty"
-              class="mobile-hub__session-dirty"
-              :title="t('app.tabs.dirty')"
-              :aria-label="t('app.tabs.dirty')"
-            ></span>
-          </span>
-        </span>
+        <span class="mobile-hub__session-name">{{ activeSessionName }}</span>
+        <AppIcon
+          v-if="activeSessionSolved"
+          name="check"
+          :size="12"
+          class="mobile-hub__session-solved"
+          aria-hidden="true"
+        />
+        <span
+          v-if="activeSessionDirty"
+          class="mobile-hub__session-dirty"
+          :title="t('app.tabs.dirty')"
+          :aria-label="t('app.tabs.dirty')"
+        ></span>
       </span>
 
       <span class="mobile-hub__session-cta">
@@ -236,6 +1137,21 @@ defineExpose({
         <AppIcon name="chevron" :size="14" class="mobile-hub__session-arrow" />
       </span>
     </button>
+
+    <!-- 6. 一步速览与操作抽屉 -->
+    <MobileFilePreviewSheet
+      :node="previewTarget"
+      @close="closePreviewSheet"
+      @open-in-editor="onSheetOpenInEditor"
+      @rename="onSheetRename"
+      @duplicate="onSheetDuplicate"
+      @delete="onSheetDelete"
+      @new-file-here="onSheetNewFileHere"
+      @new-folder-here="onSheetNewFolderHere"
+    />
+
+    <!-- 7. 删除确认等通用弹窗 -->
+    <FileActionDialogs :actions="fileActions" />
   </section>
 </template>
 
@@ -246,10 +1162,13 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
-  gap: var(--island-gap);
-  padding-bottom: calc(var(--workspace-pad) + env(safe-area-inset-bottom, 0px));
+  gap: 0;
+  padding: 0;
+  background: var(--bg-panel);
   box-sizing: border-box;
 }
+
+/* ---- 唯一全宽 56px 顶栏 ---- */
 
 .mobile-hub__bar {
   position: relative;
@@ -257,29 +1176,19 @@ defineExpose({
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 44px;
-  padding: 0 8px 0 14px;
+  width: 100%;
+  height: 56px;
+  padding: 0 8px 0 16px;
   box-sizing: border-box;
   background: var(--bg-panel);
-  border-radius: var(--island-radius);
-  box-shadow: var(--island-ambient, none);
+  border-bottom: 1px solid var(--border-hairline);
+  border-radius: 0;
   flex: 0 0 auto;
-}
-
-.mobile-hub__bar::after,
-.mobile-hub__install::after,
-.mobile-hub__session::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  border-radius: var(--island-radius);
-  box-shadow: var(--island-rim, none);
 }
 
 .mobile-hub__title {
   margin: 0;
-  font-size: var(--font-size-body);
+  font-size: 16px;
   font-weight: 600;
   color: var(--text);
   min-width: 0;
@@ -291,73 +1200,22 @@ defineExpose({
 .mobile-hub__actions {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: 0 0 auto;
-}
-
-.mobile-hub__cloud-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  max-width: 168px;
-  padding: 0 10px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--menu-item-radius);
-  background: var(--bg-control);
-  color: var(--text-dim);
-  font: inherit;
-  font-size: var(--font-size-caption);
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 140ms var(--ease-fade),
-    border-color 140ms var(--ease-fade),
-    color 140ms var(--ease-fade);
-}
-
-.mobile-hub__cloud-btn.is-bound {
-  border-color: var(--border);
-  color: var(--text);
-}
-
-.mobile-hub__cloud-icon {
-  flex: 0 0 auto;
-}
-
-.mobile-hub__cloud-btn.is-bound .mobile-hub__cloud-icon {
-  color: var(--accent-text, var(--accent));
-}
-
-.mobile-hub__cloud-dot {
-  flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
-  border-radius: 4px;
-  background: var(--text-faint);
-}
-
-.mobile-hub__cloud-dot.is-bound {
-  background: var(--ok);
-}
-
-.mobile-hub__cloud-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .mobile-hub__icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  min-width: 40px;
+  min-height: 40px;
+  width: 40px;
+  height: 40px;
   padding: 0;
   border: none;
-  border-radius: var(--menu-item-radius);
+  border-radius: 6px;
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
@@ -368,10 +1226,9 @@ defineExpose({
     color 140ms var(--ease-fade);
 }
 
-:where(html.is-hoverable) .mobile-hub__cloud-btn:hover,
-.mobile-hub__cloud-btn:active {
-  background: var(--bg-control-hover);
-  color: var(--text);
+.mobile-hub__icon-btn.is-active {
+  background: var(--accent-face-soft);
+  color: var(--accent-text, var(--accent));
 }
 
 :where(html.is-hoverable) .mobile-hub__icon-btn:hover,
@@ -380,17 +1237,183 @@ defineExpose({
   color: var(--text);
 }
 
-/* ---- PWA 安装提示横幅 ---- */
+.mobile-hub__cloud-btn.is-bound .mobile-hub__cloud-icon {
+  color: var(--accent-text, var(--accent));
+}
+
+.mobile-hub__cloud-dot {
+  position: absolute;
+  top: 8px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--text-faint);
+}
+
+.mobile-hub__cloud-dot.is-bound {
+  background: var(--ok);
+}
+
+/* ---- 顶栏「+」轻量新建菜单 ---- */
+
+.mobile-hub__create-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.mobile-hub__menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+}
+
+.mobile-hub__create-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 172px;
+  padding: 4px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--bg-raised);
+  box-shadow: var(--menu-shadow);
+  z-index: 96;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mobile-hub__menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(html.is-hoverable) .mobile-hub__menu-item:hover,
+.mobile-hub__menu-item:active {
+  background: var(--settings-row-hover);
+}
+
+.mobile-hub__menu-icon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+/* ---- 行内搜索栏 ---- */
+
+.mobile-hub__search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px 8px 14px;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-hairline);
+  box-sizing: border-box;
+}
+
+.mobile-hub__search-field {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 6px 0 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--bg-field);
+  box-sizing: border-box;
+}
+
+.mobile-hub__search-icon {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+}
+
+.mobile-hub__search-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-input);
+  outline: none;
+}
+
+.mobile-hub__search-input::placeholder {
+  color: var(--text-faint);
+}
+
+.mobile-hub__search-clear {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mobile-hub__search-cancel {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(html.is-hoverable) .mobile-hub__search-cancel:hover,
+.mobile-hub__search-cancel:active {
+  background: var(--accent-face-soft);
+}
+
+/* ---- PWA 安装提示横幅（Edge-to-Edge） ---- */
 
 .mobile-hub__install {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--island-radius);
+  width: 100%;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+  border-radius: 0;
   background: var(--bg-panel);
-  box-shadow: var(--island-ambient, none);
+  box-sizing: border-box;
   flex: 0 0 auto;
 }
 
@@ -441,7 +1464,7 @@ defineExpose({
 }
 
 .mobile-hub__install-btn {
-  height: 30px;
+  min-height: 36px;
   padding: 0 12px;
   border: none;
   border-radius: 6px;
@@ -474,19 +1497,307 @@ defineExpose({
   background: var(--accent-hover);
 }
 
-/* ---- 主体文件树 ---- */
+/* ---- 全宽原生文件列表 ---- */
 
-.mobile-hub__body {
-  display: flex;
-  flex-direction: column;
+.mobile-hub__list {
   flex: 1 1 0;
   min-height: 0;
+  width: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-/* ---- 底部活跃会话迷你条 ---- */
+.mobile-hub__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 46px;
+  padding: 0 4px 0 calc(14px + var(--depth, 0) * 18px);
+  border-bottom: 1px solid var(--border-hairline);
+  background: transparent;
+  box-sizing: border-box;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .mobile-hub__row:hover,
+.mobile-hub__row:active {
+  background: var(--settings-row-hover);
+}
+
+.mobile-hub__row.is-active {
+  background: var(--accent-face-soft);
+}
+
+.mobile-hub__row.is-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--accent);
+}
+
+.mobile-hub__row-main {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px 8px 0;
+}
+
+.mobile-hub__row-arrow {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--text-dim);
+}
+
+.mobile-hub__arrow-icon {
+  transform: rotate(-90deg);
+  transition: transform 140ms var(--ease-motion);
+}
+
+.mobile-hub__arrow-icon.is-expanded {
+  transform: rotate(0deg);
+}
+
+.mobile-hub__row-icon {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.mobile-hub__row-icon.is-folder {
+  color: var(--text-dim);
+}
+
+.mobile-hub__row-icon.is-cpp {
+  color: var(--icon-cpp);
+}
+
+.mobile-hub__row-icon.is-header {
+  color: var(--icon-code);
+}
+
+.mobile-hub__row-icon.is-python {
+  color: var(--icon-python);
+}
+
+.mobile-hub__row-icon.is-markdown {
+  color: var(--icon-markdown);
+}
+
+.mobile-hub__row-icon.is-file {
+  color: var(--text-dim);
+}
+
+.mobile-hub__row-text {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.mobile-hub__row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-body);
+  font-weight: 450;
+  line-height: 1.35;
+  color: var(--text);
+}
+
+.mobile-hub__row.is-active .mobile-hub__row-name {
+  color: var(--accent-text, var(--accent));
+  font-weight: 600;
+}
+
+.mobile-hub__row-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono-font);
+  font-size: var(--font-size-caption);
+  line-height: 1.2;
+  color: var(--text-faint);
+}
+
+.mobile-hub__row-solved {
+  flex: 0 0 auto;
+  color: var(--ok);
+}
+
+.mobile-hub__row-dirty {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 4px;
+  background: var(--warn);
+}
+
+.mobile-hub__row-more {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(html.is-hoverable) .mobile-hub__row-more:hover,
+.mobile-hub__row-more:active {
+  background: var(--icon-hover-bg);
+  color: var(--text);
+}
+
+/* ---- 行内新建与重命名 ---- */
+
+.mobile-hub__inline-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  padding: 4px 6px 4px calc(14px + var(--depth, 0) * 18px);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--settings-surface);
+  box-sizing: border-box;
+}
+
+.mobile-hub__inline-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--focus);
+  border-radius: 4px;
+  background: var(--bg-field);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-input);
+  outline: none;
+  box-sizing: border-box;
+}
+
+.mobile-hub__inline-btns {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mobile-hub__inline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.mobile-hub__inline-btn--ok {
+  color: var(--accent-text, var(--accent));
+}
+
+:where(html.is-hoverable) .mobile-hub__inline-btn:hover,
+.mobile-hub__inline-btn:active {
+  background: var(--icon-hover-bg);
+}
+
+.mobile-hub__inline-error {
+  margin: 0;
+  padding: 6px 14px 6px calc(14px + var(--depth, 0) * 18px);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--fail-face);
+  color: var(--danger-text);
+  font-size: var(--font-size-caption);
+  line-height: 1.35;
+}
+
+.mobile-hub__empty-dir {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px 0 calc(26px + var(--depth, 0) * 18px);
+  border-bottom: 1px solid var(--border-hairline);
+  color: var(--text-faint);
+  font-size: var(--font-size-caption);
+}
+
+.mobile-hub__empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.mobile-hub__empty-text {
+  margin: 0;
+  font-size: var(--font-size-body);
+  color: var(--text-dim);
+}
+
+.mobile-hub__empty-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 6px;
+  background: var(--bg-control);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+:where(html.is-hoverable) .mobile-hub__empty-btn:hover,
+.mobile-hub__empty-btn:active {
+  background: var(--bg-control-hover);
+}
+
+/* ---- 贴底活跃会话通栏（非圆角浮岛） ---- */
 
 .mobile-hub__session {
-  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
@@ -494,34 +1805,30 @@ defineExpose({
   gap: 10px;
   width: 100%;
   min-height: 48px;
-  padding: 7px 12px;
-  border: 1px solid var(--border-soft);
-  border-radius: var(--island-radius);
+  padding: 8px 14px calc(8px + env(safe-area-inset-bottom, 0px));
+  border: none;
+  border-top: 1px solid var(--border-hairline);
+  border-radius: 0;
   background: var(--bg-raised);
   color: var(--text);
-  box-shadow: var(--island-ambient, none);
   font: inherit;
   text-align: left;
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition:
-    background-color 140ms var(--ease-fade),
-    transform 100ms var(--ease-motion);
+  box-sizing: border-box;
+  transition: background-color 140ms var(--ease-fade);
 }
 
+:where(html.is-hoverable) .mobile-hub__session:hover,
 .mobile-hub__session:active {
-  transform: scale(0.99);
-}
-
-:where(html.is-hoverable) .mobile-hub__session:hover {
   background: var(--bg-control);
 }
 
 .mobile-hub__session-main {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex: 1 1 0;
   min-width: 0;
 }
@@ -549,27 +1856,6 @@ defineExpose({
 
 .mobile-hub__session-icon.is-file {
   color: var(--text-dim);
-}
-
-.mobile-hub__session-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-  flex: 1 1 0;
-}
-
-.mobile-hub__session-label {
-  font-size: 11px;
-  line-height: 1.2;
-  color: var(--text-dim);
-}
-
-.mobile-hub__session-file {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
 }
 
 .mobile-hub__session-name {
@@ -602,10 +1888,6 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 6px;
-  background: var(--accent-face);
   color: var(--accent-text, var(--accent));
   font-size: var(--font-size-caption);
   font-weight: 600;

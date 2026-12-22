@@ -11,7 +11,7 @@ import MobileMoreView from './MobileMoreView.vue'
 import { t } from '../i18n/index.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
 import { settingsSectionEntry } from '../services/editorViews.js'
-import { closeMobileOverlay, mobileOverlay } from '../services/mobileNav.js'
+import { closeMobileOverlay, mobileOverlay, openMobileOverlay } from '../services/mobileNav.js'
 
 const EditorSettingsPanel = defineAsyncComponent(() => import('./EditorSettingsPanel.vue'))
 const CfCodeforcesPanel = defineAsyncComponent(() => import('./CfCodeforcesPanel.vue'))
@@ -99,6 +99,10 @@ function onBack() {
   closeMobileOverlay()
   emit('close')
 }
+
+function onOpenAllSettings() {
+  openMobileOverlay('settings')
+}
 </script>
 
 <template>
@@ -114,11 +118,19 @@ function onBack() {
         <span>{{ t('app.mobile.back') }}</span>
       </button>
       <h2 class="mobile-overlay__title">{{ title }}</h2>
-      <span class="mobile-overlay__spacer" aria-hidden="true"></span>
+      <button
+        v-if="mobileOverlay === 'more'"
+        type="button"
+        class="mobile-overlay__all-btn"
+        @click="onOpenAllSettings"
+      >
+        {{ t('app.mobile.allSettings') }}
+      </button>
+      <span v-else class="mobile-overlay__spacer" aria-hidden="true"></span>
     </header>
 
-    <div class="mobile-overlay__body">
-      <MobileMoreView v-if="mobileOverlay === 'more'" />
+    <div class="mobile-overlay__body" :class="{ 'is-flat-canvas': mobileOverlay === 'more' }">
+      <MobileMoreView v-if="mobileOverlay === 'more'" :hide-header="true" :flat="true" />
 
       <EditorSettingsPanel
         v-else-if="mobileOverlay === 'settings' || mobileOverlay === 'sync'"
@@ -157,13 +169,13 @@ function onBack() {
   inset: 0;
   display: flex;
   flex-direction: column;
-  gap: var(--island-gap);
+  gap: 0;
   background: var(--bg-ground);
   padding:
     env(safe-area-inset-top, 0px)
-    max(var(--workspace-pad), env(safe-area-inset-right, 0px))
-    calc(var(--workspace-pad) + env(safe-area-inset-bottom, 0px))
-    max(var(--workspace-pad), env(safe-area-inset-left, 0px));
+    env(safe-area-inset-right, 0px)
+    0
+    env(safe-area-inset-left, 0px);
   box-sizing: border-box;
   z-index: 105;
 }
@@ -173,8 +185,13 @@ function onBack() {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 8px;
-  height: 44px;
-  padding: 0 4px;
+  width: 100%;
+  height: 56px;
+  padding: 0 8px;
+  box-sizing: border-box;
+  background: var(--bg-panel);
+  border-bottom: 1px solid var(--border-hairline);
+  border-radius: 0;
   flex: 0 0 auto;
 }
 
@@ -183,10 +200,10 @@ function onBack() {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 36px;
+  min-height: 40px;
   padding: 0 10px 0 6px;
   border: none;
-  border-radius: var(--menu-item-radius);
+  border-radius: 6px;
   background: transparent;
   color: var(--text);
   font: inherit;
@@ -209,13 +226,38 @@ function onBack() {
 
 .mobile-overlay__title {
   margin: 0;
-  font-size: var(--font-size-body);
+  font-size: 16px;
   font-weight: 600;
   color: var(--text);
   text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.mobile-overlay__all-btn {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent-text, var(--accent));
+  font: inherit;
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+:where(html.is-hoverable) .mobile-overlay__all-btn:hover,
+.mobile-overlay__all-btn:active {
+  background: var(--accent-face-soft);
 }
 
 .mobile-overlay__spacer {
@@ -234,9 +276,15 @@ function onBack() {
   overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  border-radius: var(--island-radius);
+  border-radius: 0;
   background: var(--bg-panel);
-  box-shadow: var(--island-ambient, none);
+  box-shadow: none;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.mobile-overlay__body.is-flat-canvas {
+  background: var(--bg-ground);
+  padding-bottom: 0;
 }
 
 .mobile-overlay__body > :deep(*) {

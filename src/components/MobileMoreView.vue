@@ -12,6 +12,13 @@
  */
 import { computed } from 'vue'
 import AppIcon from './AppIcon.vue'
+
+defineProps({
+  /** 隐藏组件内部页头（外层宿主已提供导航栏时使用，避免双标题套娃） */
+  hideHeader: { type: Boolean, default: false },
+  /** 扁平画布模式：去除外层圆角岛框与冗余边距，直接铺在画布底色上渲染单层分组卡片 */
+  flat: { type: Boolean, default: false },
+})
 import { LOCALES, locale, setLocale, t } from '../i18n/index.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
 import { cloudAccount } from '../services/cloudSession.js'
@@ -84,8 +91,8 @@ function canStep(row, delta) {
 </script>
 
 <template>
-  <section class="mobile-more" :aria-label="t('app.sidebar.more')">
-    <header class="mobile-more__header">
+  <section class="mobile-more" :class="{ 'is-flat': flat }" :aria-label="t('app.sidebar.more')">
+    <header v-if="!hideHeader" class="mobile-more__header">
       <h2 class="mobile-more__title">{{ t('app.sidebar.more') }}</h2>
       <button
         type="button"
@@ -375,6 +382,25 @@ function canStep(row, delta) {
   pointer-events: none;
   border-radius: var(--island-radius);
   box-shadow: var(--island-rim);
+}
+
+.mobile-more.is-flat {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.mobile-more.is-flat::after {
+  display: none;
+}
+
+.mobile-more.is-flat .mobile-more__body {
+  padding: 12px 14px calc(20px + env(safe-area-inset-bottom, 0px));
+}
+
+.mobile-more.is-flat .mobile-more__card {
+  background: var(--bg-panel);
+  border: 1px solid var(--border-hairline);
 }
 
 .mobile-more__header {
