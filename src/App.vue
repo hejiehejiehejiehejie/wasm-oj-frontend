@@ -10,7 +10,10 @@ import TestPanel from './components/TestPanel.vue'
 import TestsPane from './components/TestsPane.vue'
 import Sidebar from './components/Sidebar.vue'
 import ActivityBar from './components/ActivityBar.vue'
-import MobileMoreView from './components/MobileMoreView.vue'
+import MobileContextBar from './components/MobileContextBar.vue'
+import MobileHub from './components/MobileHub.vue'
+import MobileJudgeSheet from './components/MobileJudgeSheet.vue'
+import MobileOverlay from './components/MobileOverlay.vue'
 import NarrowFileWorkbench from './components/NarrowFileWorkbench.vue'
 import NarrowStatusBar from './components/NarrowStatusBar.vue'
 import FileExplorer from './components/FileExplorer.vue'
@@ -33,7 +36,7 @@ import { flush, initAutoSave } from './services/autoSave.js'
 import { activeSmartKeys } from './services/smartKeys.js'
 import { disposeSmartKeysLearning, initSmartKeysLearning } from './services/smartKeysProfile.js'
 import { getVFS } from './services/vfs/vfsFactory.js'
-import { BACK_LAYER_PRIORITY, watchBackLayer } from './services/backStack.js'
+import { BACK_LAYER_PRIORITY, pushBackLayer, watchBackLayer } from './services/backStack.js'
 import { DEFAULT_ENGINE_ID, defaultBases, getEngine } from './services/engines/index.js'
 import { MEMORY_LIMIT_DEFAULT_BYTES, TIME_LIMIT_DEFAULT_MS, runCases } from './services/runner.js'
 import { DEFAULT_CHECKER_ID, isCheckerId } from './services/checkers.js'
@@ -107,11 +110,26 @@ import { MD_SHORTCUTS } from './services/mdFormat.js'
 import {
   codeforcesTab,
   deactivateSettingsTab,
+  deactivateViews,
   editorViewActivationSeq,
   openSettingsTab,
   restoreEditorViews,
   settingsTab,
 } from './services/editorViews.js'
+import { isViewId } from './services/editorViewIds.js'
+import {
+  closeMobileOverlay,
+  enterMobileEditor,
+  handleMobileBack,
+  mobileJudgeSheetState,
+  mobileLevel,
+  mobileOverlay,
+  mobileOverlayStack,
+  mobileTabPopoverOpen,
+  returnToMobileHub,
+  setMobileJudgeSheet,
+  syncMobileEmptyTabs,
+} from './services/mobileNav.js'
 import { focusedTabId } from './services/tabFlow.js'
 import { confirmCloudEntry } from './services/cloudEntry.js'
 import { celebrateAllPassed } from './services/confetti.js'
@@ -139,7 +157,6 @@ import {
   MIN_NARROW_TESTS_HEIGHT,
   flipPanelPosition,
   layoutMode,
-  mobileTestsOpen,
   narrowTestsHeight,
   narrowTestsMaximized,
   narrowTestsOpen,
@@ -168,22 +185,19 @@ const showFullscreenStatusBar = computed(
 // desktop-wide 持久化的 cp.panelVisible，切回宽屏自动还原之前的分栏状态。
 const widePanelVisible = usePersistentRef('cp.panelVisible', true)
 const narrowDrawerVisible = ref(false)
-/** 手机端四态互斥平级主视图（LAYOUT_SPEC §4.1 / §5.1）：'code' | 'files' | 'tests' | 'more' */
-const mobileActiveView = ref('code')
-watch(mobileActiveView, (view) => {
-  mobileTestsOpen.value = view === 'tests'
-})
 const panelVisible = computed({
   get() {
     if (layoutMode.value === 'desktop-narrow') return narrowDrawerVisible.value
-    if (layoutMode.value === 'mobile') return mobileActiveView.value === 'files'
+    if (layoutMode.value === 'mobile') return mobileLevel.value === 'hub'
     return widePanelVisible.value
   },
   set(value) {
     const next = Boolean(value)
     if (layoutMode.value === 'desktop-narrow') narrowDrawerVisible.value = next
-    else if (layoutMode.value === 'mobile') mobileActiveView.value = next ? 'files' : 'code'
-    else widePanelVisible.value = next
+    else if (layoutMode.value === 'mobile') {
+      if (next) returnToMobileHub()
+      else enterMobileEditor()
+    } else widePanelVisible.value = next
   },
 })
 // 语言不独立持久化：由活跃文件扩展名派生（activeLanguage），顶栏已无语言下拉
@@ -417,6 +431,7 @@ const editorPane = ref(null)
 // 它在 Sidebar 的具名插槽里，而那是 v-show 切换的，所以实例一直都在、这个 ref 稳定可用。
 const fileExplorer = ref(null)
 const narrowWorkbenchRef = ref(null)
+const mobileHubRef = ref(null)
 const sidebarRef = ref(null)
 const narrowStatusBarRef = ref(null)
 // 侧栏那一栏的外层 .pane--tests，与它里面那层负责定宽的壳（折叠动画的裁切对象，
@@ -638,63 +653,9 @@ const isCompactLayout = computed(() => layoutMode.value !== 'desktop-wide')
 const isDesktopNarrow = computed(() => layoutMode.value === 'desktop-narrow')
 const isMobileLayout = computed(() => layoutMode.value === 'mobile')
 
-/**
- * 手机端底部通栏「评测」图标右上角的状态小圆点（LAYOUT_SPEC §4.1）：
- * 处于非「评测」主视图（代码或文件）时展示，提示后台运行或状态变更：
- * - 绿（passed）：全部 AC 且结果新鲜
- * - 红（failed）：存在 WA / RE / TLE / CE / error
- * - 黄（warn）：运行中或结果过期（stale）
- */
-const mobileTestsStatusDot = computed(() => {
-  if (!isMobileLayout.value || mobileActiveView.value === 'tests') return null
-  const list = testCases.value
-  if (!list.length) return null
-  if (running.value || list.some((item) => item.status === 'running' || item.stale)) return 'warn'
-  if (list.some((item) => item.status === 'failed' || item.status === 'error')) return 'failed'
-  if (list.every((item) => item.status === 'passed')) return 'passed'
-  return null
-})
-
 const sidebarPanels = computed(() => {
   const list = sidebarRef.value?.panels ?? []
   if (isDesktopWide.value) return list
-  if (isMobileLayout.value) {
-    const explorer = list.find((panel) => panel.id === 'explorer')
-    const tests = list.find((panel) => panel.id === 'tests')
-    const items = []
-    if (explorer) {
-      items.push({
-        ...explorer,
-        active: mobileActiveView.value === 'files',
-        detached: false,
-      })
-    }
-    items.push({
-      id: 'code',
-      icon: 'braces',
-      label: t('app.sidebar.code'),
-      active: mobileActiveView.value === 'code',
-      detached: false,
-      blocked: false,
-    })
-    if (tests) {
-      items.push({
-        ...tests,
-        active: mobileActiveView.value === 'tests',
-        detached: false,
-        statusDot: mobileTestsStatusDot.value,
-      })
-    }
-    items.push({
-      id: 'more',
-      icon: 'apps',
-      label: t('app.sidebar.more'),
-      active: mobileActiveView.value === 'more',
-      detached: false,
-      blocked: false,
-    })
-    return items
-  }
   return list.map((panel) => {
     if (panel.id === 'explorer') return { ...panel, active: panelVisible.value }
     if (panel.id === 'tests') {
@@ -917,7 +878,7 @@ const accessoryFlushBottom = computed(
   () =>
     showTouchAccessoryBar.value &&
     !accessoryVertical.value &&
-    !(isMobileLayout.value && mobileActiveView.value === 'code' && !keyboardUp.value),
+    !(isMobileLayout.value && mobileLevel.value === 'editor' && !keyboardUp.value),
 )
 
 function onTouchAccessoryAction(payload) {
@@ -1131,8 +1092,11 @@ watch(layoutMode, (next, prev) => {
     narrowTestsOpen.value = false
     narrowTestsMaximized.value = false
   } else if (next === 'mobile') {
-    mobileActiveView.value = 'code'
-    mobileTestsOpen.value = false
+    closeMobileOverlay({ clearAll: true })
+    setMobileJudgeSheet('collapsed')
+    deactivateViews()
+    if (fileTabs().length > 0) enterMobileEditor()
+    else returnToMobileHub()
   }
   if (prev && next !== prev) {
     sidebarPinned.value = false
@@ -1634,13 +1598,22 @@ function selectSidebarPanel(id) {
     return
   }
   if (isMobileLayout.value) {
-    const nextView =
-      id === 'explorer' ? 'files' : id === 'tests' ? 'tests' : id === 'more' ? 'more' : 'code'
-    if (mobileActiveView.value === nextView) return
-    mobileActiveView.value = nextView
-    if (nextView === 'code') {
-      nextTick(() => editorPane.value?.layout())
+    if (id === 'explorer') {
+      returnToMobileHub()
+      return
     }
+    if (id === 'tests') {
+      enterMobileEditor()
+      setMobileJudgeSheet('half')
+      nextTick(() => editorPane.value?.layout())
+      return
+    }
+    if (id === 'more') {
+      openMobileOverlay('more')
+      return
+    }
+    enterMobileEditor()
+    nextTick(() => editorPane.value?.layout())
     return
   }
   if (!panelVisible.value) togglePanel()
@@ -1658,7 +1631,10 @@ function revealTestsPanel() {
     return
   }
   if (isMobileLayout.value) {
-    mobileActiveView.value = 'tests'
+    closeMobileOverlay({ clearAll: true })
+    enterMobileEditor()
+    setMobileJudgeSheet('half')
+    nextTick(() => editorPane.value?.layout())
     return
   }
   selectSidebarPanel('tests')
@@ -1702,8 +1678,8 @@ function closeFileWorkbench({ opened = false } = {}) {
     return
   }
   if (isMobileLayout.value) {
-    if (mobileActiveView.value !== 'files') return
-    mobileActiveView.value = 'code'
+    if (mobileLevel.value !== 'hub') return
+    enterMobileEditor()
     nextTick(() => editorPane.value?.layout())
   }
 }
@@ -1837,24 +1813,73 @@ function cancelSubmit() {
 const stopBackSubmit = watchBackLayer(() => Boolean(pendingSubmit.value), cancelSubmit)
 
 /**
- * 装成 app 时的**系统返回**（LAYOUT_SPEC §4.2 / §5.1）：
- * 按栈层级逐层回退：··· Sheet → 收起工作台底部预览 → 从「文件」或「评测」直接切回「代码」视图。
- * 「文件」与「评测」之间直接点击底栏切换时，source 维持 true，不重复压栈。
+ * 装成 app 时的**系统返回**（三级工作台栈同步）：
+ * 绑定所有移动端可回退状态（覆盖层栈 → 标签总览 → Level 3 评测面板 → Level 2 编码回到大厅），
+ * 并按栈深度压入/释放对应层，保证多层覆盖层（如 `'more' -> 'settings'`）逐级回退。
  */
-const stopBackMobileView = watchBackLayer(
-  computed(() => isMobileLayout.value && mobileActiveView.value !== 'code'),
-  () => {
-    mobileActiveView.value = 'code'
+const mobileBackDepth = computed(() => {
+  if (!isMobileLayout.value) return 0
+  let depth = 0
+  if (mobileLevel.value === 'editor') depth += 1
+  if (mobileJudgeSheetState.value !== 'collapsed') depth += 1
+  if (mobileTabPopoverOpen.value) depth += 1
+  depth += mobileOverlayStack.value.length
+  return depth
+})
+
+const mobileBackReleases = []
+
+function onMobileBackLayerPop() {
+  const consumed = handleMobileBack()
+  if (consumed && mobileLevel.value === 'editor') {
     nextTick(() => editorPane.value?.layout())
+  }
+}
+
+const stopBackMobileDepthWatch = watch(
+  mobileBackDepth,
+  (nextDepth) => {
+    while (mobileBackReleases.length < nextDepth) {
+      mobileBackReleases.push(
+        pushBackLayer(onMobileBackLayerPop, { priority: BACK_LAYER_PRIORITY.MOBILE_VIEW }),
+      )
+    }
+    while (mobileBackReleases.length > nextDepth) {
+      const release = mobileBackReleases.pop()
+      release?.()
+    }
   },
-  { priority: BACK_LAYER_PRIORITY.MOBILE_VIEW },
+  { immediate: true, flush: 'sync' },
+)
+
+function stopBackMobileView() {
+  stopBackMobileDepthWatch()
+  while (mobileBackReleases.length) {
+    const release = mobileBackReleases.pop()
+    release?.()
+  }
+}
+
+// 切回 Level 2 编辑态或调整评测 Bottom Sheet 高度后触发 Monaco 重排
+watch([mobileLevel, mobileJudgeSheetState], ([level]) => {
+  if (isMobileLayout.value && level === 'editor') {
+    nextTick(() => editorPane.value?.layout())
+  }
+})
+
+// 移动端关闭最后一个代码文件标签时自动退回工作台大厅（'hub'）
+watch(
+  () => fileTabs().length,
+  (count) => {
+    if (!isMobileLayout.value || !workspaceStore.ready) return
+    if (count === 0) syncMobileEmptyTabs(false)
+  },
 )
 
 /**
- * 手机端底层联动守卫（LAYOUT_SPEC §4.1 / §5.1）：
- * 在 mobile 模式下，只要编辑区新打开或激活了任意页签（代码文件、通过「···」打开的设置页、
- * 寄宿在编辑区的组件页等，含重复激活已高亮的合成视图页签），若当前处于「文件」或「评测」视图，
- * 自动将当前主视图切回「代码」，确保目标页面立即展示、不被遮挡。
+ * 底层联动守卫：
+ * - mobile：激活真实代码文件标签（排除合成视图 ID）时关闭覆盖层并切入 `'editor'`；
+ * - desktop-narrow：激活任意页签时自动收起窄屏文件工作台抽屉。
  */
 watch(
   [focusedTabId, editorViewActivationSeq],
@@ -1866,9 +1891,12 @@ watch(
     const tabActivated = Boolean(nextTabId) && nextTabId !== prevTabId && !prevTabClosed
     if (!tabActivated && !viewActivated) return
 
-    if (isMobileLayout.value && mobileActiveView.value !== 'code') {
-      mobileActiveView.value = 'code'
-      nextTick(() => editorPane.value?.layout())
+    if (isMobileLayout.value) {
+      if (tabActivated && nextTabId && !isViewId(nextTabId)) {
+        closeMobileOverlay({ clearAll: true })
+        enterMobileEditor()
+        nextTick(() => editorPane.value?.layout())
+      }
       return
     }
     if (isDesktopNarrow.value && narrowDrawerVisible.value) {
@@ -2398,7 +2426,15 @@ const SHORTCUT_HANDLERS = {
   'new-file': () => createFileInExplorer(),
   // 查找文件（2026-11-17 加）：与资源管理器右键菜单那条同源（FileExplorer.openSearch）
   'find-file': () => findFileInExplorer(),
-  'open-settings': () => (settingsTab.active ? deactivateSettingsTab() : openSettingsTab()),
+  'open-settings': () => {
+    if (isMobileLayout.value) {
+      if (mobileOverlay.value === 'settings') closeMobileOverlay()
+      else openSettingsTab()
+      return
+    }
+    if (settingsTab.active) deactivateSettingsTab()
+    else openSettingsTab()
+  },
   // 生成图片：落在 EditorPane 里（那边持有 Monaco 实例与选区）。没有选区时导出整个文件，
   // 没开文件（或文件为空）时静默返回 —— 与右键菜单那一项同源
   'export-image': () => editorPane.value?.exportImage?.(),
@@ -2715,9 +2751,10 @@ async function createFileInExplorer() {
     return
   }
   if (isMobileLayout.value) {
-    mobileActiveView.value = 'files'
+    closeMobileOverlay({ clearAll: true })
+    returnToMobileHub()
     await nextTick()
-    narrowWorkbenchRef.value?.startCreate('file')
+    mobileHubRef.value?.startCreate?.('file')
     return
   }
   await revealExplorer()
@@ -2737,9 +2774,10 @@ async function findFileInExplorer() {
     return
   }
   if (isMobileLayout.value) {
-    mobileActiveView.value = 'files'
+    closeMobileOverlay({ clearAll: true })
+    returnToMobileHub()
     await nextTick()
-    narrowWorkbenchRef.value?.focusSearch()
+    mobileHubRef.value?.focusSearch?.()
     return
   }
   await revealExplorer()
@@ -2994,6 +3032,12 @@ onMounted(async () => {
   restoreEditorViews()
   // 布局与视图页签都归位之后才开落盘闸门：否则启动那一刻的默认单叶树会把用户的分屏覆盖掉
   enablePanesPersistence()
+  // 移动端启动落地：不保留编辑区内的合成视图覆盖，按已开代码标签数决定默认进 'editor' 还是 'hub'
+  if (isMobileLayout.value) {
+    deactivateViews()
+    if (fileTabs().length > 0) enterMobileEditor()
+    else returnToMobileHub()
+  }
   // 云配置的两条入口都在 confirmCloudEntry 里，这一次调用同时照顾它们：
   // - 地址里带了 /<handle> → 先确认云端有没有这份配置，再决定要不要打开设置页；
   //   云端没有配置时会把地址抹回根路径、只弹一句提示，这里就不开设置页。
@@ -3096,15 +3140,15 @@ onBeforeUnmount(() => {
           {
             'is-dragging': dragging,
             'is-collapsed': !panelVisible,
-            'is-mobile-full-stage': isMobileLayout && mobileActiveView !== 'code',
-            'is-mobile-tests-open': isMobileLayout && mobileActiveView === 'tests',
+            'is-mobile-full-stage': isMobileLayout && mobileLevel !== 'editor',
+            'is-mobile-tests-open': isMobileLayout && mobileLevel === 'editor' && mobileJudgeSheetState !== 'collapsed',
             'has-wide-tests-bottom': wideBottomTests,
           },
         ]"
         :style="wideBottomTests ? { '--wide-tests-h': `${wideBottomHeightPx}px` } : null"
       >
       <section
-        v-show="!(isMobileLayout && mobileActiveView !== 'code')"
+        v-show="!(isMobileLayout && mobileLevel !== 'editor')"
         class="pane pane--editor"
         :class="{
           'is-split': paneSplit,
@@ -3189,13 +3233,21 @@ onBeforeUnmount(() => {
         </button>
       </section>
 
-      <!-- 电脑窄屏（desktop-narrow）居中文件工作台浮层 & 手机端（mobile）平级文件工作台主视图（LAYOUT_SPEC §3.2 / §4.2） -->
+      <!-- 电脑窄屏（desktop-narrow）居中文件工作台浮层（LAYOUT_SPEC §3.2） -->
       <NarrowFileWorkbench
-        v-if="((isDesktopNarrow && narrowDrawerVisible) || (isMobileLayout && mobileActiveView === 'files')) && !mdFullscreen"
+        v-if="isDesktopNarrow && narrowDrawerVisible && !mdFullscreen"
         ref="narrowWorkbenchRef"
-        :class="{ 'mobile-files-stage': isMobileLayout }"
         :keyboard-up="keyboardUp"
         @close="closeFileWorkbench"
+      />
+
+      <!-- 手机端（mobile）Level 1 工作台大厅 -->
+      <MobileHub
+        v-if="isMobileLayout && mobileLevel === 'hub' && !mdFullscreen"
+        ref="mobileHubRef"
+        class="mobile-files-stage"
+        :keyboard-up="keyboardUp"
+        @enter-editor="enterMobileEditor"
       />
 
       <!-- 电脑窄屏（desktop-narrow）平级独立底部评测面板（LAYOUT_SPEC §3.3 / §6.1）：
@@ -3240,12 +3292,23 @@ onBeforeUnmount(() => {
         <span class="ide-splitter__grip"></span>
       </div>
 
-      <!-- 手机端（mobile）平级独立评测主视图（LAYOUT_SPEC §4.1 / §6.1）：
-           与文件、代码主视图在外层纵向 Flex 主舞台互斥切换，常驻底部 48px 贴底通栏 -->
-      <TestsPane
-        v-if="isMobileLayout && mobileActiveView === 'tests' && !mdFullscreen"
-        mode="mobile-fullscreen"
-        class="mobile-tests-fullscreen"
+      <!-- 手机端（mobile）Level 2 底部上下文执行栏（软键盘收起且非横屏竖条态时显示） -->
+      <MobileContextBar
+        v-if="isMobileLayout && mobileLevel === 'editor' && !showTouchAccessoryBar && !keyboardUp && !mdFullscreen && !accessoryVertical"
+        :cases="testCases"
+        :running="running"
+        :elapsed="elapsed"
+        :run-blocked="runBlockedReason"
+        :show-submit="showSubmit"
+        :submitting="submitting"
+        @run-all="runAll"
+        @submit="requestSubmitConfirmation"
+      />
+
+      <!-- 手机端（mobile）Level 3 评测 Bottom Sheet -->
+      <MobileJudgeSheet
+        v-if="isMobileLayout && mobileLevel === 'editor' && mobileJudgeSheetState !== 'collapsed' && !mdFullscreen"
+        :state="mobileJudgeSheetState"
         :cases="testCases"
         :running="running"
         :elapsed="elapsed"
@@ -3258,13 +3321,28 @@ onBeforeUnmount(() => {
         @run-one="runOne"
         @run-all="runAll"
         @submit="requestSubmitConfirmation"
-        @close="mobileActiveView = 'code'"
       />
 
-      <!-- 手机端（mobile）平级「更多」主视图（原 ··· 快捷设置抽屉升级为同级页面） -->
-      <MobileMoreView
-        v-if="isMobileLayout && mobileActiveView === 'more' && !mdFullscreen"
-        class="mobile-more-fullscreen"
+      <!-- 手机端（mobile）独立全屏覆盖层（更多 / 全部设置 / Codeforces 等） -->
+      <MobileOverlay
+        v-if="isMobileLayout && mobileOverlay !== null"
+        :settings="editorSettings"
+        :panel-position="panelPosition"
+        :time-limit="timeLimitMs"
+        :memory-limit="memoryLimitBytes"
+        :checker="checkerId"
+        :judge="judgeSettings"
+        :connection="connection"
+        :ui-scale="uiScalePref"
+        @update:settings="updateEditorSettings"
+        @update:time-limit="timeLimitMs = $event"
+        @update:memory-limit="memoryLimitBytes = $event"
+        @update:checker="checkerId = $event"
+        @update:ui-scale="uiScalePref = $event"
+        @toggle-layout="flipPanelPosition"
+        @select-engine="selectEngine"
+        @update-base="updateBase"
+        @test-connection="testConnection"
       />
 
       <!-- 折叠态的分隔条上不再画那三点抓手（2026-10-22 用户要求去掉，见样式表里
@@ -3341,8 +3419,8 @@ onBeforeUnmount(() => {
            不参与增长（编辑器是唯一 grow 的，剩下的宽度全归它）。
            显隐只认状态：动画交给 View Transitions，它出现在不在都由快照自己比。 -->
       <ActivityBar
-        v-if="layoutMode !== 'desktop-narrow'"
-        v-show="(isMobileLayout || !panelVisible) && !mdFullscreen"
+        v-if="layoutMode === 'desktop-wide'"
+        v-show="!panelVisible && !mdFullscreen"
         :class="{ 'is-collapsed': !panelVisible }"
         :style="activityBarStyle"
         :panels="sidebarPanels"
@@ -4232,9 +4310,7 @@ html[data-ambient='off'] .app {
   max-height: none;
 }
 
-.mobile-files-stage,
-.mobile-tests-fullscreen,
-.mobile-more-fullscreen {
+.mobile-files-stage {
   order: 1;
   flex: 1 1 0;
   min-height: 0;
@@ -4288,7 +4364,7 @@ html[data-ambient='off'] .app {
    ⚠️ is-typing 是 useMobileKeyboard 实测的「键盘真的弹着」，与 .app.is-keyboard
    （那个只表示「这是台触摸设备」）不是一回事，别拿后者当判据。 */
 :where(html[data-layout='mobile']) .app.is-typing .workspace.is-fold-bottom :deep(.activity-bar),
-:where(html[data-layout='mobile']) .app.is-typing .mobile-tests-fullscreen :deep(.panel__foot) {
+:where(html[data-layout='mobile']) .app.is-typing :deep(.mobile-tests-fullscreen .panel__foot) {
   display: none;
 }
 

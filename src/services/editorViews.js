@@ -36,6 +36,12 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { EDITOR_VIEW_IDS, EDITOR_VIEWS, viewOf } from './editorViewIds.js'
 import { focusPane, focusedLeaf, paneOf, placeTab, removeTab } from './editorPanes.js'
+import {
+  closeMobileOverlayKind,
+  openMobileOverlay,
+  registerSettingsSectionHandler,
+} from './mobileNav.js'
+import { layoutMode } from './shellSettings.js'
 import { codeViewIntent, workspace } from './vfs/workspaceStore.js'
 
 // 登记表与 id 空间搬去了 services/editorViewIds.js（editorPanes 也要判视图 id，
@@ -318,9 +324,17 @@ export const settingsTab = state.settings
  */
 export const settingsSectionEntry = ref(null)
 
+// 注入给 mobileNav.openMobileOverlay('settings', sectionId)，避免形成服务间循环引用
+registerSettingsSectionHandler((sectionId) => {
+  if (sectionId) settingsSectionEntry.value = sectionId
+})
+
 /**
  * 点设置入口（齿轮菜单 / 窄屏菜单项 / 侧栏设置菜单）：没开就开，被切走了就切回来。
  * 侧栏菜单点某项时带上 sectionId：先把落点记进 settingsSectionEntry，再打开设置页签让它落到那一类。
+ *
+ * 【移动端拦截】`layoutMode === 'mobile'` 时不再向编辑区页签推入 `'settings'`，
+ * 而是改为打开全屏设置覆盖层（`openMobileOverlay('settings')`）。
  *
  * 【这个入口 = 「把设置亮出来」，不是「关」】页签上的 × 与中键走 services/tabFlow.js 的
  * closeTabItem（关掉之后焦点交给邻居）；而「收起面板」类入口（侧栏那颗齿轮再点一次、
@@ -329,16 +343,28 @@ export const settingsSectionEntry = ref(null)
  */
 export function openSettingsTab(sectionId) {
   if (sectionId) settingsSectionEntry.value = sectionId
+  if (layoutMode.value === 'mobile') {
+    openMobileOverlay('settings')
+    return
+  }
   show('settings')
 }
 
 /** 收起设置（回到代码）。与页签上的 × 不同：这里不搬焦点，只让开 —— 语义是「关掉这个面板」 */
 export function closeSettingsTab() {
+  if (layoutMode.value === 'mobile') {
+    closeMobileOverlayKind('settings')
+    return
+  }
   closeView('settings')
 }
 
 /** 让设置视图让开（切文件、拖文件进来、抽中题目要跳过去时用） */
 export function deactivateSettingsTab() {
+  if (layoutMode.value === 'mobile') {
+    closeMobileOverlayKind('settings')
+    return
+  }
   state.settings.active = false
 }
 
@@ -349,11 +375,19 @@ export function deactivateSettingsTab() {
 export const codeforcesTab = state.codeforces
 
 export function openCodeforcesTab() {
+  if (layoutMode.value === 'mobile') {
+    openMobileOverlay('codeforces')
+    return
+  }
   show('codeforces')
 }
 
 /** 收起 Codeforces（模块没装好 / 抽完题要跳去看代码时用）。焦点结算归 tabFlow，见上 */
 export function closeCodeforcesTab() {
+  if (layoutMode.value === 'mobile') {
+    closeMobileOverlayKind('codeforces')
+    return
+  }
   closeView('codeforces')
 }
 

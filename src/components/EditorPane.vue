@@ -79,6 +79,7 @@ import LoadingSpinner from './LoadingSpinner.vue'
 import ContextMenu from './ContextMenu.vue'
 import EditorSemanticStatus from './EditorSemanticStatus.vue'
 import EditorTabs from './EditorTabs.vue'
+import MobileTabBar from './MobileTabBar.vue'
 // 三大重型非首屏合成视图按需拆包：首屏不下载、不解析；首次打开后由 v-show 常驻保状态
 const CfCodeforcesPanel = defineAsyncComponent(() => import('./CfCodeforcesPanel.vue'))
 const EditorSettingsPanel = defineAsyncComponent(() => import('./EditorSettingsPanel.vue'))
@@ -1287,7 +1288,8 @@ defineExpose({
     <!-- 全屏编辑时页签栏整条让位（Esc 或再点一次那颗按钮退出）；
          条带里一张页签都没有了才收掉那条空横条（判据见 stripEmpty —— 不是「有没有活跃文件」，
          全折叠时 activeId 是 null 但芯片还得留着让人点开） -->
-    <EditorTabs v-show="!mdFullscreen && !stripEmpty" :pane-id="paneId" />
+    <MobileTabBar v-if="isMobileLayout && !mdFullscreen" :pane-id="paneId" />
+    <EditorTabs v-else v-show="!mdFullscreen && !stripEmpty" :pane-id="paneId" />
 
     <!-- 题解工具栏：左边文本格式与插入，右边字数与视图模式 -->
     <div v-if="mdBarVisible" class="editor-pane__bar">
@@ -1461,7 +1463,7 @@ defineExpose({
            active 必须传：子面板是常驻挂载的，只靠 v-show 它看不见「这一页没露出来」，
            赛程会连报名状态一起在整页启动时就取（扩展会为此开一个 CF 标签页）。 -->
       <CfCodeforcesPanel
-        v-if="codeforcesMounted"
+        v-if="!isMobileLayout && codeforcesMounted"
         v-show="codeforcesActive"
         :active="codeforcesActive"
       />
@@ -1469,7 +1471,7 @@ defineExpose({
       <!-- 设置视图与 Monaco 同一层，靠 v-show 互斥：切来切去不重建编辑器，
            也不重挂设置组件（它的运行环境探针订阅只建立一次） -->
       <EditorSettingsPanel
-        v-if="settingsMounted"
+        v-if="!isMobileLayout && settingsMounted"
         v-show="settingsActive"
         :settings="settings"
         :panel-position="panelPosition"
