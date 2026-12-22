@@ -291,6 +291,21 @@ async function verifyNarrowSmoke(browser, url) {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   }
 
+  const touchSwipeY = async (x, y, dy, steps = 10, stepDelayMs = 16) => {
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x, y, radiusX: 4, radiusY: 4, id: 1 }],
+    })
+    for (let i = 1; i <= steps; i += 1) {
+      await cdp.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y + (dy * i) / steps, radiusX: 4, radiusY: 4, id: 1 }],
+      })
+      await wait(stepDelayMs)
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+
   try {
     await page.setViewport({
       width: 390,
@@ -685,19 +700,26 @@ async function verifyNarrowSmoke(browser, url) {
       { hubState, fabSearchState, fabRestored, guardHeld, contextMenuOpen, contextMenuClosed, dirContextMenu },
     )
 
-    // ---- J2) 点击 ⚙ 打开扁平 .mobile-overlay（56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭 ----
+    // ---- J2) 点击 ⚙ 打开 Antigravity 风格模态 .mobile-overlay（居中标题 + 右侧圆形 × + 大圆角分组卡 + 主色「全部设置」胶囊），子页返回 & 下滑关闭 ----
     await page.evaluate(() =>
       document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')?.click(),
     )
     await page.waitForSelector('.mobile-overlay', { visible: true, timeout: 10000 })
-    await wait(350)
+    await wait(380)
 
     const overlayMore = await page.evaluate(() => {
       const overlay = document.querySelector('.mobile-overlay')
       const box = overlay?.getBoundingClientRect() ?? null
       const bar = document.querySelector('.mobile-overlay__bar')
-      const backBtn = document.querySelector('.mobile-overlay__back')
-      const allBtn = document.querySelector('.mobile-overlay__all-btn')
+      const titleEl = document.querySelector('.mobile-overlay__title')
+      const titleBox = titleEl?.getBoundingClientRect() ?? null
+      const closeBtn = document.querySelector('.mobile-overlay__close')
+      const closeBox = closeBtn?.getBoundingClientRect() ?? null
+      const closeStyle = closeBtn ? getComputedStyle(closeBtn) : null
+      const allBtn = document.querySelector('.mobile-more__all-btn')
+      const allBtnStyle = allBtn ? getComputedStyle(allBtn) : null
+      const cloudCard = document.querySelector('.mobile-more__cloud-card')
+      const cardStyle = cloudCard ? getComputedStyle(cloudCard) : null
       const more = document.querySelector('.mobile-more')
       return {
         visible: !!overlay && overlay.getClientRects().length > 0,
@@ -706,8 +728,27 @@ async function verifyNarrowSmoke(browser, url) {
           Math.round(box.width) === window.innerWidth &&
           Math.round(box.height) === window.innerHeight,
         barHeight: Math.round(bar?.getBoundingClientRect().height ?? 0),
-        backVisible: !!backBtn && backBtn.getClientRects().length > 0,
-        allBtnVisible: !!allBtn && allBtn.getClientRects().length > 0 && allBtn.textContent.trim().length > 0,
+        noLeftBackOnRoot: !document.querySelector('.mobile-overlay__back'),
+        titleCentered:
+          !!titleBox &&
+          Math.abs((titleBox.left + titleBox.right) / 2 - window.innerWidth / 2) <= 4,
+        closeCircleVisible:
+          !!closeBtn &&
+          closeBtn.getClientRects().length > 0 &&
+          !!closeBox &&
+          Math.round(closeBox.width) === Math.round(closeBox.height) &&
+          parseFloat(closeStyle?.borderRadius ?? '0') >= 100,
+        allBtnPillVisible:
+          !!allBtn &&
+          allBtn.getClientRects().length > 0 &&
+          allBtn.getBoundingClientRect().height >= 40 &&
+          allBtn.textContent.trim().length > 0 &&
+          parseFloat(allBtnStyle?.borderRadius ?? '0') >= 100,
+        cloudCardVisible:
+          !!cloudCard &&
+          cloudCard.getClientRects().length > 0 &&
+          cloudCard.getBoundingClientRect().height >= 56,
+        largeCardRadius: parseFloat(cardStyle?.borderRadius ?? '0') >= 16,
         moreVisible: !!more && more.getClientRects().length > 0,
         isFlat: !!more?.classList.contains('is-flat'),
         noDuplicateInnerHeader: !document.querySelector('.mobile-overlay .mobile-more__header'),
@@ -719,12 +760,14 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
-    // 点顶栏右侧「全部设置」→ 验证设置面板在 .mobile-overlay 内打开，逐级返回关闭
-    await page.evaluate(() => document.querySelector('.mobile-overlay__all-btn')?.click())
+    // 点卡片内主色「全部设置」胶囊按钮 → 验证设置面板在 .mobile-overlay 内打开、左侧显示 < 返回
+    await page.evaluate(() => document.querySelector('.mobile-more__all-btn')?.click())
     await page.waitForSelector('.mobile-overlay .settings-view', { visible: true, timeout: 15000 })
-    await wait(350)
+    await wait(380)
     const overlaySettings = await page.evaluate(() => ({
       settingsInOverlay: !!document.querySelector('.mobile-overlay .settings-view'),
+      backVisibleOnSub: !!document.querySelector('.mobile-overlay__back'),
+      closeHiddenFromMore: !document.querySelector('.mobile-overlay__close'),
       horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
     }))
     await page.screenshot({
@@ -735,17 +778,18 @@ async function verifyNarrowSmoke(browser, url) {
     // 返回一层：settings -> more
     await page.evaluate(() => document.querySelector('.mobile-overlay__back')?.click())
     await page.waitForSelector('.mobile-overlay .mobile-more', { visible: true, timeout: 10000 })
-    await wait(250)
+    await wait(350)
     const backToMore = await page.evaluate(() => ({
       overlayStillOpen: !!document.querySelector('.mobile-overlay'),
       moreVisible: !!document.querySelector('.mobile-overlay .mobile-more'),
+      closeBackOnRoot: !!document.querySelector('.mobile-overlay__close'),
       settingsGone: !document.querySelector('.mobile-overlay .settings-view'),
     }))
 
-    // 再返回一层：more -> 关闭覆盖层回到 Hub
-    await page.evaluate(() => document.querySelector('.mobile-overlay__back')?.click())
+    // 点右上角圆形 × → 下滑关闭覆盖层回到 Hub
+    await page.evaluate(() => document.querySelector('.mobile-overlay__close')?.click())
     await page.waitForFunction(() => !document.querySelector('.mobile-overlay'), { timeout: 10000 })
-    await wait(250)
+    await wait(300)
     const overlayClosed = await page.evaluate(() => ({
       overlayGone: !document.querySelector('.mobile-overlay'),
       hubVisible: !!document.querySelector('.mobile-hub'),
@@ -753,20 +797,27 @@ async function verifyNarrowSmoke(browser, url) {
     }))
 
     record(
-      'J2. 手机端扁平覆盖层（.mobile-overlay）：56px 顶栏全部设置 / 无重复内层标题 / 逐级返回关闭',
+      'J2. 手机端 Antigravity 模态覆盖层：居中标题 + 圆形 × / 大圆角卡片 + 全部设置胶囊 / 子页返回与关闭',
       overlayMore.visible &&
         overlayMore.fullscreen &&
         overlayMore.barHeight === 56 &&
-        overlayMore.backVisible &&
-        overlayMore.allBtnVisible &&
+        overlayMore.noLeftBackOnRoot &&
+        overlayMore.titleCentered &&
+        overlayMore.closeCircleVisible &&
+        overlayMore.allBtnPillVisible &&
+        overlayMore.cloudCardVisible &&
+        overlayMore.largeCardRadius &&
         overlayMore.moreVisible &&
         overlayMore.isFlat &&
         overlayMore.noDuplicateInnerHeader &&
         !overlayMore.horizontalScroll &&
         overlaySettings.settingsInOverlay &&
+        overlaySettings.backVisibleOnSub &&
+        overlaySettings.closeHiddenFromMore &&
         !overlaySettings.horizontalScroll &&
         backToMore.overlayStillOpen &&
         backToMore.moreVisible &&
+        backToMore.closeBackOnRoot &&
         backToMore.settingsGone &&
         overlayClosed.overlayGone &&
         overlayClosed.hubVisible &&

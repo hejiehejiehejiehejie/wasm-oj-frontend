@@ -3332,9 +3332,9 @@ onBeforeUnmount(() => {
         @submit="requestSubmitConfirmation"
       />
 
-      <!-- 手机端（mobile）独立全屏覆盖层（更多 / 全部设置 / Codeforces 等） -->
+      <!-- 手机端（mobile）独立全屏覆盖层（更多 / 全部设置 / Codeforces 等；内部管理升降 Transition） -->
       <MobileOverlay
-        v-if="isMobileLayout && mobileOverlay !== null"
+        v-if="isMobileLayout"
         :settings="editorSettings"
         :panel-position="panelPosition"
         :time-limit="timeLimitMs"

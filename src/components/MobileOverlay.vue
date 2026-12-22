@@ -1,17 +1,24 @@
 <script setup>
 /**
- * MobileOverlay —— 移动端独立全屏覆盖层宿主。
+ * MobileOverlay —— 移动端独立全屏模态覆盖层宿主（参考 Antigravity 模态风格）。
  *
  * 按 `mobileOverlay` 栈顶渲染 `'more'`（MobileMoreView）、`'settings' | 'sync'`（EditorSettingsPanel）
- * 或 `'codeforces'`（CfCodeforcesPanel），顶部提供统一单行返回栏调用 `closeMobileOverlay()` 逐层回退。
+ * 或 `'codeforces'`（CfCodeforcesPanel）。
+ * 1. `<Transition>` 位于组件内部，`mobileOverlay === null` 时保留 `renderedKind` 快照，确保下滑退场期间内容不闪白；
+ * 2. 根节点 `'more'` 顶栏左侧留空、标题居中加粗、右侧放置独立圆形 `×` 关闭钮；
+ * 3. 子页面显示左侧 `< 返回`（从 `'more'` 进入时退回 `'more'`，外部直达时同步保留右侧 `×`）。
  */
-import { computed, defineAsyncComponent, nextTick, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import MobileMoreView from './MobileMoreView.vue'
 import { t } from '../i18n/index.js'
 import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
 import { settingsSectionEntry } from '../services/editorViews.js'
-import { closeMobileOverlay, mobileOverlay, openMobileOverlay } from '../services/mobileNav.js'
+import {
+  closeMobileOverlay,
+  mobileOverlay,
+  mobileOverlayStack,
+} from '../services/mobileNav.js'
 
 const EditorSettingsPanel = defineAsyncComponent(() => import('./EditorSettingsPanel.vue'))
 const CfCodeforcesPanel = defineAsyncComponent(() => import('./CfCodeforcesPanel.vue'))
@@ -58,8 +65,13 @@ const emit = defineEmits([
   'test-connection',
 ])
 
+const isOpen = computed(() => mobileOverlay.value !== null)
+const renderedKind = ref(mobileOverlay.value ?? 'more')
+const openedFromMore = ref(false)
+const subTransitionName = ref('mobile-overlay-sub-fade')
+
 const title = computed(() => {
-  const kind = mobileOverlay.value
+  const kind = renderedKind.value
   if (kind === 'settings') return t('app.mobile.overlaySettingsTitle')
   if (kind === 'codeforces') return t('app.mobile.overlayCodeforcesTitle')
   if (kind === 'sync') return t('app.mobile.overlaySyncTitle')
@@ -72,12 +84,15 @@ const title = computed(() => {
   return t('app.mobile.overlayToolTitle')
 })
 
+const showBackBtn = computed(() => renderedKind.value !== 'more')
+const showCloseBtn = computed(() => renderedKind.value === 'more' || !openedFromMore.value)
+
 /**
  * EditorSettingsPanel 在桌面端常驻挂载，其内部 watch(settingsSectionEntry) 未设 immediate。
  * 覆盖层按需异步挂载时，补发一次落点变更让已记下的分栏（如 'cloud'）准确生效。
  */
 function syncSettingsSection() {
-  const target = settingsSectionEntry.value || (mobileOverlay.value === 'sync' ? 'cloud' : null)
+  const target = settingsSectionEntry.value || (renderedKind.value === 'sync' ? 'cloud' : null)
   if (!target) return
   settingsSectionEntry.value = null
   nextTick(() => {
@@ -87,10 +102,23 @@ function syncSettingsSection() {
 
 watch(
   mobileOverlay,
-  (kind) => {
-    if (kind === 'sync') {
+  (next, prev) => {
+    if (next === 'sync') {
       settingsSectionEntry.value = 'cloud'
     }
+    if (next !== null) {
+      if (prev === 'more' && next !== 'more') {
+        subTransitionName.value = 'mobile-overlay-sub-push'
+      } else if (prev !== null && prev !== 'more' && next === 'more') {
+        subTransitionName.value = 'mobile-overlay-sub-pop'
+      } else {
+        subTransitionName.value = 'mobile-overlay-sub-fade'
+      }
+      openedFromMore.value =
+        next !== 'more' && mobileOverlayStack.value.includes('more') && mobileOverlayStack.value.length > 1
+      renderedKind.value = next
+    }
+    // 关闭时（next === null）刻意保留 renderedKind / openedFromMore 快照，确保下滑退场期间不闪白
   },
   { immediate: true },
 )
@@ -100,73 +128,95 @@ function onBack() {
   emit('close')
 }
 
-function onOpenAllSettings() {
-  openMobileOverlay('settings')
+function onCloseAll() {
+  closeMobileOverlay({ clearAll: true })
+  emit('close')
 }
 </script>
 
 <template>
-  <section
-    class="mobile-overlay"
-    :class="{ 'is-flat-canvas': mobileOverlay === 'more' }"
-    :aria-label="title"
-    role="dialog"
-    aria-modal="true"
-  >
-    <header class="mobile-overlay__bar">
-      <button
-        type="button"
-        class="mobile-overlay__back"
-        :aria-label="t('app.mobile.back')"
-        @click="onBack"
-      >
-        <AppIcon name="chevron" :size="16" class="mobile-overlay__back-icon" />
-        <span>{{ t('app.mobile.back') }}</span>
-      </button>
-      <h2 class="mobile-overlay__title">{{ title }}</h2>
-      <button
-        v-if="mobileOverlay === 'more'"
-        type="button"
-        class="mobile-overlay__all-btn"
-        @click="onOpenAllSettings"
-      >
-        {{ t('app.mobile.allSettings') }}
-      </button>
-      <span v-else class="mobile-overlay__spacer" aria-hidden="true"></span>
-    </header>
+  <Transition name="mobile-overlay-modal">
+    <section
+      v-if="isOpen"
+      class="mobile-overlay"
+      :class="{ 'is-flat-canvas': renderedKind === 'more' }"
+      :aria-label="title"
+      role="dialog"
+      aria-modal="true"
+    >
+      <header class="mobile-overlay__bar">
+        <button
+          v-if="showBackBtn"
+          type="button"
+          class="mobile-overlay__back"
+          :aria-label="t('app.mobile.back')"
+          @click="onBack"
+        >
+          <AppIcon name="chevron" :size="16" class="mobile-overlay__back-icon" />
+          <span>{{ t('app.mobile.back') }}</span>
+        </button>
+        <span v-else class="mobile-overlay__edge-spacer" aria-hidden="true"></span>
 
-    <div class="mobile-overlay__body" :class="{ 'is-flat-canvas': mobileOverlay === 'more' }">
-      <MobileMoreView v-if="mobileOverlay === 'more'" :hide-header="true" :flat="true" />
+        <h2 class="mobile-overlay__title">{{ title }}</h2>
 
-      <EditorSettingsPanel
-        v-else-if="mobileOverlay === 'settings' || mobileOverlay === 'sync'"
-        :settings="settings"
-        :panel-position="panelPosition"
-        :time-limit="timeLimit"
-        :memory-limit="memoryLimit"
-        :checker="checker"
-        :judge="judge"
-        :connection="connection"
-        :active="true"
-        :ui-scale="uiScale"
-        @vue:mounted="syncSettingsSection"
-        @update:settings="emit('update:settings', $event)"
-        @update:time-limit="emit('update:time-limit', $event)"
-        @update:memory-limit="emit('update:memory-limit', $event)"
-        @update:checker="emit('update:checker', $event)"
-        @update:ui-scale="emit('update:ui-scale', $event)"
-        @toggle-layout="emit('toggle-layout')"
-        @select-engine="emit('select-engine', $event)"
-        @update-base="emit('update-base', $event)"
-        @test-connection="emit('test-connection')"
-      />
+        <button
+          v-if="showCloseBtn"
+          type="button"
+          class="mobile-overlay__close"
+          :aria-label="t('app.mobile.close')"
+          :title="t('app.mobile.close')"
+          @click="onCloseAll"
+        >
+          <AppIcon name="close" :size="16" />
+        </button>
+        <span v-else class="mobile-overlay__edge-spacer" aria-hidden="true"></span>
+      </header>
 
-      <CfCodeforcesPanel
-        v-else-if="mobileOverlay === 'codeforces'"
-        :active="true"
-      />
-    </div>
-  </section>
+      <div class="mobile-overlay__body" :class="{ 'is-flat-canvas': renderedKind === 'more' }">
+        <Transition :name="subTransitionName" mode="out-in">
+          <div v-if="renderedKind === 'more'" key="more" class="mobile-overlay__pane">
+            <MobileMoreView :hide-header="true" :flat="true" />
+          </div>
+
+          <div
+            v-else-if="renderedKind === 'settings' || renderedKind === 'sync'"
+            key="settings"
+            class="mobile-overlay__pane"
+          >
+            <EditorSettingsPanel
+              :settings="settings"
+              :panel-position="panelPosition"
+              :time-limit="timeLimit"
+              :memory-limit="memoryLimit"
+              :checker="checker"
+              :judge="judge"
+              :connection="connection"
+              :active="true"
+              :ui-scale="uiScale"
+              @vue:mounted="syncSettingsSection"
+              @update:settings="emit('update:settings', $event)"
+              @update:time-limit="emit('update:time-limit', $event)"
+              @update:memory-limit="emit('update:memory-limit', $event)"
+              @update:checker="emit('update:checker', $event)"
+              @update:ui-scale="emit('update:ui-scale', $event)"
+              @toggle-layout="emit('toggle-layout')"
+              @select-engine="emit('select-engine', $event)"
+              @update-base="emit('update-base', $event)"
+              @test-connection="emit('test-connection')"
+            />
+          </div>
+
+          <div
+            v-else-if="renderedKind === 'codeforces'"
+            key="codeforces"
+            class="mobile-overlay__pane"
+          >
+            <CfCodeforcesPanel :active="true" />
+          </div>
+        </Transition>
+      </div>
+    </section>
+  </Transition>
 </template>
 
 <style scoped>
@@ -200,7 +250,7 @@ function onOpenAllSettings() {
   gap: 8px;
   width: 100%;
   height: 56px;
-  padding: 0 8px;
+  padding: 0 12px;
   box-sizing: border-box;
   background: var(--mobile-header-bg);
   border-bottom: none;
@@ -254,7 +304,7 @@ function onOpenAllSettings() {
 
 .mobile-overlay__title {
   margin: 0;
-  font-size: 16px;
+  font-size: 16.5px;
   font-weight: 600;
   color: var(--text);
   text-align: center;
@@ -263,35 +313,38 @@ function onOpenAllSettings() {
   white-space: nowrap;
 }
 
-.mobile-overlay__all-btn {
+.mobile-overlay__close {
   justify-self: end;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 40px;
-  padding: 0 10px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--accent-text, var(--accent));
-  font: inherit;
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  white-space: nowrap;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--bg-fab, var(--bg-control));
+  color: var(--text-dim);
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade), transform 120ms var(--ease-motion);
 }
 
-:where(html.is-hoverable) .mobile-overlay__all-btn:hover,
-.mobile-overlay__all-btn:active {
-  background: var(--accent-face-soft);
+:where(html.is-hoverable) .mobile-overlay__close:hover,
+.mobile-overlay__close:active {
+  background: var(--bg-control-hover, var(--icon-hover-bg));
+  color: var(--text);
 }
 
-.mobile-overlay__spacer {
+.mobile-overlay__close:active {
+  transform: scale(0.94);
+}
+
+.mobile-overlay__edge-spacer {
   justify-self: end;
-  width: 1px;
-  height: 1px;
+  width: 36px;
+  height: 36px;
 }
 
 .mobile-overlay__body {
@@ -315,13 +368,101 @@ function onOpenAllSettings() {
   padding-bottom: 0;
 }
 
-.mobile-overlay__body > :deep(*) {
+.mobile-overlay__pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  width: 100%;
+}
+
+.mobile-overlay__pane > :deep(*) {
   flex: 1 1 0;
   min-height: 0;
 }
 
-.mobile-overlay__body:not(.is-flat-canvas) > :deep(.settings-view),
-.mobile-overlay__body:not(.is-flat-canvas) > :deep(.cf-codeforces) {
+.mobile-overlay__body:not(.is-flat-canvas) > .mobile-overlay__pane > :deep(.settings-view),
+.mobile-overlay__body:not(.is-flat-canvas) > .mobile-overlay__pane > :deep(.cf-codeforces) {
   top: 6px;
+}
+
+/* ---- 模态覆盖层整体自下而上升降过渡 ---- */
+.mobile-overlay-modal-enter-active {
+  transition:
+    transform 290ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 220ms var(--ease-fade);
+  will-change: transform, opacity;
+}
+
+.mobile-overlay-modal-leave-active {
+  transition:
+    transform 240ms cubic-bezier(0.4, 0, 1, 1),
+    opacity 200ms var(--ease-fade);
+  will-change: transform, opacity;
+}
+
+.mobile-overlay-modal-enter-from,
+.mobile-overlay-modal-leave-to {
+  transform: translateY(100%);
+  opacity: 0.92;
+}
+
+/* ---- 子页与「更多」间轻量化切页动画 ---- */
+.mobile-overlay-sub-push-enter-active,
+.mobile-overlay-sub-push-leave-active,
+.mobile-overlay-sub-pop-enter-active,
+.mobile-overlay-sub-pop-leave-active,
+.mobile-overlay-sub-fade-enter-active,
+.mobile-overlay-sub-fade-leave-active {
+  transition:
+    transform 150ms var(--ease-motion),
+    opacity 130ms var(--ease-fade);
+}
+
+.mobile-overlay-sub-push-enter-from {
+  opacity: 0;
+  transform: translateX(14px);
+}
+
+.mobile-overlay-sub-push-leave-to {
+  opacity: 0;
+  transform: translateX(-10px);
+}
+
+.mobile-overlay-sub-pop-enter-from {
+  opacity: 0;
+  transform: translateX(-14px);
+}
+
+.mobile-overlay-sub-pop-leave-to {
+  opacity: 0;
+  transform: translateX(10px);
+}
+
+.mobile-overlay-sub-fade-enter-from,
+.mobile-overlay-sub-fade-leave-to {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mobile-overlay-modal-enter-active,
+  .mobile-overlay-modal-leave-active,
+  .mobile-overlay-sub-push-enter-active,
+  .mobile-overlay-sub-push-leave-active,
+  .mobile-overlay-sub-pop-enter-active,
+  .mobile-overlay-sub-pop-leave-active,
+  .mobile-overlay-sub-fade-enter-active,
+  .mobile-overlay-sub-fade-leave-active {
+    transition-duration: 0.01ms;
+  }
+
+  .mobile-overlay-modal-enter-from,
+  .mobile-overlay-modal-leave-to,
+  .mobile-overlay-sub-push-enter-from,
+  .mobile-overlay-sub-push-leave-to,
+  .mobile-overlay-sub-pop-enter-from,
+  .mobile-overlay-sub-pop-leave-to {
+    transform: none;
+  }
 }
 </style>

@@ -1,14 +1,11 @@
 <script setup>
 /**
- * MobileMoreView —— 手机端（mobile）底部导航栏第 4 格对应的同级主页面（与文件 / 代码 / 评测平级）。
+ * MobileMoreView —— 移动端「更多与偏好」模态内容视图（对齐 Antigravity Settings 卡片语言）。
  *
- * 按分组卡片重新规划内容，告别原先「几块控件散落在顶部」的零散排布，统一采用单一圆角岛外壳 +
- * 语义分组卡片（--settings-surface + 1px 行内分隔线）：
- * 1. 页头：标题 + 「全部设置 ›」直达入口；
- * 2. 组件与同步：已安装组件（Codeforces / 倒计时含运行状态）、云端同步账号状态、条件安装入口；
- * 3. 外观：主题色板 + 界面缩放 + 代码字号 + 界面语言；
- * 4. 快捷偏好：用例视图（卡片流 / 分项标签）+ 自动保存 + 启用模板 + 底部状态栏；
- * 5. 支持：使用帮助与反馈。
+ * 1. 顶部视觉锚点卡 1（云端同步）：圆形微底色包裹云图标 + 主/副标题绑定状态 + 箭头；
+ * 2. 顶部主动作卡 2（全部设置 + 安装入口）：上方精简条件安装入口（或设置摘要行）+ 醒目通栏主色胶囊「全部设置」按钮；
+ * 3. 组件与工具（Codeforces / 倒计时）、外观（主题色板 / 缩放 / 字号 / 语言）、
+ *    快捷偏好（用例视图 / 大号开关）、支持（帮助 / 反馈）大圆角分组卡片。
  */
 import { computed } from 'vue'
 import AppIcon from './AppIcon.vue'
@@ -106,62 +103,90 @@ function canStep(row, delta) {
     </header>
 
     <div class="mobile-more__body">
-      <!-- 1. 组件与同步 -->
-      <section class="mobile-more__section" aria-labelledby="mm-sec-tools">
+      <!-- 0. 顶部视觉锚点 1：云端同步独立卡（仿 Antigravity 账号/同步卡） -->
+      <div class="mobile-more__card mobile-more__cloud-card">
+        <button
+          type="button"
+          class="mobile-more__cloud-btn"
+          @click="openSettingsTab('cloud')"
+        >
+          <span
+            class="mobile-more__cloud-badge"
+            :class="{ 'is-bound': Boolean(cloudAccount.handle) }"
+            aria-hidden="true"
+          >
+            <AppIcon name="cloud" :size="18" />
+          </span>
+          <span class="mobile-more__cloud-copy">
+            <span class="mobile-more__cloud-title">{{ t('settings.section.cloud') }}</span>
+            <span class="mobile-more__cloud-sub" :class="{ 'is-bound': Boolean(cloudAccount.handle) }">
+              {{ cloudStatusText }}
+            </span>
+          </span>
+          <AppIcon name="chevron-right" :size="16" class="mobile-more__chevron" />
+        </button>
+      </div>
+
+      <!-- 0b. 顶部主动作卡：安装入口 / 设置摘要 + 通栏主色「全部设置」胶囊按钮 -->
+      <div class="mobile-more__card mobile-more__cta-card">
+        <template v-if="installRows.length > 0">
+          <button
+            v-for="row in installRows"
+            :key="row.id"
+            type="button"
+            class="mobile-more__row mobile-more__row--link mobile-more__row--divided"
+            @click="row.run()"
+          >
+            <span class="mobile-more__row-main">
+              <span class="mobile-more__row-icon" aria-hidden="true">
+                <AppIcon name="install" :size="17" />
+              </span>
+              <span class="mobile-more__row-label">{{ t(row.labelKey) }}</span>
+            </span>
+            <span class="mobile-more__row-tail">
+              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
+            </span>
+          </button>
+        </template>
+        <div v-else class="mobile-more__cta-summary">
+          <span class="mobile-more__row-icon" aria-hidden="true">
+            <AppIcon name="gear" :size="17" />
+          </span>
+          <span class="mobile-more__cta-summary-text">{{ t('app.mobile.allSettingsSummary') }}</span>
+        </div>
+
+        <div class="mobile-more__cta-wrap">
+          <button
+            type="button"
+            class="mobile-more__all-btn"
+            @click="openSettingsTab()"
+          >
+            <AppIcon name="gear" :size="15" />
+            <span>{{ t('app.mobile.allSettings') }}</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 1. 组件与工具 -->
+      <section v-if="compItems.length > 0" class="mobile-more__section" aria-labelledby="mm-sec-tools">
         <h3 id="mm-sec-tools" class="mobile-more__sec-title">{{ t('app.morePage.tools') }}</h3>
         <div class="mobile-more__card">
           <button
-            v-for="item in compItems"
+            v-for="(item, index) in compItems"
             :key="item.id"
             type="button"
             class="mobile-more__row mobile-more__row--link"
+            :class="{ 'mobile-more__row--divided': index > 0 }"
             @click="item.run()"
           >
             <span class="mobile-more__row-main">
               <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon :name="item.icon" :size="16" />
+                <AppIcon :name="item.icon" :size="17" />
               </span>
               <span class="mobile-more__row-label">{{ item.label }}</span>
             </span>
             <span class="mobile-more__row-tail">
               <span v-if="item.status" class="mobile-more__meta">{{ item.status }}</span>
-              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
-            </span>
-          </button>
-
-          <button
-            type="button"
-            class="mobile-more__row mobile-more__row--link"
-            @click="openSettingsTab('cloud')"
-          >
-            <span class="mobile-more__row-main">
-              <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon name="cloud" :size="16" />
-              </span>
-              <span class="mobile-more__row-label">{{ t('settings.section.cloud') }}</span>
-            </span>
-            <span class="mobile-more__row-tail">
-              <span class="mobile-more__meta" :class="{ 'is-bound': Boolean(cloudAccount.handle) }">
-                {{ cloudStatusText }}
-              </span>
-              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
-            </span>
-          </button>
-
-          <button
-            v-for="row in installRows"
-            :key="row.id"
-            type="button"
-            class="mobile-more__row mobile-more__row--link"
-            @click="row.run()"
-          >
-            <span class="mobile-more__row-main">
-              <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon name="install" :size="16" />
-              </span>
-              <span class="mobile-more__row-label">{{ t(row.labelKey) }}</span>
-            </span>
-            <span class="mobile-more__row-tail">
               <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
             </span>
           </button>
@@ -338,12 +363,12 @@ function canStep(row, delta) {
 
           <button
             type="button"
-            class="mobile-more__row mobile-more__row--link"
+            class="mobile-more__row mobile-more__row--link mobile-more__row--divided"
             @click="openFeedback()"
           >
             <span class="mobile-more__row-main">
               <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon name="external" :size="16" />
+                <AppIcon name="external" :size="17" />
               </span>
               <span class="mobile-more__row-label">{{ t('settings.menu.feedback') }}</span>
             </span>
@@ -395,12 +420,158 @@ function canStep(row, delta) {
 }
 
 .mobile-more.is-flat .mobile-more__body {
-  padding: 12px 14px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 14px calc(28px + env(safe-area-inset-bottom, 0px));
+  gap: 14px;
+}
+
+.mobile-more.is-flat .mobile-more__section {
+  gap: 8px;
+}
+
+.mobile-more.is-flat .mobile-more__sec-title {
+  padding-left: 6px;
 }
 
 .mobile-more.is-flat .mobile-more__card {
-  background: var(--bg-panel);
-  border: 1px solid var(--border-hairline);
+  border-radius: 18px;
+  background: var(--bg-editor-pane);
+  border: 1px solid var(--border-soft);
+}
+
+.mobile-more__cloud-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-sans, system-ui);
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-fade);
+}
+
+:where(html.is-hoverable) .mobile-more__cloud-btn:hover,
+.mobile-more__cloud-btn:active {
+  background: var(--settings-row-hover);
+}
+
+.mobile-more__cloud-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--bg-control);
+  color: var(--text-dim);
+  flex: 0 0 auto;
+}
+
+.mobile-more__cloud-badge.is-bound {
+  background: var(--accent-face);
+  color: var(--accent-text, var(--accent));
+}
+
+.mobile-more__cloud-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.mobile-more__cloud-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-more__cloud-sub {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--text-dim);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mobile-more__cloud-sub.is-bound {
+  color: var(--accent-text, var(--accent));
+  font-weight: 500;
+}
+
+.mobile-more__cta-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px 6px;
+}
+
+.mobile-more__cta-summary-text {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--text-dim);
+}
+
+.mobile-more__cta-wrap {
+  padding: 10px 14px 14px;
+}
+
+.mobile-more__cta-card > .mobile-more__row + .mobile-more__cta-wrap {
+  padding-top: 8px;
+}
+
+.mobile-more.is-flat .mobile-more__all-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  padding: 0 18px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-strong, var(--accent));
+  color: var(--text-on-accent);
+  font-family: var(--font-sans, system-ui);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 140ms var(--ease-fade), transform 120ms var(--ease-motion);
+}
+
+:where(html.is-hoverable) .mobile-more.is-flat .mobile-more__all-btn:hover,
+.mobile-more.is-flat .mobile-more__all-btn:active {
+  background: var(--accent-hover, var(--accent));
+  color: var(--text-on-accent);
+}
+
+.mobile-more.is-flat .mobile-more__all-btn:active {
+  transform: scale(0.99);
+}
+
+.mobile-more__row--divided::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 16px;
+  height: 1px;
+  background: var(--border-hairline);
+  pointer-events: none;
 }
 
 .mobile-more__header {
@@ -459,6 +630,11 @@ function canStep(row, delta) {
   gap: 14px;
 }
 
+.mobile-more__section,
+.mobile-more__body > .mobile-more__card {
+  flex: 0 0 auto;
+}
+
 .mobile-more__section {
   display: flex;
   flex-direction: column;
@@ -491,8 +667,8 @@ function canStep(row, delta) {
   justify-content: space-between;
   gap: 10px;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 12px;
+  min-height: 48px;
+  padding: 8px 16px;
   border: none;
   background: transparent;
   color: var(--text);
@@ -576,8 +752,8 @@ function canStep(row, delta) {
 .mobile-more__theme-block {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px 8px;
+  gap: 8px;
+  padding: 14px 16px 10px;
 }
 
 .mobile-more__theme-head {
@@ -599,7 +775,7 @@ function canStep(row, delta) {
   justify-content: center;
   width: 100%;
   min-height: 36px;
-  padding: 6px 0;
+  padding: 5px 0;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -610,8 +786,8 @@ function canStep(row, delta) {
 
 .mobile-more__disc {
   width: 100%;
-  height: 22px;
-  border-radius: 4px;
+  height: 24px;
+  border-radius: 8px;
   box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.28);
   transition: transform 0.12s ease;
 }
@@ -622,8 +798,8 @@ function canStep(row, delta) {
 
 .mobile-more__chip.is-on .mobile-more__disc {
   box-shadow:
-    inset 0 0 0 1.5px var(--bg-panel),
-    0 0 0 1.5px var(--accent);
+    inset 0 0 0 2px var(--bg-editor-pane),
+    0 0 0 2px var(--accent-strong, var(--accent));
 }
 
 @media (forced-colors: active) {
@@ -639,9 +815,9 @@ function canStep(row, delta) {
   align-items: center;
   gap: 2px;
   flex: 0 0 auto;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--settings-btn-bg);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-control);
 }
 
 .mobile-more__step {
@@ -652,7 +828,7 @@ function canStep(row, delta) {
   height: 28px;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-dim);
   cursor: pointer;
@@ -663,7 +839,7 @@ function canStep(row, delta) {
 
 :where(html.is-hoverable) .mobile-more__step:hover:not(:disabled),
 .mobile-more__step:active:not(:disabled) {
-  background: var(--settings-btn-bg-hover);
+  background: var(--bg-control-hover, var(--settings-btn-bg-hover));
   color: var(--text);
 }
 
@@ -688,17 +864,17 @@ function canStep(row, delta) {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: 6px;
-  background: var(--settings-btn-bg);
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-control);
   flex: 0 0 auto;
 }
 
 .mobile-more__seg-btn {
   height: 28px;
-  padding: 0 10px;
+  padding: 0 11px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-dim);
   font-family: var(--font-sans, system-ui);
@@ -709,42 +885,44 @@ function canStep(row, delta) {
   cursor: pointer;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .mobile-more__seg-btn.is-on {
-  background: var(--settings-surface-strong);
+  background: var(--bg-raised);
   color: var(--text);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
 }
 
 /* ---- 开关 ---- */
 .mobile-more__switch {
   position: relative;
   display: inline-block;
-  width: 36px;
-  height: 20px;
+  width: 48px;
+  height: 28px;
   flex: 0 0 auto;
-  border-radius: 10px;
-  background: var(--text-faint);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text-dim) 28%, var(--bg-control));
   transition: background-color 0.16s ease;
 }
 
 .mobile-more__switch.is-on {
-  background: var(--accent);
+  background: var(--accent-strong, var(--accent));
 }
 
 .mobile-more__switch-thumb {
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
   background: var(--text-on-accent);
-  transition: transform 0.16s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  transition: transform 0.16s var(--ease-motion);
 }
 
 .mobile-more__switch.is-on .mobile-more__switch-thumb {
-  transform: translateX(16px);
+  transform: translateX(20px);
 }
 </style>
