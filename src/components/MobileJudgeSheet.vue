@@ -533,14 +533,15 @@ onBeforeUnmount(clearCeFlash)
       <span class="mobile-judge-sheet__peek-left">
         <AppIcon
           name="cases"
-          :size="14"
+          :size="16"
+          :stroke-width="2.2"
           class="mobile-judge-sheet__peek-icon"
           :class="`is-${peekSummary.tone}`"
         />
         <span class="mobile-judge-sheet__peek-text">{{ peekSummary.text }}</span>
       </span>
       <span class="mobile-judge-sheet__peek-arrow" aria-hidden="true">
-        <AppIcon name="chevron" :size="15" />
+        <AppIcon name="chevron" :size="17" :stroke-width="2.25" />
       </span>
     </button>
 
@@ -580,7 +581,7 @@ onBeforeUnmount(clearCeFlash)
             :title="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
             @click="updateState(state === 'full' ? 'half' : 'full')"
           >
-            <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="15" />
+            <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="18" :stroke-width="2.25" />
           </button>
 
           <button
@@ -590,7 +591,7 @@ onBeforeUnmount(clearCeFlash)
             :title="t('tests.mobile.collapsePanel')"
             @click="updateState('collapsed')"
           >
-            <AppIcon name="close" :size="15" />
+            <AppIcon name="close" :size="18" :stroke-width="2.25" />
           </button>
         </div>
       </div>

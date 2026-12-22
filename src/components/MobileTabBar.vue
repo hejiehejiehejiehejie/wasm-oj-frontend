@@ -556,7 +556,7 @@ function onCloseFromOverview(id) {
         :title="t('app.mobile.backToHub')"
         @click="onBackClick"
       >
-        <AppIcon name="chevron" :size="16" class="mobile-tab-bar__back-icon" />
+        <AppIcon name="chevron" :size="19" :stroke-width="2.3" class="mobile-tab-bar__back-icon" />
       </button>
 
       <button
@@ -601,7 +601,7 @@ function onCloseFromOverview(id) {
             aria-hidden="true"
           ></span>
           <span v-if="codeTabs.length > 1" class="mobile-tab-bar__count">{{ codeTabs.length }}</span>
-          <AppIcon name="chevron" :size="13" class="mobile-tab-bar__doc-chevron" />
+          <AppIcon name="chevron" :size="15" :stroke-width="2.25" class="mobile-tab-bar__doc-chevron" />
         </span>
       </button>
 
@@ -616,7 +616,7 @@ function onCloseFromOverview(id) {
       >
         <AppIcon
           :name="runningValue ? 'stop' : 'play-solid'"
-          :size="15"
+          :size="16"
           class="mobile-tab-bar__run-icon"
         />
       </button>
@@ -670,7 +670,7 @@ function onCloseFromOverview(id) {
                 :title="t('app.mobile.close')"
                 @click="closePopover"
               >
-                <AppIcon name="close" :size="16" />
+                <AppIcon name="close" :size="18" :stroke-width="2.25" />
               </button>
             </div>
           </div>

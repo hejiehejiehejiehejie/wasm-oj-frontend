@@ -152,7 +152,7 @@ function onCloseAll() {
           :aria-label="t('app.mobile.back')"
           @click="onBack"
         >
-          <AppIcon name="chevron" :size="16" class="mobile-overlay__back-icon" />
+          <AppIcon name="chevron" :size="19" :stroke-width="2.3" class="mobile-overlay__back-icon" />
           <span>{{ t('app.mobile.back') }}</span>
         </button>
         <span v-else class="mobile-overlay__edge-spacer" aria-hidden="true"></span>
@@ -167,7 +167,7 @@ function onCloseAll() {
           :title="t('app.mobile.close')"
           @click="onCloseAll"
         >
-          <AppIcon name="close" :size="16" />
+          <AppIcon name="close" :size="18" :stroke-width="2.25" />
         </button>
         <span v-else class="mobile-overlay__edge-spacer" aria-hidden="true"></span>
       </header>

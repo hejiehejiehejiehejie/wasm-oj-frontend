@@ -115,7 +115,7 @@ function canStep(row, delta) {
             :class="{ 'is-bound': Boolean(cloudAccount.handle) }"
             aria-hidden="true"
           >
-            <AppIcon name="cloud" :size="18" />
+            <AppIcon name="cloud" :size="20" :stroke-width="2.25" />
           </span>
           <span class="mobile-more__cloud-copy">
             <span class="mobile-more__cloud-title">{{ t('settings.section.cloud') }}</span>
@@ -123,7 +123,7 @@ function canStep(row, delta) {
               {{ cloudStatusText }}
             </span>
           </span>
-          <AppIcon name="chevron-right" :size="16" class="mobile-more__chevron" />
+          <AppIcon name="chevron-right" :size="16" :stroke-width="2.2" class="mobile-more__chevron" />
         </button>
       </div>
 
@@ -139,18 +139,18 @@ function canStep(row, delta) {
           >
             <span class="mobile-more__row-main">
               <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon name="install" :size="17" />
+                <AppIcon name="install" :size="19" :stroke-width="2.15" />
               </span>
               <span class="mobile-more__row-label">{{ t(row.labelKey) }}</span>
             </span>
             <span class="mobile-more__row-tail">
-              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
+              <AppIcon name="chevron-right" :size="16" :stroke-width="2.2" class="mobile-more__chevron" />
             </span>
           </button>
         </template>
         <div v-else class="mobile-more__cta-summary">
           <span class="mobile-more__row-icon" aria-hidden="true">
-            <AppIcon name="gear" :size="17" />
+            <AppIcon name="gear" :size="19" :stroke-width="2.15" />
           </span>
           <span class="mobile-more__cta-summary-text">{{ t('app.mobile.allSettingsSummary') }}</span>
         </div>
@@ -161,7 +161,7 @@ function canStep(row, delta) {
             class="mobile-more__all-btn"
             @click="openSettingsTab()"
           >
-            <AppIcon name="gear" :size="15" />
+            <AppIcon name="gear" :size="17" :stroke-width="2.2" />
             <span>{{ t('app.mobile.allSettings') }}</span>
           </button>
         </div>
@@ -181,13 +181,13 @@ function canStep(row, delta) {
           >
             <span class="mobile-more__row-main">
               <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon :name="item.icon" :size="17" />
+                <AppIcon :name="item.icon" :size="19" :stroke-width="2.15" />
               </span>
               <span class="mobile-more__row-label">{{ item.label }}</span>
             </span>
             <span class="mobile-more__row-tail">
               <span v-if="item.status" class="mobile-more__meta">{{ item.status }}</span>
-              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
+              <AppIcon name="chevron-right" :size="16" :stroke-width="2.2" class="mobile-more__chevron" />
             </span>
           </button>
         </div>
@@ -352,12 +352,12 @@ function canStep(row, delta) {
           >
             <span class="mobile-more__row-main">
               <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon name="help" :size="16" />
+                <AppIcon name="help" :size="19" :stroke-width="2.15" />
               </span>
               <span class="mobile-more__row-label">{{ t('settings.section.help') }}</span>
             </span>
             <span class="mobile-more__row-tail">
-              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
+              <AppIcon name="chevron-right" :size="16" :stroke-width="2.2" class="mobile-more__chevron" />
             </span>
           </button>
 
@@ -368,12 +368,12 @@ function canStep(row, delta) {
           >
             <span class="mobile-more__row-main">
               <span class="mobile-more__row-icon" aria-hidden="true">
-                <AppIcon name="external" :size="17" />
+                <AppIcon name="external" :size="19" :stroke-width="2.15" />
               </span>
               <span class="mobile-more__row-label">{{ t('settings.menu.feedback') }}</span>
             </span>
             <span class="mobile-more__row-tail">
-              <AppIcon name="chevron-right" :size="15" class="mobile-more__chevron" />
+              <AppIcon name="chevron-right" :size="16" :stroke-width="2.2" class="mobile-more__chevron" />
             </span>
           </button>
         </div>

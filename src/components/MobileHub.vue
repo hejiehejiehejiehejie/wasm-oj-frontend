@@ -921,7 +921,7 @@ defineExpose({
             :aria-expanded="createMenuOpen"
             @click="toggleCreateMenu"
           >
-            <AppIcon name="plus" :size="18" />
+            <AppIcon name="plus" :size="20" :stroke-width="2.25" />
           </button>
 
           <div
@@ -966,7 +966,7 @@ defineExpose({
           :title="cloudAriaLabel"
           @click="onOpenCloudSettings"
         >
-          <AppIcon name="cloud" :size="18" class="mobile-hub__cloud-icon" />
+          <AppIcon name="cloud" :size="20" :stroke-width="2.25" class="mobile-hub__cloud-icon" />
           <span
             class="mobile-hub__cloud-dot"
             :class="{ 'is-bound': cloudBound }"
@@ -981,7 +981,7 @@ defineExpose({
           :title="t('app.mobile.globalSettings')"
           @click="onOpenMore"
         >
-          <AppIcon name="gear" :size="18" />
+          <AppIcon name="gear" :size="20" :stroke-width="2.25" />
         </button>
       </div>
     </header>
@@ -1292,7 +1292,7 @@ defineExpose({
         v-if="searchOpen"
         class="mobile-hub__fab-pill mobile-hub__fab-search"
       >
-        <AppIcon name="search" :size="16" class="mobile-hub__fab-search-icon" />
+        <AppIcon name="search" :size="18" :stroke-width="2.2" class="mobile-hub__fab-search-icon" />
         <input
           ref="searchInputRef"
           v-model="searchQuery"
@@ -1352,12 +1352,12 @@ defineExpose({
               :aria-label="t('app.tabs.dirty')"
             ></span>
           </span>
-          <AppIcon name="chevron" :size="14" class="mobile-hub__fab-arrow" aria-hidden="true" />
+          <AppIcon name="chevron" :size="16" :stroke-width="2.25" class="mobile-hub__fab-arrow" aria-hidden="true" />
         </template>
 
         <template v-else>
           <span class="mobile-hub__fab-file">
-            <AppIcon name="plus" :size="16" class="mobile-hub__fab-plus" aria-hidden="true" />
+            <AppIcon name="plus" :size="18" :stroke-width="2.25" class="mobile-hub__fab-plus" aria-hidden="true" />
             <span class="mobile-hub__fab-name">{{ t('app.mobile.newFile') }}</span>
           </span>
         </template>
@@ -1372,7 +1372,7 @@ defineExpose({
         :aria-expanded="searchOpen"
         @click="toggleSearch"
       >
-        <AppIcon :name="searchOpen ? 'close' : 'search'" :size="18" />
+        <AppIcon :name="searchOpen ? 'close' : 'search'" :size="20" :stroke-width="2.25" />
       </button>
     </div>
 
@@ -1600,8 +1600,8 @@ defineExpose({
 
 .mobile-hub__cloud-dot {
   position: absolute;
-  top: 10px;
-  right: 9px;
+  top: 9px;
+  right: 8px;
   width: 5px;
   height: 5px;
   border-radius: 4px;
