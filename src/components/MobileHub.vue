@@ -4,7 +4,7 @@
  *
  * 1. 唯一全宽 56px 顶栏：左侧工作区标题 + 右侧 4 枚 >= 40x40px 图标按钮（搜索 / 新建 / 云同步 / 更多设置）；
  * 2. 可展开行内搜索栏 + Edge-to-Edge PWA 安装横幅；
- * 3. 原生全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、右侧固定 `⋯` 或长按弹出 MobileFilePreviewSheet；
+ * 3. 对齐桌面 FileExplorer 的全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、长按（400ms）或 contextmenu 弹出 MobileFilePreviewSheet；
  *    支持行内新建与行内重命名（显式确认/取消钮 + Enter/Esc）；
  * 4. 贴底活跃会话通栏（非圆角浮岛）：存在已打开代码文件且软键盘收起时展示，一键回到 Level 2 编码光标处。
  */
@@ -42,8 +42,8 @@ import {
   workspace,
 } from '../services/vfs/workspaceStore.js'
 
-const LONG_PRESS_MS = 450
-const LONG_PRESS_MOVE_TOLERANCE = 10
+const LONG_PRESS_MS = 400
+const LONG_PRESS_MOVE_TOLERANCE = 8
 
 const props = defineProps({
   /** 移动端软键盘是否已弹起 */
@@ -67,6 +67,7 @@ const searchOpen = ref(false)
 const searchQuery = ref('')
 const createMenuOpen = ref(false)
 const previewTarget = ref(null)
+const pressingId = ref(null)
 
 const openCodeTabs = computed(() => fileTabs())
 const hasCodeTabs = computed(() => openCodeTabs.value.length > 0)
@@ -503,6 +504,11 @@ function openPreviewSheet(node) {
 
 function closePreviewSheet() {
   previewTarget.value = null
+  suppressNextContextMenu = false
+  if (suppressContextMenuResetTimer) {
+    window.clearTimeout(suppressContextMenuResetTimer)
+    suppressContextMenuResetTimer = 0
+  }
 }
 
 function onSheetOpenInEditor(node) {
@@ -551,6 +557,9 @@ function onSheetNewFolderHere(node) {
 let longPressTimer = 0
 let longPressStart = null
 let suppressNextRowClick = false
+let suppressClickResetTimer = 0
+let suppressNextContextMenu = false
+let suppressContextMenuResetTimer = 0
 
 function clearLongPressTimer() {
   if (longPressTimer) {
@@ -558,11 +567,32 @@ function clearLongPressTimer() {
     longPressTimer = 0
   }
   longPressStart = null
+  pressingId.value = null
+}
+
+function scheduleClickSuppressionReset() {
+  if (suppressClickResetTimer) window.clearTimeout(suppressClickResetTimer)
+  suppressClickResetTimer = window.setTimeout(() => {
+    suppressClickResetTimer = 0
+    suppressNextRowClick = false
+  }, 350)
+}
+
+function scheduleContextMenuSuppressionReset(delay = 400) {
+  if (suppressContextMenuResetTimer) window.clearTimeout(suppressContextMenuResetTimer)
+  suppressContextMenuResetTimer = window.setTimeout(() => {
+    suppressContextMenuResetTimer = 0
+    suppressNextContextMenu = false
+  }, delay)
 }
 
 function consumeLongPressSuppression() {
   if (!suppressNextRowClick) return false
   suppressNextRowClick = false
+  if (suppressClickResetTimer) {
+    window.clearTimeout(suppressClickResetTimer)
+    suppressClickResetTimer = 0
+  }
   return true
 }
 
@@ -571,14 +601,17 @@ function onRowPointerDown(event, row) {
   if (renaming.id === row.id) return
   if (event.target instanceof Element && event.target.closest('button, input')) return
   clearLongPressTimer()
+  suppressNextRowClick = false
+  suppressNextContextMenu = false
+  pressingId.value = row.id
   longPressStart = { x: event.clientX, y: event.clientY }
   longPressTimer = window.setTimeout(() => {
     longPressTimer = 0
     longPressStart = null
+    pressingId.value = null
     suppressNextRowClick = true
-    window.setTimeout(() => {
-      suppressNextRowClick = false
-    }, 350)
+    suppressNextContextMenu = true
+    scheduleContextMenuSuppressionReset()
     openPreviewSheet(row.node)
   }, LONG_PRESS_MS)
 }
@@ -594,6 +627,27 @@ function onRowPointerMove(event) {
 
 function onRowPointerUpOrCancel() {
   clearLongPressTimer()
+  if (suppressNextRowClick) scheduleClickSuppressionReset()
+  if (suppressNextContextMenu) scheduleContextMenuSuppressionReset(120)
+}
+
+function onRowContextMenu(event, row) {
+  if (renaming.id === row.id) return
+  if (event.target instanceof Element && event.target.closest('input, button')) return
+  event.preventDefault()
+  event.stopPropagation()
+  if (suppressNextContextMenu) {
+    suppressNextContextMenu = false
+    if (suppressContextMenuResetTimer) {
+      window.clearTimeout(suppressContextMenuResetTimer)
+      suppressContextMenuResetTimer = 0
+    }
+    return
+  }
+  clearLongPressTimer()
+  suppressNextRowClick = true
+  scheduleClickSuppressionReset()
+  openPreviewSheet(row.node)
 }
 
 function onRowClick(row) {
@@ -666,6 +720,8 @@ const stopBackRename = watchBackLayer(
 
 onBeforeUnmount(() => {
   clearLongPressTimer()
+  if (suppressClickResetTimer) window.clearTimeout(suppressClickResetTimer)
+  if (suppressContextMenuResetTimer) window.clearTimeout(suppressContextMenuResetTimer)
   stopBackCreateMenu()
   stopBackCreate()
   stopBackRename()
@@ -848,13 +904,19 @@ defineExpose({
       class="mobile-hub__list"
       role="tree"
       :aria-label="t('app.sidebar.explorer')"
+      @scroll.passive="clearLongPressTimer"
     >
       <!-- 根目录行内新建 -->
       <template v-if="creating.active && creating.targetId === 'root'">
-        <div class="mobile-hub__inline-row" :style="{ '--depth': 0 }">
+        <div
+          class="mobile-hub__inline-row"
+          :class="{ 'is-dir': creating.type !== 'file' }"
+          :style="{ '--depth': 0 }"
+        >
           <AppIcon
-            :name="creating.type === 'file' ? 'file' : 'folder'"
-            :size="16"
+            v-if="creating.type === 'file'"
+            name="file"
+            :size="15"
             class="mobile-hub__row-icon"
           />
           <input
@@ -903,6 +965,7 @@ defineExpose({
             :class="{
               'is-dir': row.isDir,
               'is-active': !row.isDir && workspace.activeId === row.id,
+              'is-pressing': pressingId === row.id,
               'is-renaming': renaming.id === row.id,
             }"
             :style="{ '--depth': isSearching ? 0 : row.depth }"
@@ -911,6 +974,7 @@ defineExpose({
             :aria-selected="!row.isDir && workspace.activeId === row.id"
             :aria-expanded="row.isDir ? row.expanded : undefined"
             @click="onRowClick(row)"
+            @contextmenu="onRowContextMenu($event, row)"
             @pointerdown="onRowPointerDown($event, row)"
             @pointermove="onRowPointerMove"
             @pointerup="onRowPointerUpOrCancel"
@@ -927,10 +991,11 @@ defineExpose({
               </span>
 
               <AppIcon
-                :name="row.isDir ? 'folder' : fileIconName(row.node.name)"
-                :size="16"
+                v-if="!row.isDir"
+                :name="fileIconName(row.node.name)"
+                :size="15"
                 class="mobile-hub__row-icon"
-                :class="row.isDir ? 'is-folder' : `is-${fileIconName(row.node.name)}`"
+                :class="`is-${fileIconName(row.node.name)}`"
               />
 
               <template v-if="renaming.id === row.id">
@@ -983,7 +1048,7 @@ defineExpose({
                 <AppIcon
                   v-if="!row.isDir && isSolvedNode(row.node)"
                   name="check"
-                  :size="13"
+                  :size="12"
                   class="mobile-hub__row-solved"
                   aria-hidden="true"
                 />
@@ -995,18 +1060,6 @@ defineExpose({
                 ></span>
               </template>
             </div>
-
-            <button
-              v-if="renaming.id !== row.id"
-              type="button"
-              class="mobile-hub__row-more"
-              :aria-label="t('app.mobile.moreActions')"
-              :title="t('app.mobile.moreActions')"
-              @pointerdown.stop
-              @click.stop="openPreviewSheet(row.node)"
-            >
-              <AppIcon name="ellipsis" :size="16" />
-            </button>
           </div>
 
           <p
@@ -1019,10 +1072,15 @@ defineExpose({
 
           <!-- 目录内行内新建 -->
           <template v-if="creating.active && creating.targetId === row.id">
-            <div class="mobile-hub__inline-row" :style="{ '--depth': creating.depth }">
+            <div
+              class="mobile-hub__inline-row"
+              :class="{ 'is-dir': creating.type !== 'file' }"
+              :style="{ '--depth': creating.depth }"
+            >
               <AppIcon
-                :name="creating.type === 'file' ? 'file' : 'folder'"
-                :size="16"
+                v-if="creating.type === 'file'"
+                name="file"
+                :size="15"
                 class="mobile-hub__row-icon"
               />
               <input
@@ -1497,54 +1555,83 @@ defineExpose({
   background: var(--accent-hover);
 }
 
-/* ---- 全宽原生文件列表 ---- */
+/* ---- 全宽原生文件列表（Visual alignment with FileExplorer） ---- */
 
 .mobile-hub__list {
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
+  padding: 6px 0 24px;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  box-sizing: border-box;
 }
 
 .mobile-hub__row {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   width: 100%;
-  min-height: 46px;
-  padding: 0 4px 0 calc(14px + var(--depth, 0) * 18px);
-  border-bottom: 1px solid var(--border-hairline);
+  min-height: 38px;
+  padding: 0 12px 0 calc(12px + var(--depth, 0) * 10px);
   background: transparent;
   box-sizing: border-box;
   cursor: pointer;
-  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 140ms var(--ease-fade);
+  transition: background-color 150ms var(--ease-light-in);
 }
 
-:where(html.is-hoverable) .mobile-hub__row:hover,
-.mobile-hub__row:active {
-  background: var(--settings-row-hover);
-}
-
-.mobile-hub__row.is-active {
-  background: var(--accent-face-soft);
-}
-
-.mobile-hub__row.is-active::before {
+.mobile-hub__row::before,
+.mobile-hub__inline-row::before,
+.mobile-hub__empty-dir::before {
   content: '';
   position: absolute;
-  left: 0;
   top: 0;
   bottom: 0;
-  width: 3px;
-  background: var(--accent);
+  left: 20px;
+  width: calc(var(--depth, 0) * 10px);
+  background-image: repeating-linear-gradient(
+    to right,
+    var(--tree-guide) 0 1px,
+    transparent 1px 10px
+  );
+  pointer-events: none;
+  z-index: 1;
+}
+
+:where(html.is-hoverable) .mobile-hub__row:hover {
+  background: var(--bg-hover-soft);
+}
+
+.mobile-hub__row:active,
+.mobile-hub__row.is-active,
+:where(html.is-hoverable) .mobile-hub__row.is-active:hover {
+  background: var(--bg-hover);
+}
+
+.mobile-hub__row.is-pressing {
+  background: var(--bg-hover);
+  transition: background-color 400ms linear;
+}
+
+:root[data-scheme='light']:where(html.is-hoverable) .mobile-hub__row:hover {
+  background: color-mix(in srgb, var(--bg-panel) 97%, black);
+}
+
+:root[data-scheme='light'] .mobile-hub__row:active,
+:root[data-scheme='light'] .mobile-hub__row.is-active,
+:root[data-scheme='light']:where(html.is-hoverable) .mobile-hub__row.is-active:hover,
+:root[data-scheme='light'] .mobile-hub__row.is-pressing {
+  background: color-mix(in srgb, var(--bg-panel) 93%, black);
 }
 
 .mobile-hub__row-main {
@@ -1552,12 +1639,11 @@ defineExpose({
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 4px 8px 0;
+  padding: 4px 0;
 }
 
 .mobile-hub__row-arrow {
-  flex: 0 0 auto;
+  flex: 0 0 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1577,19 +1663,13 @@ defineExpose({
 
 .mobile-hub__row-icon {
   flex: 0 0 auto;
-  color: var(--text-dim);
-}
-
-.mobile-hub__row-icon.is-folder {
+  margin-left: 3px;
+  margin-right: 2px;
   color: var(--text-dim);
 }
 
 .mobile-hub__row-icon.is-cpp {
   color: var(--icon-cpp);
-}
-
-.mobile-hub__row-icon.is-header {
-  color: var(--icon-code);
 }
 
 .mobile-hub__row-icon.is-python {
@@ -1600,16 +1680,16 @@ defineExpose({
   color: var(--icon-markdown);
 }
 
-.mobile-hub__row-icon.is-file {
-  color: var(--text-dim);
-}
-
 .mobile-hub__row-text {
-  flex: 1 1 0;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 1px;
+}
+
+.mobile-hub__row.is-dir .mobile-hub__row-text {
+  margin-left: 4px;
 }
 
 .mobile-hub__row-name {
@@ -1618,14 +1698,17 @@ defineExpose({
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: var(--font-size-body);
-  font-weight: 450;
-  line-height: 1.35;
+  font-weight: 400;
+  line-height: 20px;
   color: var(--text);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .mobile-hub__row.is-active .mobile-hub__row-name {
-  color: var(--accent-text, var(--accent));
-  font-weight: 600;
+  color: var(--text);
+  font-weight: 500;
 }
 
 .mobile-hub__row-path {
@@ -1641,60 +1724,44 @@ defineExpose({
 
 .mobile-hub__row-solved {
   flex: 0 0 auto;
+  margin-left: 6px;
   color: var(--ok);
 }
 
 .mobile-hub__row-dirty {
   flex: 0 0 auto;
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
   border-radius: 4px;
-  background: var(--warn);
-}
-
-.mobile-hub__row-more {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-dim);
-  cursor: pointer;
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-}
-
-:where(html.is-hoverable) .mobile-hub__row-more:hover,
-.mobile-hub__row-more:active {
-  background: var(--icon-hover-bg);
-  color: var(--text);
+  background: var(--text-dim);
 }
 
 /* ---- 行内新建与重命名 ---- */
 
 .mobile-hub__inline-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
   width: 100%;
-  min-height: 46px;
-  padding: 4px 6px 4px calc(14px + var(--depth, 0) * 18px);
-  border-bottom: 1px solid var(--border-hairline);
+  min-height: 38px;
+  padding: 3px 8px 3px calc(12px + var(--depth, 0) * 10px);
   background: var(--settings-surface);
   box-sizing: border-box;
+}
+
+.mobile-hub__inline-row.is-dir .mobile-hub__inline-input {
+  margin-left: 20px;
+}
+
+.mobile-hub__row.is-dir .mobile-hub__inline-input {
+  margin-left: 4px;
 }
 
 .mobile-hub__inline-input {
   flex: 1 1 0;
   min-width: 0;
-  height: 34px;
+  height: 28px;
   padding: 0 8px;
   border: 1px solid var(--focus);
   border-radius: 4px;
@@ -1711,14 +1778,15 @@ defineExpose({
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  margin-left: 6px;
 }
 
 .mobile-hub__inline-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border: none;
   border-radius: 4px;
@@ -1739,8 +1807,7 @@ defineExpose({
 
 .mobile-hub__inline-error {
   margin: 0;
-  padding: 6px 14px 6px calc(14px + var(--depth, 0) * 18px);
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 4px 12px 4px calc(32px + var(--depth, 0) * 10px);
   background: var(--fail-face);
   color: var(--danger-text);
   font-size: var(--font-size-caption);
@@ -1748,11 +1815,11 @@ defineExpose({
 }
 
 .mobile-hub__empty-dir {
+  position: relative;
   display: flex;
   align-items: center;
-  min-height: 40px;
-  padding: 0 14px 0 calc(26px + var(--depth, 0) * 18px);
-  border-bottom: 1px solid var(--border-hairline);
+  min-height: 36px;
+  padding: 0 12px 0 calc(32px + var(--depth, 0) * 10px);
   color: var(--text-faint);
   font-size: var(--font-size-caption);
 }

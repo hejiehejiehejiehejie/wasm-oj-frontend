@@ -258,7 +258,7 @@ async function step(name, fn) {
 /* ---------------------------------------------------------------------------
  * 手机端三级工作台冒烟与全流程验收（390×844 + 触屏 + dpr 2，Edge-to-Edge）：
  *   J0) 冷启动 Edge-to-Edge 基线（.workspace padding=0 / 无横向溢出 / Monaco 高度 > 0 / 0 报错）；
- *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、全宽原生文件列表与右侧 ⋯ 预览抽屉、贴底活跃会话通栏）；
+ *   J1) Level 1 大厅（.mobile-hub：56px 顶栏 4 图标、去噪文件树、长按/contextmenu 预览抽屉、贴底活跃会话通栏）；
  *   J2) 点击 ⚙ 打开扁平全屏覆盖层（.mobile-overlay：56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭；
  *   J3) Level 2 编码：48px 无框三段式 .mobile-tab-bar + 水平轻扫标题区切换文件且不误弹下拉 + 底部直角无拖拽条 Peek Bar；
  *   J4) 点击标题展开紧凑 .mobile-tab-popover（纯净文件列表 + 底部文字型「关闭其他」），关闭干净；
@@ -367,10 +367,45 @@ async function verifyNarrowSmoke(browser, url) {
       { ...coldStart, pageErrors, consoleErrors },
     )
 
-    // ---- J1) Level 1 .mobile-hub：56px 顶栏 + 原生全宽列表 + ⋯ 速览抽屉 + 贴底活跃会话通栏 ----
+    // ---- J1) Level 1 .mobile-hub：56px 顶栏 + 对齐桌面 FileExplorer 的去噪文件树 + 长按/contextmenu 速览抽屉 + 贴底活跃会话通栏 ----
     await page.evaluate(() => document.querySelector('.mobile-tab-bar__back')?.click())
     await page.waitForSelector('.mobile-hub', { visible: true, timeout: 10000 })
     await wait(350)
+
+    // 先建一个目录与嵌套文件，确保同时覆盖「目录行无文件夹图标」与「嵌套子项纵向缩进引导线」
+    await page.evaluate(() => document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')?.click())
+    await page.waitForSelector('.mobile-hub__create-menu', { visible: true, timeout: 5000 })
+    await page.evaluate(() => document.querySelectorAll('.mobile-hub__menu-item')[1]?.click())
+    await page.waitForSelector('.mobile-hub__inline-input', { visible: true, timeout: 5000 })
+    await page.evaluate(() => {
+      const input = document.querySelector('.mobile-hub__inline-input')
+      input.focus()
+      input.select()
+    })
+    await page.keyboard.type('contest')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.mobile-hub__row-name')].some((el) => el.textContent.trim() === 'contest'),
+      { timeout: 10000 },
+    )
+    await wait(150)
+
+    await page.evaluate(() => document.querySelector('.mobile-hub__create-wrap .mobile-hub__icon-btn')?.click())
+    await page.waitForSelector('.mobile-hub__create-menu', { visible: true, timeout: 5000 })
+    await page.evaluate(() => document.querySelectorAll('.mobile-hub__menu-item')[0]?.click())
+    await page.waitForSelector('.mobile-hub__inline-input', { visible: true, timeout: 5000 })
+    await page.evaluate(() => {
+      const input = document.querySelector('.mobile-hub__inline-input')
+      input.focus()
+      input.select()
+    })
+    await page.keyboard.type('A.cpp')
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('.mobile-hub__row-name')].some((el) => el.textContent.trim() === 'A.cpp'),
+      { timeout: 10000 },
+    )
+    await wait(250)
 
     const hubState = await page.evaluate(() => {
       const hub = document.querySelector('.mobile-hub')
@@ -382,7 +417,11 @@ async function verifyNarrowSmoke(browser, url) {
       const gearBtn = document.querySelector('.mobile-hub__actions > .mobile-hub__icon-btn:last-child')
       const list = document.querySelector('.mobile-hub__list')
       const rowEls = [...document.querySelectorAll('.mobile-hub__row')]
+      const dirEls = rowEls.filter((el) => el.classList.contains('is-dir'))
       const rows = rowEls.map((el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() ?? '')
+      const mainRow = rowEls.find((el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp')
+      const nestedRow = rowEls.find((el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'A.cpp')
+      const nestedBefore = nestedRow ? getComputedStyle(nestedRow, '::before') : null
       const session = document.querySelector('.mobile-hub__session')
       const sessionName = document.querySelector('.mobile-hub__session-name')?.textContent.trim() ?? ''
       const barBox = bar?.getBoundingClientRect() ?? null
@@ -414,12 +453,27 @@ async function verifyNarrowSmoke(browser, url) {
         noLegacyNfwTree: !document.querySelector('.nfw-tree'),
         listWidth: Math.round(listBox?.width ?? 0),
         rowFullWidth: Math.round(firstRowBox?.width ?? 0) === window.innerWidth,
-        everyRowHasMore:
+        noMoreButtons: document.querySelectorAll('.mobile-hub__row-more').length === 0,
+        noRowBottomBorder:
+          rowEls.length > 0 &&
+          rowEls.every((el) => getComputedStyle(el).borderBottomWidth === '0px'),
+        compactRowHeight:
           rowEls.length > 0 &&
           rowEls.every((el) => {
-            const btn = el.querySelector('.mobile-hub__row-more')
-            return btn && btn.getBoundingClientRect().width >= 40
+            const h = Math.round(el.getBoundingClientRect().height)
+            return h >= 36 && h <= 40
           }),
+        dirRowsNoFolderIcon:
+          dirEls.length > 0 &&
+          dirEls.every((el) => !!el.querySelector('.mobile-hub__row-arrow') && !el.querySelector('.mobile-hub__row-icon')),
+        nestedGuideLineOk:
+          !!nestedRow &&
+          !!mainRow &&
+          parseFloat(getComputedStyle(nestedRow).paddingLeft) > parseFloat(getComputedStyle(mainRow).paddingLeft) &&
+          !!nestedBefore &&
+          nestedBefore.content !== 'none' &&
+          parseFloat(nestedBefore.width) >= 10 &&
+          nestedBefore.backgroundImage.includes('gradient'),
         rows,
         sessionVisible: !!session && (sessionBox?.height ?? 0) > 0,
         sessionFullWidth: Math.round(sessionBox?.width ?? 0) === window.innerWidth,
@@ -435,13 +489,20 @@ async function verifyNarrowSmoke(browser, url) {
       captureBeyondViewport: false,
     })
 
-    // 点击 main.cpp 右侧 ⋯ 弹出速览抽屉（MobileFilePreviewSheet: .mfps-sheet）并关闭
-    await page.evaluate(() => {
+    // 真实触屏长按 main.cpp（> 420ms）弹出速览抽屉（MobileFilePreviewSheet: .mfps-sheet）并关闭
+    const mainRowCenter = await page.evaluate(() => {
       const row = [...document.querySelectorAll('.mobile-hub__row')].find(
         (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'main.cpp',
       )
-      row?.querySelector('.mobile-hub__row-more')?.click()
+      const r = row?.getBoundingClientRect()
+      return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null
     })
+    await cdp.send('Input.dispatchTouchEvent', {
+      type: 'touchStart',
+      touchPoints: [{ x: mainRowCenter.x, y: mainRowCenter.y, radiusX: 4, radiusY: 4, id: 1 }],
+    })
+    await wait(460)
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
     await page.waitForSelector('.mfps-sheet', { visible: true, timeout: 10000 })
     await wait(250)
     const previewOpen = await page.evaluate(() => ({
@@ -456,8 +517,33 @@ async function verifyNarrowSmoke(browser, url) {
     await wait(200)
     const previewClosed = await page.evaluate(() => !document.querySelector('.mfps-sheet'))
 
+    // 兼容 contextmenu 事件在目录行触发速览抽屉
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll('.mobile-hub__row')].find(
+        (el) => el.querySelector('.mobile-hub__row-name')?.textContent.trim() === 'contest',
+      )
+      if (!row) return
+      const r = row.getBoundingClientRect()
+      row.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: Math.round(r.left + r.width / 2),
+          clientY: Math.round(r.top + r.height / 2),
+        }),
+      )
+    })
+    await page.waitForSelector('.mfps-sheet', { visible: true, timeout: 10000 })
+    await wait(200)
+    const dirContextOpen = await page.evaluate(
+      () => document.querySelector('.mfps-head__name')?.textContent.trim() ?? '',
+    )
+    await page.evaluate(() => document.querySelector('.mfps-close')?.click())
+    await page.waitForFunction(() => !document.querySelector('.mfps-sheet'), { timeout: 10000 })
+    await wait(200)
+
     record(
-      'J1. 手机端 Level 1 大厅：56px 顶栏 4 图标 / 原生全宽列表与 ⋯ 预览抽屉 / 贴底活跃会话通栏',
+      'J1. 手机端 Level 1 大厅：56px 顶栏 4 图标 / 对齐桌面树去噪列表与长按速览 / 贴底活跃会话通栏',
       hubState.hubVisible &&
         hubState.barHeight === 56 &&
         hubState.barWidth === 390 &&
@@ -466,7 +552,11 @@ async function verifyNarrowSmoke(browser, url) {
         hubState.noLegacyNfwTree &&
         hubState.listWidth === 390 &&
         hubState.rowFullWidth &&
-        hubState.everyRowHasMore &&
+        hubState.noMoreButtons &&
+        hubState.noRowBottomBorder &&
+        hubState.compactRowHeight &&
+        hubState.dirRowsNoFolderIcon &&
+        hubState.nestedGuideLineOk &&
         hubState.rows.includes('main.cpp') &&
         hubState.rows.includes('main.py') &&
         hubState.sessionVisible &&
@@ -480,8 +570,9 @@ async function verifyNarrowSmoke(browser, url) {
         previewOpen.codeText.includes('include') &&
         previewOpen.actionCount >= 4 &&
         !previewOpen.horizontalScroll &&
-        previewClosed,
-      { hubState, previewOpen, previewClosed },
+        previewClosed &&
+        dirContextOpen === 'contest',
+      { hubState, previewOpen, previewClosed, dirContextOpen },
     )
 
     // ---- J2) 点击 ⚙ 打开扁平 .mobile-overlay（56px 顶栏含「全部设置」、无重复内层标题），逐级返回关闭 ----
