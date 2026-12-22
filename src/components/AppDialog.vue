@@ -464,6 +464,10 @@ html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__title {
   text-wrap: pretty;
 }
 
+html[data-layout='mobile'] .app-dialog--mcenter[role='alertdialog'] .app-dialog__title {
+  text-align: center;
+}
+
 html[data-layout='mobile'] .app-dialog--mcenter .app-dialog__subtitle {
   margin-top: 2px;
   overflow: hidden;
