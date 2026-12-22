@@ -1280,7 +1280,13 @@ defineExpose({
       </div>
     </div>
 
-    <!-- 4. 底部悬浮双胶囊（左大胶囊 + 右小圆） -->
+    <!-- 4. 底部向上羽化渐变遮罩 + 悬浮双胶囊（左大胶囊 + 右小圆） -->
+    <div
+      class="mobile-hub__bottom-fade"
+      :class="{ 'is-keyboard-up': keyboardUp }"
+      aria-hidden="true"
+    ></div>
+
     <div class="mobile-hub__fab" :class="{ 'is-keyboard-up': keyboardUp }">
       <div
         v-if="searchOpen"
@@ -1444,6 +1450,18 @@ defineExpose({
 
 <style scoped>
 .mobile-hub {
+  --hub-bg: var(--bg-panel);
+  --hub-fab-bg: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 74%, var(--bg-raised)) 86%,
+    transparent
+  );
+  --hub-fab-bg-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 42%, var(--bg-raised)) 92%,
+    transparent
+  );
+  --hub-fab-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -1452,8 +1470,22 @@ defineExpose({
   width: 100%;
   gap: 0;
   padding: 0;
-  background: var(--bg-panel);
+  background: var(--hub-bg);
   box-sizing: border-box;
+}
+
+:root[data-scheme='light'] .mobile-hub {
+  --hub-fab-bg: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 70%, var(--bg-raised)) 88%,
+    transparent
+  );
+  --hub-fab-bg-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 84%, var(--bg-raised)) 94%,
+    transparent
+  );
+  --hub-fab-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
 /* ---- 唯一全宽 56px 顶栏 ---- */
@@ -1568,10 +1600,10 @@ defineExpose({
 
 .mobile-hub__cloud-dot {
   position: absolute;
-  top: 8px;
-  right: 7px;
-  width: 6px;
-  height: 6px;
+  top: 10px;
+  right: 9px;
+  width: 5px;
+  height: 5px;
   border-radius: 4px;
   background: var(--text-faint);
 }
@@ -1741,7 +1773,7 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
-  padding: 10px 0 calc(88px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 0 calc(96px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -1767,6 +1799,16 @@ defineExpose({
   -webkit-touch-callout: none;
   touch-action: pan-y;
   -webkit-tap-highlight-color: transparent;
+}
+
+.mobile-hub__row::after {
+  content: '';
+  position: absolute;
+  inset: 1px 8px;
+  border-radius: 6px;
+  background: transparent;
+  pointer-events: none;
+  z-index: 0;
   transition: background-color 150ms var(--ease-light-in);
 }
 
@@ -1788,33 +1830,35 @@ defineExpose({
   z-index: 1;
 }
 
-:where(html.is-hoverable) .mobile-hub__row:hover {
+:where(html.is-hoverable) .mobile-hub__row:hover::after {
   background: var(--bg-hover-soft);
 }
 
-.mobile-hub__row:active,
-.mobile-hub__row.is-active,
-:where(html.is-hoverable) .mobile-hub__row.is-active:hover {
+.mobile-hub__row:active::after,
+.mobile-hub__row.is-active::after,
+:where(html.is-hoverable) .mobile-hub__row.is-active:hover::after {
   background: var(--bg-hover);
 }
 
-.mobile-hub__row.is-pressing {
+.mobile-hub__row.is-pressing::after {
   background: var(--bg-hover);
   transition: background-color 400ms linear;
 }
 
-:root[data-scheme='light']:where(html.is-hoverable) .mobile-hub__row:hover {
+:root[data-scheme='light']:where(html.is-hoverable) .mobile-hub__row:hover::after {
   background: color-mix(in srgb, var(--bg-panel) 97%, black);
 }
 
-:root[data-scheme='light'] .mobile-hub__row:active,
-:root[data-scheme='light'] .mobile-hub__row.is-active,
-:root[data-scheme='light']:where(html.is-hoverable) .mobile-hub__row.is-active:hover,
-:root[data-scheme='light'] .mobile-hub__row.is-pressing {
+:root[data-scheme='light'] .mobile-hub__row:active::after,
+:root[data-scheme='light'] .mobile-hub__row.is-active::after,
+:root[data-scheme='light']:where(html.is-hoverable) .mobile-hub__row.is-active:hover::after,
+:root[data-scheme='light'] .mobile-hub__row.is-pressing::after {
   background: color-mix(in srgb, var(--bg-panel) 93%, black);
 }
 
 .mobile-hub__row-main {
+  position: relative;
+  z-index: 2;
   flex: 1 1 0;
   min-width: 0;
   display: flex;
@@ -2042,7 +2086,27 @@ defineExpose({
   background: var(--bg-control-hover);
 }
 
-/* ---- 底部悬浮双胶囊（左大胶囊 + 右圆形搜索/关闭钮） ---- */
+/* ---- 底部向上羽化遮罩 + 悬浮双胶囊（左大胶囊 + 右圆形搜索/关闭钮） ---- */
+
+.mobile-hub__bottom-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(80px + env(safe-area-inset-bottom, 0px));
+  z-index: 25;
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    var(--hub-bg) 0%,
+    color-mix(in srgb, var(--hub-bg) 72%, transparent) 48%,
+    color-mix(in srgb, var(--hub-bg) 0%, transparent) 100%
+  );
+}
+
+.mobile-hub__bottom-fade.is-keyboard-up {
+  height: 76px;
+}
 
 .mobile-hub__fab {
   position: absolute;
@@ -2064,16 +2128,16 @@ defineExpose({
 .mobile-hub__fab-pill {
   pointer-events: auto;
   height: 50px;
-  border: 1px solid var(--border-soft);
+  border: none;
   border-radius: 999px;
-  background: var(--bg-fab, var(--bg-raised));
+  background: var(--hub-fab-bg);
   color: var(--text);
-  box-shadow: var(--shadow-float);
-  backdrop-filter: var(--menu-backdrop);
+  box-shadow: var(--hub-fab-shadow);
+  backdrop-filter: blur(12px);
   box-sizing: border-box;
   transition:
     background-color 140ms var(--ease-fade),
-    border-color 140ms var(--ease-fade),
+    box-shadow 140ms var(--ease-fade),
     transform 120ms var(--ease-motion);
 }
 
@@ -2094,7 +2158,7 @@ defineExpose({
 
 :where(html.is-hoverable) .mobile-hub__fab-main:hover,
 .mobile-hub__fab-main:active {
-  background: var(--bg-control);
+  background: var(--hub-fab-bg-active);
 }
 
 .mobile-hub__fab-main:active {
@@ -2185,7 +2249,7 @@ defineExpose({
 }
 
 .mobile-hub__fab-search:focus-within {
-  border-color: var(--focus);
+  box-shadow: 0 0 0 1.5px var(--focus);
 }
 
 .mobile-hub__fab-search-icon {
@@ -2249,7 +2313,7 @@ defineExpose({
 
 :where(html.is-hoverable) .mobile-hub__fab-action:hover,
 .mobile-hub__fab-action:active {
-  background: var(--bg-control);
+  background: var(--hub-fab-bg-active);
 }
 
 .mobile-hub__fab-action:active {
