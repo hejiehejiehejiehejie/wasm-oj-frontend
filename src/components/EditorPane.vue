@@ -447,6 +447,10 @@ const mobileStagePaddingActive = computed(
 const mobileTabBarRef = ref(null)
 const safeTopProbeRef = ref(null)
 const mobileSafeTopPx = ref(0)
+/** 移动端底部悬浮评测胶囊（42px + 10px 底距）占位；Monaco 底部留白避免末行被胶囊压住 */
+const MOBILE_JUDGE_PEEK_BOTTOM_PX = 60
+const safeBottomProbeRef = ref(null)
+const mobileSafeBottomPx = ref(0)
 const mobileBackdropPx = ref(0)
 let safeTopObserver = null
 let mobileBackdropObserver = null
@@ -456,6 +460,13 @@ function syncMobileSafeTop() {
   const rounded = Math.max(0, Math.round(next))
   if (rounded !== mobileSafeTopPx.value) {
     mobileSafeTopPx.value = rounded
+  }
+  const bottom = Math.max(
+    0,
+    Math.round(safeBottomProbeRef.value?.getBoundingClientRect?.().height ?? 0),
+  )
+  if (bottom !== mobileSafeBottomPx.value) {
+    mobileSafeBottomPx.value = bottom
   }
 }
 
@@ -558,7 +569,19 @@ function currentEditorOptions(settings = props.settings, scale = props.uiScale) 
     // setModel 那条路径会把选项重发一遍
     lineCount: editor.value?.getModel()?.getLineCount() ?? 1,
   })
-  if (!mobileStagePaddingActive.value) return base
+  const mobileBottom = mobileFloatingHeaderActive.value
+    ? Math.ceil(MOBILE_JUDGE_PEEK_BOTTOM_PX * scale + mobileSafeBottomPx.value)
+    : 0
+  if (!mobileStagePaddingActive.value) {
+    if (!mobileBottom) return base
+    return {
+      ...base,
+      padding: {
+        ...base.padding,
+        bottom: Math.max(base.padding?.bottom ?? 0, mobileBottom),
+      },
+    }
+  }
   const backdropHeight =
     mobileBackdropPx.value > 0
       ? mobileBackdropPx.value
@@ -569,6 +592,7 @@ function currentEditorOptions(settings = props.settings, scale = props.uiScale) 
     padding: {
       ...base.padding,
       top: Math.max(base.padding?.top ?? 0, mobileTop),
+      ...(mobileBottom ? { bottom: Math.max(base.padding?.bottom ?? 0, mobileBottom) } : {}),
     },
   }
 }
@@ -1118,10 +1142,13 @@ watch(narrowLayout, () => {
 })
 
 // 移动端悬浮页头显隐、羽化遮罩高度变化或从 mobile 切回桌面端时，刷新 Monaco 顶部留白并重排
-watch([mobileStagePaddingActive, mobileSafeTopPx, mobileBackdropPx], () => {
-  editor.value?.updateOptions(currentEditorOptions())
-  nextTick(() => editor.value?.layout())
-})
+watch(
+  [mobileStagePaddingActive, mobileFloatingHeaderActive, mobileSafeTopPx, mobileSafeBottomPx, mobileBackdropPx],
+  () => {
+    editor.value?.updateOptions(currentEditorOptions())
+    nextTick(() => editor.value?.layout())
+  },
+)
 
 watch(mobileFloatingHeaderActive, (active) => {
   nextTick(() => {
@@ -1394,6 +1421,12 @@ defineExpose({
       v-if="mobileFloatingHeaderActive"
       ref="safeTopProbeRef"
       class="editor-pane__safe-probe"
+      aria-hidden="true"
+    ></span>
+    <span
+      v-if="mobileFloatingHeaderActive"
+      ref="safeBottomProbeRef"
+      class="editor-pane__safe-probe-bottom"
       aria-hidden="true"
     ></span>
     <!-- 全屏编辑时页签栏整条让位（Esc 或再点一次那颗按钮退出）；
@@ -1891,6 +1924,21 @@ defineExpose({
   height: var(--mobile-safe-top, env(safe-area-inset-top, 0px));
   pointer-events: none;
   visibility: hidden;
+}
+
+.editor-pane__safe-probe-bottom {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 0;
+  height: env(safe-area-inset-bottom, 0px);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+/* 题解预览底部让出悬浮评测胶囊（仅移动端页头态） */
+.editor-pane.is-mobile-header .editor-pane__preview :deep(.md-preview__body) {
+  padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));
 }
 
 .editor-pane.is-mobile-header .editor-pane__bar {

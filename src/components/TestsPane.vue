@@ -1402,6 +1402,32 @@ onBeforeUnmount(() => railObserver?.disconnect())
   display: none;
 }
 
+/* 抽屉内的空状态与卡片流：背景透明融入抽屉表面；「添加样例」改为高圆角无边框胶囊 */
+.tests-pane.is-mobile-fullscreen.is-embedded :deep(.panel),
+.tests-pane.is-mobile-fullscreen.is-embedded :deep(.panel__foot) {
+  background: transparent;
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded :deep(.empty__add) {
+  height: 42px;
+  padding: 0 22px;
+  border-radius: 999px;
+  background: var(--bg-control);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+html[data-scheme='light'] .tests-pane.is-mobile-fullscreen.is-embedded :deep(.empty__add) {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
+}
+
+.tests-pane.is-mobile-fullscreen.is-embedded :deep(.add) {
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: var(--bg-hover-soft);
+}
+
 .tests-pane.is-mobile-fullscreen.is-embedded .tests-pane__head {
   padding: 0 var(--pane-px) 4px;
 }

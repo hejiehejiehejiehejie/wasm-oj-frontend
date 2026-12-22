@@ -1,14 +1,12 @@
 <script setup>
 /**
- * MobileJudgeSheet —— 移动端连续贴底评测抽屉（Level 2 Peek Bar ↔ Level 3 Bottom Sheet）。
+ * MobileJudgeSheet —— 移动端评测抽屉（收起悬浮胶囊 ↔ Antigravity 大圆角底部抽屉）。
  *
- * 单一连续容器贯穿三态：
- * - `'collapsed'`（Peek Bar 露头态）：作为 `.workspace` 纵向 Flex 底部兄弟项贴底露头
- *   （`40px + env(safe-area-inset-bottom)`），展示状态指示点、评测摘要与轻量上箭头；
- *   当软键盘弹起（`keyboardUp === true`）时整条自动隐藏让位；点击或上滑 `>= 24px` 展开至 `'half'`；
- * - `'half'`（约 `46dvh`）：作为 `.workspace` 纵向 Flex 底部兄弟项，为上方代码区保留可视与滚动空间；
- * - `'full'`（`92dvh`）：全宽覆盖工作区主舞台，便于样例编辑、长 Diff 对比与提交；
- * - 支持顶部把手拖拽/点击切换、右侧切换/收起按钮双保险、CE 行号跳转以及过渡后编辑器 `layout()` 同步。
+ * - `'collapsed'`：工作区底部悬浮的无边框单胶囊（42px，左右 12px，底距 10px + 安全区），
+ *   胶囊下方铺 60px 向上羽化层；软键盘弹起时整体隐藏；点击或上滑 `>= 24px` 展开至 `'half'`；
+ * - `'half'`（约 `46dvh`）/ `'full'`（`92dvh`）：Teleport 到 body 的满屏压暗遮罩 + 顶部 20px 大圆角抽屉，
+ *   头部为「拖拽条独立一行 + 左圆钮（全屏/半屏）· 居中标题 · 右圆钮（×）」；点遮罩收起；
+ * - 抽屉覆盖在编辑器之上，不再挤压编辑区；支持顶部拖拽/点击切换、CE 行号跳转。
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
@@ -498,24 +496,31 @@ async function jumpToCompileError(entry) {
   }
 }
 
+const dragListeners = {
+  pointerdown: onHandlePointerDown,
+  pointermove: onHandlePointerMove,
+  pointerup: onHandlePointerUp,
+  pointercancel: onHandlePointerCancel,
+  touchstart: onHandleTouchStart,
+  touchmove: onHandleTouchMove,
+  touchend: onHandleTouchEnd,
+  touchcancel: onHandleTouchCancel,
+  click: onHandleClick,
+}
+
 onBeforeUnmount(clearCeFlash)
 </script>
 
 <template>
+  <!-- 收起态：悬浮单胶囊 + 底部短羽化（留在工作区内，随舞台转场一起位移） -->
   <section
-    v-show="!(state === 'collapsed' && keyboardUp)"
-    ref="sheetRef"
-    class="mobile-judge-sheet"
-    :class="[
-      `is-${state}`,
-      { 'is-dragging': isDragging },
-    ]"
-    :style="dragStyle"
+    v-if="state === 'collapsed'"
+    v-show="!keyboardUp"
+    class="mobile-judge-sheet is-collapsed"
     :aria-label="t('tests.mobile.sheetLabel')"
-    @transitionend="onSheetTransitionEnd"
   >
+    <span class="mobile-judge-sheet__feather" aria-hidden="true"></span>
     <button
-      v-if="state === 'collapsed'"
       type="button"
       class="mobile-judge-sheet__peek"
       :aria-label="t('tests.mobile.peekOpen')"
@@ -544,179 +549,199 @@ onBeforeUnmount(clearCeFlash)
         <AppIcon name="chevron" :size="17" :stroke-width="2.25" />
       </span>
     </button>
-
-    <template v-else>
-      <div class="mobile-judge-sheet__bar">
-        <span class="mobile-judge-sheet__pill" aria-hidden="true"></span>
-        <button
-          type="button"
-          class="mobile-judge-sheet__handle"
-          :aria-label="t('tests.mobile.sheetDragHandle')"
-          :title="t('tests.mobile.sheetDragHandle')"
-          @pointerdown="onHandlePointerDown"
-          @pointermove="onHandlePointerMove"
-          @pointerup="onHandlePointerUp"
-          @pointercancel="onHandlePointerCancel"
-          @touchstart.passive="onHandleTouchStart"
-          @touchmove.passive="onHandleTouchMove"
-          @touchend="onHandleTouchEnd"
-          @touchcancel="onHandleTouchCancel"
-          @click="onHandleClick"
-        >
-          <span class="mobile-judge-sheet__title">{{ t('tests.pane.title') }}</span>
-          <span
-            v-if="cases.length || running"
-            class="mobile-judge-sheet__status"
-            :class="`is-${peekSummary.tone}`"
-          >
-            {{ peekSummary.text }}
-          </span>
-        </button>
-
-        <div class="mobile-judge-sheet__controls">
-          <button
-            type="button"
-            class="mobile-judge-sheet__ctrl"
-            :aria-label="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
-            :title="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
-            @click="updateState(state === 'full' ? 'half' : 'full')"
-          >
-            <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="18" :stroke-width="2.25" />
-          </button>
-
-          <button
-            type="button"
-            class="mobile-judge-sheet__ctrl"
-            :aria-label="t('tests.mobile.collapsePanel')"
-            :title="t('tests.mobile.collapsePanel')"
-            @click="updateState('collapsed')"
-          >
-            <AppIcon name="close" :size="18" :stroke-width="2.25" />
-          </button>
-        </div>
-      </div>
-
-      <div
-        v-if="compileErrorLines.length"
-        class="mobile-judge-sheet__ce"
-        role="region"
-        :aria-label="t('tests.mobile.compileErrorTitle')"
-      >
-        <span class="mobile-judge-sheet__ce-badge">
-          {{ t('tests.mobile.compileErrorBadge') }}
-        </span>
-        <div class="mobile-judge-sheet__ce-chips">
-          <button
-            v-for="entry in compileErrorLines"
-            :key="entry.line"
-            type="button"
-            class="mobile-judge-sheet__ce-chip"
-            :title="t('tests.mobile.compileErrorJump', { line: entry.line })"
-            :aria-label="t('tests.mobile.compileErrorJump', { line: entry.line })"
-            @click="jumpToCompileError(entry)"
-          >
-            {{ t('tests.mobile.compileErrorLine', { line: entry.line }) }}
-          </button>
-        </div>
-      </div>
-
-      <div class="mobile-judge-sheet__body">
-        <TestsPane
-          mode="mobile-fullscreen"
-          :embedded="true"
-          class="mobile-tests-fullscreen"
-          :cases="cases"
-          :running="running"
-          :elapsed="elapsed"
-          :run-blocked="runBlocked"
-          :notice="notice"
-          :show-submit="showSubmit"
-          :submitting="submitting"
-          @add="emit('add')"
-          @remove="emit('remove', $event)"
-          @run-one="emit('run-one', $event)"
-          @run-all="emit('run-all')"
-          @submit="emit('submit')"
-          @close="updateState('collapsed')"
-        />
-      </div>
-    </template>
   </section>
+
+  <!-- 展开态：Teleport 到 body 的满屏压暗遮罩 + 大圆角底部抽屉（half / full） -->
+  <Teleport to="body">
+    <Transition name="mobile-judge-scrim">
+      <div
+        v-if="state !== 'collapsed'"
+        class="mobile-judge-scrim"
+        aria-hidden="true"
+        @click="updateState('collapsed')"
+        @wheel.prevent
+        @contextmenu.prevent
+      ></div>
+    </Transition>
+
+    <Transition name="mobile-judge-drawer">
+      <section
+        v-if="state !== 'collapsed'"
+        ref="sheetRef"
+        class="mobile-judge-sheet"
+        :class="[`is-${state}`, { 'is-dragging': isDragging }]"
+        :style="dragStyle"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('tests.mobile.sheetLabel')"
+        @click.stop
+        @transitionend="onSheetTransitionEnd"
+      >
+        <div class="mobile-judge-sheet__top">
+          <button
+            type="button"
+            class="mobile-judge-sheet__handle"
+            :aria-label="t('tests.mobile.sheetDragHandle')"
+            :title="t('tests.mobile.sheetDragHandle')"
+            v-on="dragListeners"
+          >
+            <span class="mobile-judge-sheet__pill" aria-hidden="true"></span>
+          </button>
+
+          <div class="mobile-judge-sheet__bar">
+            <button
+              type="button"
+              class="mobile-judge-sheet__ctrl"
+              :aria-label="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
+              :title="state === 'full' ? t('tests.mobile.halfView') : t('tests.mobile.expandFullscreen')"
+              @click="updateState(state === 'full' ? 'half' : 'full')"
+            >
+              <AppIcon :name="state === 'full' ? 'collapse' : 'expand'" :size="18" :stroke-width="2.25" />
+            </button>
+
+            <h2 class="mobile-judge-sheet__title" v-on="dragListeners">{{ t('tests.pane.title') }}</h2>
+
+            <button
+              type="button"
+              class="mobile-judge-sheet__ctrl"
+              :aria-label="t('tests.mobile.collapsePanel')"
+              :title="t('tests.mobile.collapsePanel')"
+              @click="updateState('collapsed')"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" aria-hidden="true">
+                <path d="M6.5 6.5L17.5 17.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+                <path d="M17.5 6.5L6.5 17.5" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <div
+          v-if="compileErrorLines.length"
+          class="mobile-judge-sheet__ce"
+          role="region"
+          :aria-label="t('tests.mobile.compileErrorTitle')"
+        >
+          <span class="mobile-judge-sheet__ce-badge">
+            {{ t('tests.mobile.compileErrorBadge') }}
+          </span>
+          <div class="mobile-judge-sheet__ce-chips">
+            <button
+              v-for="entry in compileErrorLines"
+              :key="entry.line"
+              type="button"
+              class="mobile-judge-sheet__ce-chip"
+              :title="t('tests.mobile.compileErrorJump', { line: entry.line })"
+              :aria-label="t('tests.mobile.compileErrorJump', { line: entry.line })"
+              @click="jumpToCompileError(entry)"
+            >
+              {{ t('tests.mobile.compileErrorLine', { line: entry.line }) }}
+            </button>
+          </div>
+        </div>
+
+        <div class="mobile-judge-sheet__body">
+          <TestsPane
+            mode="mobile-fullscreen"
+            :embedded="true"
+            class="mobile-tests-fullscreen"
+            :cases="cases"
+            :running="running"
+            :elapsed="elapsed"
+            :run-blocked="runBlocked"
+            :notice="notice"
+            :show-submit="showSubmit"
+            :submitting="submitting"
+            @add="emit('add')"
+            @remove="emit('remove', $event)"
+            @run-one="emit('run-one', $event)"
+            @run-all="emit('run-all')"
+            @submit="emit('submit')"
+            @close="updateState('collapsed')"
+          />
+        </div>
+      </section>
+    </Transition>
+  </Teleport>
 </template>
 
 <style scoped>
-.mobile-judge-sheet {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  padding-bottom: env(safe-area-inset-bottom, 0px);
-  box-sizing: border-box;
-  background: var(--bg-panel);
-  border-top: 1px solid var(--border-soft);
-  border-right: none;
-  border-bottom: none;
-  border-left: none;
-  border-radius: 0;
-  overflow: hidden;
-  z-index: 38;
-  transition:
-    flex-basis 200ms var(--ease-motion),
-    height 200ms var(--ease-motion),
-    transform 200ms var(--ease-motion),
-    background-color 180ms var(--ease-fade);
-}
-
+/* ---- 收起态：悬浮无边框单胶囊（与顶栏三胶囊 / 大厅双胶囊同源质感） ---- */
 .mobile-judge-sheet.is-collapsed {
-  position: static;
-  order: 2;
-  flex: 0 0 auto;
-  border-top-color: var(--border-hairline);
-  box-shadow: none;
-}
-
-.mobile-judge-sheet.is-half {
-  position: static;
-  order: 2;
-  flex: 0 0 clamp(260px, 46dvh, 52dvh);
-  height: clamp(260px, 46dvh, 52dvh);
-  max-height: calc(100% - 44px);
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.22);
-}
-
-.mobile-judge-sheet.is-full {
+  --peek-bg: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 78%, var(--bg-raised)) 80%,
+    transparent
+  );
+  --peek-bg-active: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-panel-head) 45%, var(--bg-raised)) 88%,
+    transparent
+  );
+  --peek-shadow: none;
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  height: 92dvh;
-  max-height: 92dvh;
-  z-index: 90;
-  flex: none;
-  background: var(--bg-raised);
-  box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.22);
+  z-index: 38;
+  display: flex;
+  padding: 0 max(12px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px))
+    max(12px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  pointer-events: none;
 }
 
-.mobile-judge-sheet.is-dragging {
-  transition: none;
+:root[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
+  --peek-bg: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-control) 68%, var(--bg-control-hover)) 90%,
+    transparent
+  );
+  --peek-bg-active: color-mix(in srgb, var(--bg-control-hover) 94%, transparent);
+  --peek-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+}
+
+/* 工作区在舞台转场时会给 .mobile-judge-sheet 加 position: relative；收起态必须始终浮在底部 */
+.workspace .mobile-judge-sheet.is-collapsed[class] {
+  position: absolute;
+}
+
+.mobile-judge-sheet__feather {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(60px + env(safe-area-inset-bottom, 0px));
+  pointer-events: none;
+  background: linear-gradient(
+    to top,
+    color-mix(in srgb, var(--bg-editor-pane) 88%, transparent) 0%,
+    color-mix(in srgb, var(--bg-editor-pane) 55%, transparent) 45%,
+    color-mix(in srgb, var(--bg-editor-pane) 0%, transparent) 100%
+  );
 }
 
 .mobile-judge-sheet__peek {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex: 0 0 auto;
+  flex: 1 1 auto;
   width: 100%;
-  height: 40px;
-  padding: 0 14px;
+  height: 42px;
+  padding: 0 14px 0 16px;
   box-sizing: border-box;
   border: none;
-  background: transparent;
+  border-radius: 999px;
+  background: var(--peek-bg);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--peek-shadow);
   color: var(--text);
   font: inherit;
   text-align: left;
@@ -724,15 +749,23 @@ onBeforeUnmount(clearCeFlash)
   touch-action: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
-  transition: background-color 140ms var(--ease-fade);
+  transition:
+    background-color 140ms var(--ease-fade),
+    transform 120ms var(--ease-motion);
 }
 
 :where(html.is-hoverable) .mobile-judge-sheet__peek:hover {
-  background: var(--bg-hover-soft);
+  background: var(--peek-bg-active);
 }
 
 .mobile-judge-sheet__peek:active {
-  background: var(--bg-hover);
+  background: var(--peek-bg-active);
+  transform: scale(0.985);
+}
+
+.mobile-judge-sheet__peek:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .mobile-judge-sheet__peek-left {
@@ -785,31 +818,107 @@ onBeforeUnmount(clearCeFlash)
   transform: rotate(180deg);
 }
 
-.mobile-judge-sheet__bar {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  height: 44px;
-  padding: 6px 8px 0 14px;
-  box-sizing: border-box;
-  background: transparent;
-  flex: 0 0 44px;
+/* ---- 展开态：压暗遮罩 + Antigravity 大圆角底部抽屉 ---- */
+.mobile-judge-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 124;
+  background: var(--drawer-scrim);
+  touch-action: none;
+  overscroll-behavior: contain;
 }
 
+.mobile-judge-sheet:not(.is-collapsed) {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 125;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  box-sizing: border-box;
+  border: none;
+  border-radius: 20px 20px 0 0;
+  background: var(--sheet-bg);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
+  transition:
+    height 220ms var(--ease-motion),
+    transform 220ms var(--ease-motion);
+}
+
+/* 深色：与文件切换抽屉一致，用沉底的地面色（比代码画布更深）；浅色：白色浮起面 */
+.mobile-judge-sheet:not(.is-collapsed) {
+  --sheet-bg: var(--bg-ground);
+}
+
+:root[data-scheme='light'] .mobile-judge-sheet:not(.is-collapsed) {
+  --sheet-bg: var(--bg-raised);
+}
+
+.mobile-judge-sheet.is-half {
+  height: clamp(260px, 46dvh, 52dvh);
+  max-height: calc(100dvh - 72px);
+}
+
+.mobile-judge-sheet.is-full {
+  height: 92dvh;
+  max-height: 92dvh;
+}
+
+.mobile-judge-sheet.is-dragging {
+  transition: none;
+}
+
+.mobile-judge-scrim-enter-active {
+  transition: opacity 260ms var(--ease-fade);
+}
+
+.mobile-judge-scrim-leave-active {
+  transition: opacity 220ms var(--ease-fade);
+}
+
+.mobile-judge-scrim-enter-from,
+.mobile-judge-scrim-leave-to {
+  opacity: 0;
+}
+
+.mobile-judge-drawer-enter-active {
+  transition: transform 280ms var(--ease-motion);
+  will-change: transform;
+}
+
+.mobile-judge-drawer-leave-active {
+  transition: transform 220ms var(--ease-motion);
+  will-change: transform;
+}
+
+.mobile-judge-drawer-enter-from,
+.mobile-judge-drawer-leave-to {
+  transform: translateY(100%);
+}
+
+.mobile-judge-sheet__top {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 独立拖拽条区：居中短圆角条，上下留白，不与标题 / 按钮同行 */
 .mobile-judge-sheet__handle {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
+  justify-content: center;
+  width: 100%;
+  height: 22px;
+  padding: 10px 0 4px;
+  box-sizing: border-box;
   border: none;
   background: transparent;
-  color: var(--text);
-  text-align: left;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -817,14 +926,10 @@ onBeforeUnmount(clearCeFlash)
 }
 
 .mobile-judge-sheet__pill {
-  position: absolute;
-  top: 5px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 32px;
-  height: 3px;
+  width: 36px;
+  height: 4px;
   border-radius: 4px;
-  background: var(--border);
+  background: color-mix(in srgb, var(--text-dim) 34%, transparent);
   pointer-events: none;
   transition:
     background-color 140ms var(--ease-fade),
@@ -833,74 +938,76 @@ onBeforeUnmount(clearCeFlash)
 
 .mobile-judge-sheet.is-dragging .mobile-judge-sheet__pill {
   width: 44px;
-  background: var(--text-dim);
+  background: color-mix(in srgb, var(--text-dim) 56%, transparent);
+}
+
+/* 对称单行标题栏：左 圆形全屏/半屏钮 · 中 居中标题 · 右 圆形 × 关闭钮 */
+.mobile-judge-sheet__bar {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px 12px;
 }
 
 .mobile-judge-sheet__title {
-  flex: 0 0 auto;
+  margin: 0;
   font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-body);
+  font-size: 16.5px;
   font-weight: 600;
-  line-height: 1.2;
+  line-height: 1.25;
   color: var(--text);
-  white-space: nowrap;
-}
-
-.mobile-judge-sheet__status {
-  flex: 0 1 auto;
-  min-width: 0;
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--font-size-caption);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  color: var(--text-dim);
-}
-
-.mobile-judge-sheet__status.is-ok {
-  color: var(--ok);
-}
-
-.mobile-judge-sheet__status.is-warn {
-  color: var(--warn);
-}
-
-.mobile-judge-sheet__status.is-fail {
-  color: var(--fail);
-}
-
-.mobile-judge-sheet__status.is-info {
-  color: var(--info);
-}
-
-.mobile-judge-sheet__controls {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  touch-action: none;
+  user-select: none;
 }
 
 .mobile-judge-sheet__ctrl {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   padding: 0;
+  line-height: 0;
   border: none;
-  border-radius: var(--menu-item-radius);
-  background: transparent;
-  color: var(--text-dim);
+  border-radius: 999px;
+  box-shadow: none;
+  background: var(--bg-control);
+  color: var(--text);
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 140ms var(--ease-fade),
+    transform 120ms var(--ease-motion);
+}
+
+html[data-scheme='light'] .mobile-judge-sheet__ctrl {
+  background: color-mix(in srgb, var(--text) 8%, transparent);
 }
 
 :where(html.is-hoverable) .mobile-judge-sheet__ctrl:hover,
 .mobile-judge-sheet__ctrl:active {
-  background: var(--icon-hover-bg);
+  background: var(--bg-control-hover);
   color: var(--text);
+}
+
+html[data-scheme='light']:where(html.is-hoverable) .mobile-judge-sheet__ctrl:hover,
+html[data-scheme='light'] .mobile-judge-sheet__ctrl:active {
+  background: color-mix(in srgb, var(--text) 14%, transparent);
+}
+
+.mobile-judge-sheet__ctrl:active {
+  transform: scale(0.94);
+}
+
+.mobile-judge-sheet__ctrl:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 .mobile-judge-sheet__ce {
@@ -908,10 +1015,10 @@ onBeforeUnmount(clearCeFlash)
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0 14px 8px;
   padding: 6px 12px;
+  border-radius: 10px;
   background: var(--fail-face);
-  border-top: 1px solid var(--border-hairline);
-  border-bottom: 1px solid var(--border-hairline);
 }
 
 .mobile-judge-sheet__ce-badge {
@@ -944,9 +1051,9 @@ onBeforeUnmount(clearCeFlash)
   flex: 0 0 auto;
   height: 24px;
   padding: 0 8px;
-  border: 1px solid color-mix(in srgb, var(--fail) 35%, transparent);
-  border-radius: 4px;
-  background: var(--bg-panel);
+  border: none;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fail) 14%, transparent);
   color: var(--fail);
   font-size: var(--font-size-caption);
   font-weight: 500;
@@ -957,7 +1064,7 @@ onBeforeUnmount(clearCeFlash)
 }
 
 :where(html.is-hoverable) .mobile-judge-sheet__ce-chip:hover {
-  background: color-mix(in srgb, var(--fail) 16%, var(--bg-panel));
+  background: color-mix(in srgb, var(--fail) 22%, transparent);
 }
 
 .mobile-judge-sheet__body {
@@ -981,7 +1088,11 @@ onBeforeUnmount(clearCeFlash)
 @media (prefers-reduced-motion: reduce) {
   .mobile-judge-sheet,
   .mobile-judge-sheet__pill,
-  .mobile-judge-sheet__peek {
+  .mobile-judge-sheet__peek,
+  .mobile-judge-scrim-enter-active,
+  .mobile-judge-scrim-leave-active,
+  .mobile-judge-drawer-enter-active,
+  .mobile-judge-drawer-leave-active {
     transition: none;
   }
 

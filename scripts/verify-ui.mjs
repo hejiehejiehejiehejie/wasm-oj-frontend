@@ -1201,12 +1201,25 @@ async function verifyNarrowSmoke(browser, url) {
       const editorPane = document.querySelector('.pane--editor')?.getBoundingClientRect() ?? null
       const monacoBox = document.querySelector('.monaco-editor')?.getBoundingClientRect() ?? null
       const peek = document.querySelector('.mobile-judge-sheet__peek')
+      const scrim = document.querySelector('.mobile-judge-scrim')
+      const ctrls = [...document.querySelectorAll('.mobile-judge-sheet__ctrl')].map((el) => el.getBoundingClientRect())
+      const titleBox = document.querySelector('.mobile-judge-sheet__title')?.getBoundingClientRect() ?? null
+      const sheetStyle = sheet ? getComputedStyle(sheet) : null
       return {
         isHalf: !!sheet?.classList.contains('is-half'),
         barHeight: Math.round(bar?.getBoundingClientRect().height ?? 0),
+        scrimVisible: !!scrim && scrim.getClientRects().length > 0,
+        topRadius: parseFloat(sheetStyle?.borderTopLeftRadius ?? '0'),
+        bottomRadius: parseFloat(sheetStyle?.borderBottomLeftRadius ?? '0'),
+        sheetBorderTop: sheetStyle?.borderTopWidth ?? null,
+        ctrlSizes: ctrls.map((b) => [Math.round(b.width), Math.round(b.height)]),
+        titleCentered:
+          !!titleBox && ctrls.length === 2 &&
+          Math.abs((titleBox.left + titleBox.right) / 2 - window.innerWidth / 2) <= 2,
         innerTitleHidden: !innerTitle || getComputedStyle(innerTitle).display === 'none',
         innerHeadHeight: Math.round(innerHead?.getBoundingClientRect().height ?? -1),
         sheetRadius: sheet ? getComputedStyle(sheet).borderRadius : null,
+        innerPaneBg: innerPane ? getComputedStyle(innerPane).backgroundColor : null,
         innerPaneRadius: innerPane ? getComputedStyle(innerPane).borderRadius : null,
         sheetH: Math.round(sheetBox?.height ?? 0),
         sheetTop: Math.round(sheetBox?.top ?? 0),
@@ -1232,7 +1245,7 @@ async function verifyNarrowSmoke(browser, url) {
       const sheetBox = sheet?.getBoundingClientRect() ?? null
       return {
         isFull: !!sheet?.classList.contains('is-full'),
-        sheetRadius: sheet ? getComputedStyle(sheet).borderRadius : null,
+        topRadius: sheet ? parseFloat(getComputedStyle(sheet).borderTopLeftRadius) : 0,
         sheetH: Math.round(sheetBox?.height ?? 0),
         viewportH: window.innerHeight,
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -1262,20 +1275,26 @@ async function verifyNarrowSmoke(browser, url) {
     )
 
     record(
-      'J5. 手机端 Level 3 评测面板：44px 合并头部 / 内层标题隐藏 / 直角无圆角露底 / half↔full + 运行拉起',
+      'J5. 手机端 Level 3 评测抽屉：对称头部 / 内层标题隐藏 / 顶部大圆角 + 压暗遮罩 / half↔full + 运行拉起',
       judgeHalf.isHalf &&
-        judgeHalf.barHeight === 44 &&
+        judgeHalf.barHeight >= 36 &&
+        judgeHalf.scrimVisible &&
+        judgeHalf.topRadius >= 16 &&
+        judgeHalf.bottomRadius === 0 &&
+        judgeHalf.sheetBorderTop === '0px' &&
+        judgeHalf.ctrlSizes.length === 2 &&
+        judgeHalf.ctrlSizes.every(([w, h]) => w === 36 && h === 36) &&
+        judgeHalf.titleCentered &&
         judgeHalf.innerTitleHidden &&
         judgeHalf.innerHeadHeight === 0 &&
-        judgeHalf.sheetRadius === '0px' &&
         judgeHalf.innerPaneRadius === '0px' &&
+        judgeHalf.innerPaneBg === 'rgba(0, 0, 0, 0)' &&
         judgeHalf.sheetH >= 200 &&
         judgeHalf.monacoVisibleH > 120 &&
-        judgeHalf.editorAboveSheet &&
         judgeHalf.peekHidden &&
         !judgeHalf.horizontalScroll &&
         judgeFull.isFull &&
-        judgeFull.sheetRadius === '0px' &&
+        judgeFull.topRadius >= 16 &&
         judgeFull.sheetH >= judgeFull.viewportH * 0.8 &&
         !judgeFull.horizontalScroll &&
         backToHalfMonacoH > 120 &&

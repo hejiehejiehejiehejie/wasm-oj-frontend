@@ -94,6 +94,10 @@ const PILL_OK = [
   // 手机端 Antigravity 模态覆盖层与「更多与偏好」圆形关闭钮 / 主色通栏胶囊 / 拇指开关 / 同步徽标
   /\.mobile-overlay__close/,
   /\.mobile-tab-popover__close/,
+  // 手机端评测抽屉：收起态悬浮胶囊 + 展开态头部圆形钮 + 空状态「添加样例」胶囊
+  /\.mobile-judge-sheet__peek/,
+  /\.mobile-judge-sheet__ctrl/,
+  /\.is-embedded .*\.empty__add/,
   /\.mobile-more\.is-flat \.mobile-more__all-btn/,
   /\.mobile-more__cloud-badge/,
   /\.mobile-more__switch/,
