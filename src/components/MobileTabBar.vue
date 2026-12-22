@@ -765,15 +765,11 @@ function onCloseFromOverview(id) {
 :root[data-scheme='light'] .mobile-tab-bar {
   --tab-pill-bg: color-mix(
     in srgb,
-    color-mix(in srgb, var(--bg-panel-head) 72%, var(--bg-raised)) 84%,
+    color-mix(in srgb, var(--bg-control) 68%, var(--bg-control-hover)) 90%,
     transparent
   );
-  --tab-pill-bg-active: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--bg-panel-head) 86%, var(--bg-raised)) 92%,
-    transparent
-  );
-  --tab-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --tab-pill-bg-active: color-mix(in srgb, var(--bg-control-hover) 94%, transparent);
+  --tab-pill-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 .mobile-tab-bar__backdrop {

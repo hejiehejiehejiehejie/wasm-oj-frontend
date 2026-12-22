@@ -329,6 +329,12 @@ function onCloseAll() {
   transition: background-color 140ms var(--ease-fade), color 140ms var(--ease-fade), transform 120ms var(--ease-motion);
 }
 
+:root[data-scheme='light'] .mobile-overlay__close {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bg-control) 88%, var(--bg-control-hover));
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.07);
+}
+
 :where(html.is-hoverable) .mobile-overlay__close:hover,
 .mobile-overlay__close:active {
   background: var(--bg-control-hover, var(--icon-hover-bg));

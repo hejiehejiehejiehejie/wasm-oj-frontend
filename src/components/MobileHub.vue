@@ -1690,15 +1690,11 @@ defineExpose({
 :root[data-scheme='light'] .mobile-hub {
   --hub-fab-bg: color-mix(
     in srgb,
-    color-mix(in srgb, var(--bg-panel-head) 70%, var(--bg-raised)) 88%,
+    color-mix(in srgb, var(--bg-control) 68%, var(--bg-control-hover)) 92%,
     transparent
   );
-  --hub-fab-bg-active: color-mix(
-    in srgb,
-    color-mix(in srgb, var(--bg-panel-head) 84%, var(--bg-raised)) 94%,
-    transparent
-  );
-  --hub-fab-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+  --hub-fab-bg-active: color-mix(in srgb, var(--bg-control-hover) 95%, transparent);
+  --hub-fab-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
 }
 
 /* ---- 唯一全宽 56px 顶栏 ---- */
