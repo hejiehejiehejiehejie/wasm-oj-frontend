@@ -4396,9 +4396,7 @@ html[data-ambient='off'] .app {
 }
 
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage,
-:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__bar),
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__install),
-:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__session),
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-dir-island),
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-open-section),
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-preview) {
@@ -4406,21 +4404,11 @@ html[data-ambient='off'] .app {
   box-shadow: none;
 }
 
-:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__bar)::after,
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__install)::after,
-:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__session)::after,
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-dir-island)::after,
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-open-section)::after,
 :where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.nfw-preview)::after {
   display: none;
-}
-
-:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__bar) {
-  border-bottom: 1px solid var(--border-hairline);
-}
-
-:where(html[data-layout='mobile']) .workspace .mobile-files-stage :deep(.mobile-hub__session) {
-  border-top: 1px solid var(--border-hairline);
 }
 
 /* 软键盘弹起：评测页脚（.panel__foot）收起，全部可视高度让给当前输入区。

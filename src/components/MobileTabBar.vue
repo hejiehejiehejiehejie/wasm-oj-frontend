@@ -593,6 +593,9 @@ function onCloseOtherTabs() {
 
 <style scoped>
 .mobile-tab-bar {
+  --mobile-header-bg: var(--bg-editor-pane);
+  position: relative;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -600,12 +603,27 @@ function onCloseOtherTabs() {
   height: 48px;
   padding: 0 4px;
   box-sizing: border-box;
-  background: var(--tabs-bar-bg, var(--bg-editor-pane));
-  border-bottom: 1px solid var(--border-hairline);
+  background: var(--mobile-header-bg);
+  border-bottom: none;
   border-radius: 0;
   flex: 0 0 auto;
   user-select: none;
   -webkit-user-select: none;
+}
+
+.mobile-tab-bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 12px;
+  background: linear-gradient(
+    to bottom,
+    var(--mobile-header-bg) 0%,
+    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
+  );
+  pointer-events: none;
 }
 
 .mobile-tab-bar__btn {

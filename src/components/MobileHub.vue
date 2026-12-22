@@ -1400,7 +1400,9 @@ defineExpose({
 /* ---- 唯一全宽 56px 顶栏 ---- */
 
 .mobile-hub__bar {
+  --mobile-header-bg: var(--bg-panel);
   position: relative;
+  z-index: 4;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1409,10 +1411,25 @@ defineExpose({
   height: 56px;
   padding: 0 8px 0 16px;
   box-sizing: border-box;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-hairline);
+  background: var(--mobile-header-bg);
+  border-bottom: none;
   border-radius: 0;
   flex: 0 0 auto;
+}
+
+.mobile-hub__bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  background: linear-gradient(
+    to bottom,
+    var(--mobile-header-bg) 0%,
+    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
+  );
+  pointer-events: none;
 }
 
 .mobile-hub__brand {
@@ -1558,7 +1575,7 @@ defineExpose({
   flex-direction: column;
   gap: 8px;
   width: 100%;
-  padding: 10px 16px;
+  padding: 14px 16px 10px;
   border-bottom: 1px solid var(--border-hairline);
   border-radius: 0;
   background: var(--bg-panel);
@@ -1652,7 +1669,7 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
-  padding: 6px 0 calc(88px + env(safe-area-inset-bottom, 0px));
+  padding: 10px 0 calc(88px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;

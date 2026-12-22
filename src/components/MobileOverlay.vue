@@ -106,7 +106,13 @@ function onOpenAllSettings() {
 </script>
 
 <template>
-  <section class="mobile-overlay" :aria-label="title" role="dialog" aria-modal="true">
+  <section
+    class="mobile-overlay"
+    :class="{ 'is-flat-canvas': mobileOverlay === 'more' }"
+    :aria-label="title"
+    role="dialog"
+    aria-modal="true"
+  >
     <header class="mobile-overlay__bar">
       <button
         type="button"
@@ -165,12 +171,13 @@ function onOpenAllSettings() {
 
 <style scoped>
 .mobile-overlay {
+  --mobile-header-bg: var(--bg-panel);
   position: fixed;
   inset: 0;
   display: flex;
   flex-direction: column;
   gap: 0;
-  background: var(--bg-ground);
+  background: var(--mobile-header-bg);
   padding:
     env(safe-area-inset-top, 0px)
     env(safe-area-inset-right, 0px)
@@ -180,7 +187,13 @@ function onOpenAllSettings() {
   z-index: 105;
 }
 
+.mobile-overlay.is-flat-canvas {
+  --mobile-header-bg: var(--bg-ground);
+}
+
 .mobile-overlay__bar {
+  position: relative;
+  z-index: 4;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
@@ -189,10 +202,25 @@ function onOpenAllSettings() {
   height: 56px;
   padding: 0 8px;
   box-sizing: border-box;
-  background: var(--bg-panel);
-  border-bottom: 1px solid var(--border-hairline);
+  background: var(--mobile-header-bg);
+  border-bottom: none;
   border-radius: 0;
   flex: 0 0 auto;
+}
+
+.mobile-overlay__bar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  background: linear-gradient(
+    to bottom,
+    var(--mobile-header-bg) 0%,
+    color-mix(in srgb, var(--mobile-header-bg) 0%, transparent) 100%
+  );
+  pointer-events: none;
 }
 
 .mobile-overlay__back {
@@ -290,5 +318,10 @@ function onOpenAllSettings() {
 .mobile-overlay__body > :deep(*) {
   flex: 1 1 0;
   min-height: 0;
+}
+
+.mobile-overlay__body:not(.is-flat-canvas) > :deep(.settings-view),
+.mobile-overlay__body:not(.is-flat-canvas) > :deep(.cf-codeforces) {
+  top: 6px;
 }
 </style>
