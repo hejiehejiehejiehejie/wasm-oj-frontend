@@ -75,11 +75,13 @@ defineOptions({ name: 'NarrowFileWorkbench' })
 const props = defineProps({
   /** 移动端软键盘是否已弹起（由 App.vue 的 useMobileKeyboard 透传） */
   keyboardUp: { type: Boolean, default: false },
+  /** 是否作为 Level 1 工作台大厅主体嵌入（隐藏多余顶部标签条，单击文件直接进编码、长按触发预览） */
+  hubMode: { type: Boolean, default: false },
 })
 
 const emit = defineEmits(['close'])
 
-const isMobile = computed(() => layoutMode.value === 'mobile')
+const isMobile = computed(() => layoutMode.value === 'mobile' || props.hubMode)
 const isTouch = computed(() => isMobile.value || inputMode.value === 'coarse')
 
 // ------------------------------------------------------------ DOM 引用与持久化状态
@@ -452,6 +454,10 @@ function onRowClick(row, event) {
     selectNode(row.id)
     toggleExpand(row.id)
     if (!isTouch.value) listRef.value?.focus({ preventScroll: true })
+    return
+  }
+  if (props.hubMode) {
+    void openAndClose(row.node)
     return
   }
   if (isTouch.value) {
@@ -1017,7 +1023,14 @@ function onRowPointerDown(event, row) {
     window.setTimeout(() => {
       suppressNextRowClick = false
     }, 350)
-    openActionSheet(row.node)
+    if (props.hubMode && !row.isDir) {
+      contextMenu.value = null
+      actionSheetNode.value = null
+      selectRowForPreview(row)
+      mobilePreviewOpen.value = true
+    } else {
+      openActionSheet(row.node)
+    }
   }, LONG_PRESS_MS)
 }
 
@@ -1818,8 +1831,8 @@ defineExpose({
       :aria-label="t('explorer.workbench.title')"
       tabindex="-1"
     >
-      <!-- 第一段：已打开工作集（mobile 无已开页签时整块隐藏；横向标签条，无标题与分隔线） -->
-      <section v-if="!isMobile || hasAnyOpenTabs" class="nfw-open-section">
+      <!-- 第一段：已打开工作集（hubMode 下由大厅底部活跃会话条与 Level 2 标签栏承接；mobile 无已开页签时整块隐藏） -->
+      <section v-if="!hubMode && (!isMobile || hasAnyOpenTabs)" class="nfw-open-section">
         <div
           class="nfw-tabs"
           role="region"

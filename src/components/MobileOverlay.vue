@@ -1,14 +1,16 @@
 <script setup>
 /**
- * MobileOverlay —— 移动端独立全屏覆盖层宿主（Phase 1 薄壳占位，Phase 2C 细化）。
+ * MobileOverlay —— 移动端独立全屏覆盖层宿主。
  *
- * 按 `mobileOverlay` 栈顶渲染 `'more'`（MobileMoreView）、`'settings'`（EditorSettingsPanel）
- * 或 `'codeforces'`（CfCodeforcesPanel），顶部提供统一返回栏调用 `closeMobileOverlay()` 逐层回退。
+ * 按 `mobileOverlay` 栈顶渲染 `'more'`（MobileMoreView）、`'settings' | 'sync'`（EditorSettingsPanel）
+ * 或 `'codeforces'`（CfCodeforcesPanel），顶部提供统一单行返回栏调用 `closeMobileOverlay()` 逐层回退。
  */
-import { computed, defineAsyncComponent } from 'vue'
+import { computed, defineAsyncComponent, nextTick, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import MobileMoreView from './MobileMoreView.vue'
 import { t } from '../i18n/index.js'
+import { COMPONENT_GROUPS } from '../services/activityBarPins.js'
+import { settingsSectionEntry } from '../services/editorViews.js'
 import { closeMobileOverlay, mobileOverlay } from '../services/mobileNav.js'
 
 const EditorSettingsPanel = defineAsyncComponent(() => import('./EditorSettingsPanel.vue'))
@@ -62,8 +64,36 @@ const title = computed(() => {
   if (kind === 'codeforces') return t('app.mobile.overlayCodeforcesTitle')
   if (kind === 'sync') return t('app.mobile.overlaySyncTitle')
   if (kind === 'more') return t('app.mobile.overlayMoreTitle')
+  if (typeof kind === 'string' && kind.startsWith('tool:')) {
+    const toolId = kind.slice(5)
+    const item = COMPONENT_GROUPS.flatMap((group) => group.items).find((entry) => entry.id === toolId)
+    if (item?.labelKey) return t(item.labelKey)
+  }
   return t('app.mobile.overlayToolTitle')
 })
+
+/**
+ * EditorSettingsPanel 在桌面端常驻挂载，其内部 watch(settingsSectionEntry) 未设 immediate。
+ * 覆盖层按需异步挂载时，补发一次落点变更让已记下的分栏（如 'cloud'）准确生效。
+ */
+function syncSettingsSection() {
+  const target = settingsSectionEntry.value || (mobileOverlay.value === 'sync' ? 'cloud' : null)
+  if (!target) return
+  settingsSectionEntry.value = null
+  nextTick(() => {
+    settingsSectionEntry.value = target
+  })
+}
+
+watch(
+  mobileOverlay,
+  (kind) => {
+    if (kind === 'sync') {
+      settingsSectionEntry.value = 'cloud'
+    }
+  },
+  { immediate: true },
+)
 
 function onBack() {
   closeMobileOverlay()
@@ -80,7 +110,7 @@ function onBack() {
         :aria-label="t('app.mobile.back')"
         @click="onBack"
       >
-        <AppIcon name="arrow-left" :size="16" />
+        <AppIcon name="chevron" :size="16" class="mobile-overlay__back-icon" />
         <span>{{ t('app.mobile.back') }}</span>
       </button>
       <h2 class="mobile-overlay__title">{{ title }}</h2>
@@ -101,6 +131,7 @@ function onBack() {
         :connection="connection"
         :active="true"
         :ui-scale="uiScale"
+        @vue:mounted="syncSettingsSection"
         @update:settings="emit('update:settings', $event)"
         @update:time-limit="emit('update:time-limit', $event)"
         @update:memory-limit="emit('update:memory-limit', $event)"
@@ -126,16 +157,21 @@ function onBack() {
   inset: 0;
   display: flex;
   flex-direction: column;
+  gap: var(--island-gap);
   background: var(--bg-ground);
-  padding: env(safe-area-inset-top, 0px) var(--workspace-pad) env(safe-area-inset-bottom, 0px);
+  padding:
+    env(safe-area-inset-top, 0px)
+    max(var(--workspace-pad), env(safe-area-inset-right, 0px))
+    calc(var(--workspace-pad) + env(safe-area-inset-bottom, 0px))
+    max(var(--workspace-pad), env(safe-area-inset-left, 0px));
   box-sizing: border-box;
-  z-index: 45;
+  z-index: 105;
 }
 
 .mobile-overlay__bar {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
   height: 44px;
   padding: 0 4px;
@@ -143,20 +179,31 @@ function onBack() {
 }
 
 .mobile-overlay__back {
+  justify-self: start;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   height: 36px;
-  padding: 0 8px;
+  padding: 0 10px 0 6px;
   border: none;
   border-radius: var(--menu-item-radius);
   background: transparent;
   color: var(--text);
+  font: inherit;
   font-size: var(--font-size-body);
+  font-weight: 500;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
-:where(html.is-hoverable) .mobile-overlay__back:hover {
+.mobile-overlay__back-icon {
+  flex: 0 0 auto;
+  transform: rotate(90deg);
+}
+
+:where(html.is-hoverable) .mobile-overlay__back:hover,
+.mobile-overlay__back:active {
   background: var(--icon-hover-bg);
 }
 
@@ -165,23 +212,35 @@ function onBack() {
   font-size: var(--font-size-body);
   font-weight: 600;
   color: var(--text);
+  text-align: center;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .mobile-overlay__spacer {
-  width: 60px;
-  flex: 0 0 auto;
+  justify-self: end;
+  width: 1px;
+  height: 1px;
 }
 
 .mobile-overlay__body {
+  position: relative;
   flex: 1 1 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   border-radius: var(--island-radius);
   background: var(--bg-panel);
+  box-shadow: var(--island-ambient, none);
+}
+
+.mobile-overlay__body > :deep(*) {
+  flex: 1 1 0;
+  min-height: 0;
 }
 </style>
