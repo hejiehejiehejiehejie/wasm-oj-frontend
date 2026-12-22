@@ -1933,7 +1933,13 @@ defineExpose({
   flex: 1 1 0;
   min-height: 0;
   width: 100%;
-  padding: 10px 0 calc(96px + env(safe-area-inset-bottom, 0px));
+  --hub-row-pad-x: 8px;
+  --hub-tree-indent: 10px;
+  padding:
+    10px
+    calc(12px + env(safe-area-inset-right, 0px))
+    calc(96px + env(safe-area-inset-bottom, 0px))
+    calc(12px + env(safe-area-inset-left, 0px));
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
@@ -1952,7 +1958,7 @@ defineExpose({
   width: 100%;
   height: 36px;
   min-height: 36px;
-  padding: 0 12px 0 calc(12px + var(--depth, 0) * 10px);
+  padding: 0 var(--hub-row-pad-x) 0 calc(var(--hub-row-pad-x) + var(--depth, 0) * var(--hub-tree-indent));
   background: transparent;
   box-sizing: border-box;
   cursor: pointer;
@@ -1972,7 +1978,7 @@ defineExpose({
 .mobile-hub__row::after {
   content: '';
   position: absolute;
-  inset: 1px 8px;
+  inset: 1px 0;
   border-radius: 6px;
   background: transparent;
   pointer-events: none;
@@ -1987,8 +1993,8 @@ defineExpose({
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 20px;
-  width: calc(var(--depth, 0) * 10px);
+  left: calc(var(--hub-row-pad-x) + 8px);
+  width: calc(var(--depth, 0) * var(--hub-tree-indent));
   background-image: repeating-linear-gradient(
     to right,
     var(--tree-guide) 0 1px,
@@ -2137,7 +2143,7 @@ defineExpose({
   align-items: center;
   width: 100%;
   min-height: 38px;
-  padding: 3px 8px 3px calc(12px + var(--depth, 0) * 10px);
+  padding: 3px var(--hub-row-pad-x) 3px calc(var(--hub-row-pad-x) + var(--depth, 0) * var(--hub-tree-indent));
   background: var(--settings-surface);
   box-sizing: border-box;
 }
@@ -2199,7 +2205,7 @@ defineExpose({
 
 .mobile-hub__inline-error {
   margin: 0;
-  padding: 4px 12px 4px calc(32px + var(--depth, 0) * 10px);
+  padding: 4px var(--hub-row-pad-x) 4px calc(var(--hub-row-pad-x) + 20px + var(--depth, 0) * var(--hub-tree-indent));
   background: var(--fail-face);
   color: var(--danger-text);
   font-size: var(--font-size-caption);
@@ -2211,7 +2217,7 @@ defineExpose({
   display: flex;
   align-items: center;
   min-height: 36px;
-  padding: 0 12px 0 calc(32px + var(--depth, 0) * 10px);
+  padding: 0 var(--hub-row-pad-x) 0 calc(var(--hub-row-pad-x) + 20px + var(--depth, 0) * var(--hub-tree-indent));
   color: var(--text-faint);
   font-size: var(--font-size-caption);
 }
