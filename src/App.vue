@@ -4322,37 +4322,7 @@ html[data-ambient='off'] .app {
   display: none;
 }
 
-/* ---- 手机端全站统一贴底通栏（LAYOUT_SPEC §4.1）----
-   位于外层纵向 Flex 文档流底部（flex-shrink: 0），取消单侧 margin-top，改为上下对称内边距
-   （4px + 44px 按钮 + 4px + env(safe-area-inset-bottom) = 52px + 安全区），使图标在
-   上方主卡片底边与屏幕底边之间严格垂直居中；内部 4 枚同级主视图纯图标居中分布。 */
-:where(html[data-layout='mobile']) .workspace :deep(.activity-bar) {
-  position: static;
-  order: 2 !important;
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 0;
-  width: calc(100% + var(--workspace-pad) * 2);
-  max-width: none;
-  margin: 0 calc(-1 * var(--workspace-pad)) 0;
-  min-block-size: calc(52px + env(safe-area-inset-bottom, 0px));
-  block-size: auto;
-  padding: 4px var(--workspace-pad) calc(4px + env(safe-area-inset-bottom, 0px));
-  box-sizing: border-box;
-  border-radius: 0;
-  border: none;
-  background: transparent;
-  z-index: 35;
-}
-
-/* 合一浮层（快捷设置 Sheet）与组件菜单打开时，底栏保持可见（2026-12-17 起不再给
-   ActivityBar 挂 is-capsule-hidden）；底栏让出的空间与遮罩避让见 SettingsMenu /
-   ComponentsMenu 的移动端贴底几何与 MenuScrim 的 data-fold-side 规则。 */
-
-/* 主内容舞台：外层纵向 Flex 下通过 flex: 1 1 0; min-height: 0 自然紧贴 52px 贴底通栏顶部。 */
+/* 手机端主内容舞台：外层纵向 Flex 下通过 flex: 1 1 0; min-height: 0 自然承接顶部区域与底部上下文栏。 */
 :where(html[data-layout='mobile']) .workspace .pane--editor {
   order: 1 !important;
   flex: 1 1 0 !important;
@@ -4360,20 +4330,12 @@ html[data-ambient='off'] .app {
   width: 100%;
 }
 
-/* 软键盘弹起：贴底通栏与评测页脚（.panel__foot）一并收起，全部可视高度让给当前输入区。
+/* 软键盘弹起：评测页脚（.panel__foot）收起，全部可视高度让给当前输入区。
    ⚠️ is-typing 是 useMobileKeyboard 实测的「键盘真的弹着」，与 .app.is-keyboard
    （那个只表示「这是台触摸设备」）不是一回事，别拿后者当判据。 */
-:where(html[data-layout='mobile']) .app.is-typing .workspace.is-fold-bottom :deep(.activity-bar),
 :where(html[data-layout='mobile']) .app.is-typing :deep(.mobile-tests-fullscreen .panel__foot) {
   display: none;
 }
-
-/* 手机端两簇直接落进 .activity-bar 的三列网格中（不再 display: contents 拆平）：
-   --panels 居中占据第 2 列（auto），--tools 贴右占据第 3 列（1fr）。 */
-
-/* 胶囊内按钮的几何（width/height/padding/gap/border-radius）与窄屏文字标签、
-   分割线、··· 图标切换全在 ActivityBar.vue 的窄屏段（2026-12-12 全屏画布重构）——
-   旧的「flex: 1 1 0 均分」规则随通栏一起废弃：胶囊里按钮是 auto 宽的 pill。 */
 
 .workspace.is-dragging {
   cursor: col-resize;
