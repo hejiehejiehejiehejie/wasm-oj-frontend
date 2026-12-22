@@ -2,7 +2,7 @@
 /**
  * MobileHub —— 移动端 Level 1 全宽工作台大厅。
  *
- * 1. 唯一全宽 56px 顶栏：左侧品牌 Logo（复用 safari-pinned-tab.svg 单色剪影，跟随主题 currentColor）+ 右侧 3 枚 >= 40x40px 图标按钮（新建 / 云同步 / 更多设置）；
+ * 1. 唯一全宽 56px 顶栏：左侧品牌 Logo（复用编辑区空态 23 切面 Acorn 几何图形，按明暗切换立面对比度）+ 右侧 3 枚 >= 40x40px 图标按钮（新建 / 云同步 / 更多设置）；
  * 2. Edge-to-Edge PWA 安装横幅；
  * 3. 对齐桌面 FileExplorer 的全宽文件树列表：单击文件直入 Level 2、单击目录折叠/展开、长按（400ms）或 contextmenu 就近弹出共用 ContextMenu；
  *    支持行内新建与行内重命名（显式确认/取消钮 + Enter/Esc）；
@@ -838,15 +838,74 @@ defineExpose({
       <div class="mobile-hub__brand" role="img" :aria-label="t('app.mobile.hubTitle')">
         <svg
           class="mobile-hub__logo"
-          viewBox="0 0 128 128"
-          width="26"
-          height="26"
+          viewBox="14 14 100 100"
+          width="28"
+          height="28"
+          fill="none"
           aria-hidden="true"
         >
-          <path
+          <g
+            class="mobile-hub__logo-ink mobile-hub__logo-ink--dark"
             fill="currentColor"
-            d="M82.00 11L72.00 17L67.15 28.31L41.00 30L27.00 42L24.00 53L28.16 57.86L43.93 57.2L44.28 57.22L63.28 60.22L63.59 60.3L83.55 67.28L99.41 71.88L103.00 62L97.00 45L76.63 31.15L78.00 25L88.00 18Z M27.00 84L33.00 98L50.00 115L72.00 108L84.00 98L92.00 76L95.51 74.5L82.41 70.7L62.56 63.75L43.90 60.81L29.83 61.39Z"
-          />
+            stroke="currentColor"
+            stroke-width="0.35"
+            stroke-linejoin="round"
+          >
+            <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.65" stroke-opacity="0.55" />
+            <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="43,36 67,45 54,52" fill-opacity="0.9" stroke-opacity="0.8" />
+            <polygon points="31,47 43,36 54,52" fill-opacity="0.58" stroke-opacity="0.52" />
+            <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.42" stroke-opacity="0.38" />
+            <polygon points="45,62 54,52 62,65" fill-opacity="0.58" stroke-opacity="0.52" />
+            <polygon points="43,36 69,34 67,45" fill-opacity="0.42" stroke-opacity="0.38" />
+            <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.5" stroke-opacity="0.45" />
+            <polygon points="62,65 76,58 79,71" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.42" stroke-opacity="0.38" />
+            <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.3" stroke-opacity="0.3" />
+            <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.22" stroke-opacity="0.24" />
+            <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.18" stroke-opacity="0.22" />
+            <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.46" stroke-opacity="0.42" />
+            <polygon points="45,62 62,65 59,82" fill-opacity="0.82" stroke-opacity="0.72" />
+            <polygon points="62,65 79,71 59,82" fill-opacity="0.62" stroke-opacity="0.55" />
+            <polygon points="45,62 59,82 44,91" fill-opacity="0.66" stroke-opacity="0.58" />
+            <polygon points="44,91 59,82 69,96" fill-opacity="0.42" stroke-opacity="0.38" />
+            <polygon points="59,82 79,71 69,96" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.22" stroke-opacity="0.24" />
+            <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.34" stroke-opacity="0.34" />
+            <polygon points="44,91 69,96 52,110" fill-opacity="0.3" stroke-opacity="0.3" />
+            <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.18" stroke-opacity="0.22" />
+          </g>
+          <g
+            class="mobile-hub__logo-ink mobile-hub__logo-ink--light"
+            fill="currentColor"
+            stroke="currentColor"
+            stroke-width="0.35"
+            stroke-linejoin="round"
+          >
+            <polygon points="76.5,17.5 70,24 65.5,34.3 69,34 74.5,28.5" fill-opacity="0.24" stroke-opacity="0.28" />
+            <polygon points="76.5,17.5 82,24 74.5,28.5 73.5,36.4 69,34" fill-opacity="0.82" stroke-opacity="0.72" />
+            <polygon points="43,36 67,45 54,52" fill-opacity="0.24" stroke-opacity="0.28" />
+            <polygon points="31,47 43,36 54,52" fill-opacity="0.48" stroke-opacity="0.45" />
+            <polygon points="28,57 31,47 54,52 45,62 33,63" fill-opacity="0.56" stroke-opacity="0.52" />
+            <polygon points="45,62 54,52 62,65" fill-opacity="0.48" stroke-opacity="0.45" />
+            <polygon points="43,36 69,34 67,45" fill-opacity="0.56" stroke-opacity="0.52" />
+            <polygon points="54,52 67,45 76,58 62,65" fill-opacity="0.48" stroke-opacity="0.45" />
+            <polygon points="62,65 76,58 79,71" fill-opacity="0.82" stroke-opacity="0.72" />
+            <polygon points="69,34 84,42 76,58 67,45" fill-opacity="0.56" stroke-opacity="0.52" />
+            <polygon points="84,42 94,50 89,61 76,58" fill-opacity="0.82" stroke-opacity="0.72" />
+            <polygon points="94,50 99,65 96,74 89,61" fill-opacity="0.9" stroke-opacity="0.8" />
+            <polygon points="76,58 89,61 96,74 79,71" fill-opacity="0.9" stroke-opacity="0.8" />
+            <polygon points="35,62.8 45,62 44,91 32,85" fill-opacity="0.56" stroke-opacity="0.52" />
+            <polygon points="45,62 62,65 59,82" fill-opacity="0.28" stroke-opacity="0.3" />
+            <polygon points="62,65 79,71 59,82" fill-opacity="0.42" stroke-opacity="0.4" />
+            <polygon points="45,62 59,82 44,91" fill-opacity="0.3" stroke-opacity="0.32" />
+            <polygon points="44,91 59,82 69,96" fill-opacity="0.56" stroke-opacity="0.52" />
+            <polygon points="59,82 79,71 69,96" fill-opacity="0.74" stroke-opacity="0.66" />
+            <polygon points="79,71 90,73 82,96 69,96" fill-opacity="0.9" stroke-opacity="0.8" />
+            <polygon points="32,85 44,91 52,110 38,95" fill-opacity="0.74" stroke-opacity="0.66" />
+            <polygon points="44,91 69,96 52,110" fill-opacity="0.82" stroke-opacity="0.72" />
+            <polygon points="52,110 69,96 82,96 72,104" fill-opacity="0.9" stroke-opacity="0.8" />
+          </g>
         </svg>
       </div>
 
@@ -1437,17 +1496,29 @@ defineExpose({
   align-items: center;
   justify-content: flex-start;
   flex: 0 0 auto;
-  height: 26px;
-  color: var(--text);
+  height: 28px;
+  color: var(--emblem-ink, var(--text));
   user-select: none;
   -webkit-user-select: none;
 }
 
 .mobile-hub__logo {
   display: block;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   flex: 0 0 auto;
+}
+
+.mobile-hub__logo-ink--light {
+  display: none;
+}
+
+:root[data-scheme='light'] .mobile-hub__logo-ink--dark {
+  display: none;
+}
+
+:root[data-scheme='light'] .mobile-hub__logo-ink--light {
+  display: inline;
 }
 
 .mobile-hub__actions {
