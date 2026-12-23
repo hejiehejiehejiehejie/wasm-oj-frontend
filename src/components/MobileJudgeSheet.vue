@@ -94,16 +94,22 @@ const hasCompileError = computed(() =>
   ),
 )
 
+const summaryLabel = computed(() =>
+  t('tests.mobile.caseSummary', { passed: '', total: '' })
+    .replace(/\s*\/\s*$/, '')
+    .trim(),
+)
+
 const peekSummary = computed(() => {
   const total = props.cases.length
   if (props.running) {
-    return { tone: 'info', text: t('tests.mobile.running'), ce: false }
+    return { tone: 'info', label: t('tests.mobile.running'), count: '', ce: false }
   }
   if (!total) {
-    return { tone: 'idle', text: t('tests.mobile.viewCases'), ce: false }
+    return { tone: 'idle', label: t('tests.mobile.viewCases'), count: '', ce: false }
   }
   if (hasCompileError.value) {
-    return { tone: 'fail', text: t('tests.mobile.compileErrorTitle'), ce: true }
+    return { tone: 'fail', label: t('tests.mobile.compileErrorTitle'), count: '', ce: true }
   }
 
   let passed = 0
@@ -139,7 +145,8 @@ const peekSummary = computed(() => {
 
   return {
     tone,
-    text: t('tests.mobile.caseSummary', { passed, total }),
+    label: summaryLabel.value,
+    count: `${passed}/${total}`,
     ce: false,
   }
 })
@@ -535,18 +542,23 @@ onBeforeUnmount(clearCeFlash)
       @touchcancel="onPeekTouchEnd"
       @click="onPeekClick"
     >
-      <span class="mobile-judge-sheet__peek-left">
-        <AppIcon
-          name="cases"
-          :size="16"
-          :stroke-width="2.2"
-          class="mobile-judge-sheet__peek-icon"
-          :class="`is-${peekSummary.tone}`"
-        />
-        <span class="mobile-judge-sheet__peek-text">{{ peekSummary.text }}</span>
+      <AppIcon
+        name="cases"
+        :size="15"
+        :stroke-width="2.1"
+        class="mobile-judge-sheet__peek-icon"
+        :class="`is-${peekSummary.tone}`"
+      />
+      <span class="mobile-judge-sheet__peek-text">{{ peekSummary.label }}</span>
+      <span
+        v-if="peekSummary.count"
+        class="mobile-judge-sheet__peek-count"
+        :class="`is-${peekSummary.tone}`"
+      >
+        {{ peekSummary.count }}
       </span>
       <span class="mobile-judge-sheet__peek-arrow" aria-hidden="true">
-        <AppIcon name="chevron" :size="17" :stroke-width="2.25" />
+        <AppIcon name="chevron" :size="15" :stroke-width="2.25" />
       </span>
     </button>
   </section>
@@ -658,8 +670,9 @@ onBeforeUnmount(clearCeFlash)
   bottom: 0;
   z-index: 38;
   display: flex;
-  padding: 0 max(12px, env(safe-area-inset-right, 0px)) calc(10px + env(safe-area-inset-bottom, 0px))
-    max(12px, env(safe-area-inset-left, 0px));
+  justify-content: center;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px))
+    max(16px, env(safe-area-inset-left, 0px));
   box-sizing: border-box;
   background: transparent;
   border: none;
@@ -686,12 +699,13 @@ onBeforeUnmount(clearCeFlash)
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(60px + env(safe-area-inset-bottom, 0px));
+  height: calc(64px + env(safe-area-inset-bottom, 0px));
   pointer-events: none;
   background: linear-gradient(
     to top,
-    color-mix(in srgb, var(--bg-editor-pane) 88%, transparent) 0%,
-    color-mix(in srgb, var(--bg-editor-pane) 55%, transparent) 45%,
+    color-mix(in srgb, var(--bg-editor-pane) 68%, transparent) 0%,
+    color-mix(in srgb, var(--bg-editor-pane) 46%, transparent) 38%,
+    color-mix(in srgb, var(--bg-editor-pane) 16%, transparent) 74%,
     color-mix(in srgb, var(--bg-editor-pane) 0%, transparent) 100%
   );
 }
@@ -700,24 +714,26 @@ onBeforeUnmount(clearCeFlash)
   position: relative;
   z-index: 1;
   pointer-events: auto;
-  display: flex;
+  display: inline-flex;
   flex-direction: row;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 8px;
-  flex: 1 1 auto;
-  width: 100%;
-  height: 42px;
-  padding: 0 14px 0 16px;
+  flex: 0 1 auto;
+  width: fit-content;
+  min-width: 140px;
+  max-width: calc(100vw - 32px);
+  height: 40px;
+  padding: 0 18px;
   box-sizing: border-box;
   border: none;
-  border-radius: 999px;
+  border-radius: 9999px;
   background: var(--peek-bg);
   backdrop-filter: blur(12px);
   box-shadow: var(--peek-shadow);
   color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -741,12 +757,36 @@ onBeforeUnmount(clearCeFlash)
   outline-offset: 2px;
 }
 
-.mobile-judge-sheet__peek-left {
+.mobile-judge-sheet__peek-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-sans, system-ui);
+  font-size: var(--font-size-body);
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.mobile-judge-sheet__peek-count {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  flex: 1 1 auto;
-  min-width: 0;
+  justify-content: center;
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  font-family: var(--font-sans, system-ui);
+  font-size: var(--font-size-badge);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.mobile-judge-sheet__peek-count.is-ok {
+  color: var(--ok);
+}
+
+.mobile-judge-sheet__peek-count.is-fail {
+  color: var(--fail);
 }
 
 .mobile-judge-sheet__peek-icon {
@@ -769,17 +809,6 @@ onBeforeUnmount(clearCeFlash)
 .mobile-judge-sheet__peek-icon.is-info {
   color: var(--info);
   animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
-}
-
-.mobile-judge-sheet__peek-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
 }
 
 .mobile-judge-sheet__peek-arrow {
