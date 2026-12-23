@@ -1256,7 +1256,7 @@ defineExpose({
           <AppIcon
             v-if="creating.type === 'file'"
             name="file"
-            :size="17"
+            :size="16"
             class="mobile-hub__row-icon"
           />
           <input
@@ -1334,7 +1334,7 @@ defineExpose({
               <AppIcon
                 v-if="!row.isDir"
                 :name="fileIconName(row.node.name)"
-                :size="17"
+                :size="16"
                 class="mobile-hub__row-icon"
                 :class="`is-${fileIconName(row.node.name)}`"
               />
@@ -1421,7 +1421,7 @@ defineExpose({
               <AppIcon
                 v-if="creating.type === 'file'"
                 name="file"
-                :size="17"
+                :size="16"
                 class="mobile-hub__row-icon"
               />
               <input
@@ -1993,8 +1993,9 @@ html[data-scheme='light'] .mobile-hub {
   display: flex;
   align-items: center;
   width: 100%;
-  height: 36px;
-  min-height: 36px;
+  height: 32px;
+  min-height: 32px;
+  margin-block: 0;
   padding: 0 var(--hub-row-pad-x) 0 calc(var(--hub-row-pad-x) + var(--depth, 0) * var(--hub-tree-indent));
   background: transparent;
   box-sizing: border-box;
@@ -2008,14 +2009,14 @@ html[data-scheme='light'] .mobile-hub {
 
 .mobile-hub__row.has-path {
   height: auto;
-  min-height: 46px;
+  min-height: 42px;
   padding-block: 4px;
 }
 
 .mobile-hub__row::after {
   content: '';
   position: absolute;
-  inset: 1px 0;
+  inset: 0;
   border-radius: 6px;
   background: transparent;
   pointer-events: none;
@@ -2074,6 +2075,7 @@ html[data-scheme='light'] .mobile-hub {
   min-width: 0;
   display: flex;
   align-items: center;
+  gap: 6px;
   padding: 0;
 }
 
@@ -2098,8 +2100,9 @@ html[data-scheme='light'] .mobile-hub {
 
 .mobile-hub__row-icon {
   flex: 0 0 auto;
-  margin-left: 1px;
-  margin-right: 8px;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
   color: var(--text-dim);
 }
 
@@ -2123,18 +2126,14 @@ html[data-scheme='light'] .mobile-hub {
   gap: 1px;
 }
 
-.mobile-hub__row.is-dir .mobile-hub__row-text {
-  margin-left: 7px;
-}
-
 .mobile-hub__row-name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 400;
-  line-height: 1.3;
+  line-height: 1.25;
   color: var(--text);
   user-select: none;
   -webkit-user-select: none;
@@ -2159,7 +2158,6 @@ html[data-scheme='light'] .mobile-hub {
 
 .mobile-hub__row-solved {
   flex: 0 0 auto;
-  margin-left: 6px;
   color: var(--ok);
 }
 
@@ -2167,7 +2165,6 @@ html[data-scheme='light'] .mobile-hub {
   flex: 0 0 auto;
   width: 7px;
   height: 7px;
-  margin-left: 6px;
   border-radius: 4px;
   background: var(--text-dim);
 }
@@ -2178,19 +2175,18 @@ html[data-scheme='light'] .mobile-hub {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 6px;
   width: 100%;
-  min-height: 38px;
-  padding: 3px var(--hub-row-pad-x) 3px calc(var(--hub-row-pad-x) + var(--depth, 0) * var(--hub-tree-indent));
+  height: 32px;
+  min-height: 32px;
+  margin-block: 0;
+  padding: 0 var(--hub-row-pad-x) 0 calc(var(--hub-row-pad-x) + var(--depth, 0) * var(--hub-tree-indent));
   background: var(--settings-surface);
   box-sizing: border-box;
 }
 
 .mobile-hub__inline-row.is-dir .mobile-hub__inline-input {
-  margin-left: 23px;
-}
-
-.mobile-hub__row.is-dir .mobile-hub__inline-input {
-  margin-left: 7px;
+  margin-left: 22px;
 }
 
 .mobile-hub__inline-input {
@@ -2213,7 +2209,6 @@ html[data-scheme='light'] .mobile-hub {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin-left: 6px;
 }
 
 .mobile-hub__inline-btn {
@@ -2253,8 +2248,10 @@ html[data-scheme='light'] .mobile-hub {
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 36px;
-  padding: 0 var(--hub-row-pad-x) 0 calc(var(--hub-row-pad-x) + 20px + var(--depth, 0) * var(--hub-tree-indent));
+  height: 32px;
+  min-height: 32px;
+  margin-block: 0;
+  padding: 0 var(--hub-row-pad-x) 0 calc(var(--hub-row-pad-x) + 22px + var(--depth, 0) * var(--hub-tree-indent));
   color: var(--text-faint);
   font-size: var(--font-size-caption);
 }

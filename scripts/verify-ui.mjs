@@ -490,7 +490,7 @@ async function verifyNarrowSmoke(browser, url) {
           rowEls.length > 0 &&
           rowEls.every((el) => {
             const h = Math.round(el.getBoundingClientRect().height)
-            return h >= 36 && h <= 40
+            return h >= 30 && h <= 34
           }),
         dirRowsNoFolderIcon:
           dirEls.length > 0 &&
