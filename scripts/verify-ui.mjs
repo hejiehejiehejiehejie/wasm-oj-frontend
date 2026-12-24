@@ -922,6 +922,7 @@ async function verifyNarrowSmoke(browser, url) {
         noPeekTerminalIcon: !document.querySelector('.mobile-judge-sheet__peek-icon'),
         noPeekArrow: !document.querySelector('.mobile-judge-sheet__peek-arrow'),
         noGrayDotInIdlePeek: !document.querySelector('.mobile-judge-sheet__peek-dot'),
+        hasPeekLinearIcon: !!document.querySelector('.mobile-judge-sheet__peek-svg'),
         peekMatchesTopBar:
           !!peekStyle &&
           !!docStyle &&
@@ -992,6 +993,7 @@ async function verifyNarrowSmoke(browser, url) {
         editorState.noPeekTerminalIcon &&
         editorState.noPeekArrow &&
         editorState.noGrayDotInIdlePeek &&
+        editorState.hasPeekLinearIcon &&
         editorState.peekMatchesTopBar &&
         !editorState.horizontalScroll &&
         afterSwipe.activeTitle === 'main.cpp' &&

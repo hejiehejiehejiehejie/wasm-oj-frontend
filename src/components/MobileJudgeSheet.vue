@@ -102,13 +102,13 @@ const summaryLabel = computed(() =>
 const peekSummary = computed(() => {
   const total = props.cases.length
   if (props.running) {
-    return { tone: 'info', label: t('tests.mobile.running'), count: '', ce: false, showPlus: false, showDot: true }
+    return { tone: 'info', icon: 'running', label: t('tests.mobile.running'), count: '', ce: false }
   }
   if (!total) {
-    return { tone: 'idle', label: t('tests.mobile.viewCases'), count: '', ce: false, showPlus: true, showDot: false }
+    return { tone: 'idle', icon: 'empty', label: t('tests.mobile.viewCases'), count: '', ce: false }
   }
   if (hasCompileError.value) {
-    return { tone: 'fail', label: t('tests.mobile.compileErrorTitle'), count: '', ce: true, showPlus: false, showDot: true }
+    return { tone: 'fail', icon: 'fail', label: t('tests.mobile.compileErrorTitle'), count: '', ce: true }
   }
 
   let passed = 0
@@ -144,11 +144,10 @@ const peekSummary = computed(() => {
 
   return {
     tone,
+    icon: tone,
     label: summaryLabel.value,
     count: `${passed}/${total}`,
     ce: false,
-    showPlus: false,
-    showDot: tone !== 'idle',
   }
 })
 
@@ -544,36 +543,57 @@ onBeforeUnmount(clearCeFlash)
       @click="onPeekClick"
     >
       <svg
-        v-if="peekSummary.showPlus"
-        class="mobile-judge-sheet__peek-plus"
-        width="13"
-        height="13"
+        class="mobile-judge-sheet__peek-svg"
+        :class="`is-${peekSummary.tone}`"
+        width="15"
+        height="15"
         viewBox="0 0 24 24"
         fill="none"
         stroke="currentColor"
-        stroke-width="2"
+        stroke-width="1.75"
         stroke-linecap="round"
         stroke-linejoin="round"
         aria-hidden="true"
         focusable="false"
       >
-        <path d="M5 12h14" />
-        <path d="M12 5v14" />
+        <template v-if="peekSummary.icon === 'empty'">
+          <path d="M5 12h14" />
+          <path d="M12 5v14" />
+        </template>
+        <template v-else-if="peekSummary.icon === 'running'">
+          <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+        </template>
+        <template v-else-if="peekSummary.icon === 'ok'">
+          <path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z" />
+          <path d="M9 12l2 2l4 -4" />
+        </template>
+        <template v-else-if="peekSummary.icon === 'warn'">
+          <path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z" />
+          <path d="M12 8v4" />
+          <path d="M12 16h.01" />
+        </template>
+        <template v-else-if="peekSummary.icon === 'fail'">
+          <path d="M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0z" />
+          <path d="m15 9l-6 6" />
+          <path d="m9 9l6 6" />
+        </template>
+        <template v-else>
+          <path d="M3 7l2 2l4 -4" />
+          <path d="M13 7h8" />
+          <path d="M3 17l2 2l4 -4" />
+          <path d="M13 17h8" />
+        </template>
       </svg>
-      <span
-        v-else-if="peekSummary.showDot"
-        class="mobile-judge-sheet__peek-dot"
-        :class="`is-${peekSummary.tone}`"
-        aria-hidden="true"
-      ></span>
       <span class="mobile-judge-sheet__peek-text">{{ peekSummary.label }}</span>
-      <span
-        v-if="peekSummary.count"
-        class="mobile-judge-sheet__peek-count"
-        :class="`is-${peekSummary.tone}`"
-      >
-        {{ peekSummary.count }}
-      </span>
+      <template v-if="peekSummary.count">
+        <span class="mobile-judge-sheet__peek-sep" aria-hidden="true">·</span>
+        <span
+          class="mobile-judge-sheet__peek-count"
+          :class="`is-${peekSummary.tone}`"
+        >
+          {{ peekSummary.count }}
+        </span>
+      </template>
     </button>
   </section>
 
@@ -732,13 +752,12 @@ html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   flex: 0 1 auto;
   width: fit-content;
-  min-width: 0;
+  min-width: 124px;
   max-width: calc(100vw - 32px);
   height: 40px;
-  padding: 0 16px;
+  padding: 0 20px;
   box-sizing: border-box;
   border: none;
   border-radius: 9999px;
@@ -771,33 +790,27 @@ html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
   outline-offset: 2px;
 }
 
-.mobile-judge-sheet__peek-plus {
-  flex-shrink: 0;
+.mobile-judge-sheet__peek-svg {
+  flex: 0 0 auto;
+  margin-right: 8px;
   color: var(--text-dim);
 }
 
-.mobile-judge-sheet__peek-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 9999px;
-  flex-shrink: 0;
+.mobile-judge-sheet__peek-svg.is-ok {
+  color: var(--ok);
 }
 
-.mobile-judge-sheet__peek-dot.is-ok {
-  background: var(--ok);
+.mobile-judge-sheet__peek-svg.is-warn {
+  color: var(--warn);
 }
 
-.mobile-judge-sheet__peek-dot.is-warn {
-  background: var(--warn);
+.mobile-judge-sheet__peek-svg.is-fail {
+  color: var(--fail);
 }
 
-.mobile-judge-sheet__peek-dot.is-fail {
-  background: var(--fail);
-}
-
-.mobile-judge-sheet__peek-dot.is-info {
-  background: var(--info);
-  animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
+.mobile-judge-sheet__peek-svg.is-info {
+  color: var(--info);
+  animation: mobile-sheet-spin 0.9s linear infinite;
 }
 
 .mobile-judge-sheet__peek-text {
@@ -806,10 +819,20 @@ html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
-  font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-body);
+  font-family: var(--ui-font, var(--font-sans, system-ui));
+  font-size: 14px;
   font-weight: 500;
-  line-height: 1.2;
+  line-height: 1;
+}
+
+.mobile-judge-sheet__peek-sep {
+  flex: 0 0 auto;
+  margin: 0 5px;
+  color: var(--text-dim);
+  opacity: 0.45;
+  font-family: var(--ui-font, var(--font-sans, system-ui));
+  font-size: 13px;
+  line-height: 1;
 }
 
 .mobile-judge-sheet__peek-count {
@@ -818,7 +841,7 @@ html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
   justify-content: center;
   flex: 0 0 auto;
   color: var(--text-dim);
-  font-family: var(--font-sans, system-ui);
+  font-family: var(--ui-font, var(--font-sans, system-ui));
   font-size: 13px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
@@ -1021,13 +1044,9 @@ html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
   overflow: hidden;
 }
 
-@keyframes mobile-sheet-pulse {
-  0%,
-  100% {
-    opacity: 0.55;
-  }
-  50% {
-    opacity: 1;
+@keyframes mobile-sheet-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
 
@@ -1042,7 +1061,7 @@ html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
     transition: none;
   }
 
-  .mobile-judge-sheet__peek-dot.is-info {
+  .mobile-judge-sheet__peek-svg.is-info {
     animation: none;
   }
 }
