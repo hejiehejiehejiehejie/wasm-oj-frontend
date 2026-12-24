@@ -105,7 +105,7 @@ const peekSummary = computed(() => {
     return { tone: 'info', icon: 'running', label: t('tests.mobile.running'), count: '', ce: false }
   }
   if (!total) {
-    return { tone: 'idle', icon: 'empty', label: t('tests.mobile.viewCases'), count: '', ce: false }
+    return { tone: 'idle', icon: 'idle', label: t('tests.pane.title'), count: '', ce: false }
   }
   if (hasCompileError.value) {
     return { tone: 'fail', icon: 'fail', label: t('tests.mobile.compileErrorTitle'), count: '', ce: true }
@@ -556,11 +556,7 @@ onBeforeUnmount(clearCeFlash)
         aria-hidden="true"
         focusable="false"
       >
-        <template v-if="peekSummary.icon === 'empty'">
-          <path d="M5 12h14" />
-          <path d="M12 5v14" />
-        </template>
-        <template v-else-if="peekSummary.icon === 'running'">
+        <template v-if="peekSummary.icon === 'running'">
           <path d="M21 12a9 9 0 1 1-6.219-8.56" />
         </template>
         <template v-else-if="peekSummary.icon === 'ok'">

@@ -923,6 +923,9 @@ async function verifyNarrowSmoke(browser, url) {
         noPeekArrow: !document.querySelector('.mobile-judge-sheet__peek-arrow'),
         noGrayDotInIdlePeek: !document.querySelector('.mobile-judge-sheet__peek-dot'),
         hasPeekLinearIcon: !!document.querySelector('.mobile-judge-sheet__peek-svg'),
+        emptyPeekUnified:
+          !document.querySelector('.mobile-judge-sheet__peek-svg path[d="M5 12h14"]') &&
+          ['评测样例', 'Test cases'].includes(peek?.textContent?.trim() ?? ''),
         peekMatchesTopBar:
           !!peekStyle &&
           !!docStyle &&
@@ -994,6 +997,7 @@ async function verifyNarrowSmoke(browser, url) {
         editorState.noPeekArrow &&
         editorState.noGrayDotInIdlePeek &&
         editorState.hasPeekLinearIcon &&
+        editorState.emptyPeekUnified &&
         editorState.peekMatchesTopBar &&
         !editorState.horizontalScroll &&
         afterSwipe.activeTitle === 'main.cpp' &&
