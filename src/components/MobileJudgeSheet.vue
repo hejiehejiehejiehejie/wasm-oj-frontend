@@ -9,7 +9,6 @@
  * - 抽屉覆盖在编辑器之上，不再挤压编辑区；支持顶部拖拽/点击切换、CE 行号跳转。
  */
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import AppIcon from './AppIcon.vue'
 import TestsPane from './TestsPane.vue'
 import { t } from '../i18n/index.js'
 import { monaco } from '../monaco-setup.js'
@@ -103,13 +102,13 @@ const summaryLabel = computed(() =>
 const peekSummary = computed(() => {
   const total = props.cases.length
   if (props.running) {
-    return { tone: 'info', label: t('tests.mobile.running'), count: '', ce: false }
+    return { tone: 'info', label: t('tests.mobile.running'), count: '', ce: false, showPlus: false, showDot: true }
   }
   if (!total) {
-    return { tone: 'idle', label: t('tests.mobile.viewCases'), count: '', ce: false }
+    return { tone: 'idle', label: t('tests.mobile.viewCases'), count: '', ce: false, showPlus: true, showDot: false }
   }
   if (hasCompileError.value) {
-    return { tone: 'fail', label: t('tests.mobile.compileErrorTitle'), count: '', ce: true }
+    return { tone: 'fail', label: t('tests.mobile.compileErrorTitle'), count: '', ce: true, showPlus: false, showDot: true }
   }
 
   let passed = 0
@@ -148,6 +147,8 @@ const peekSummary = computed(() => {
     label: summaryLabel.value,
     count: `${passed}/${total}`,
     ce: false,
+    showPlus: false,
+    showDot: tone !== 'idle',
   }
 })
 
@@ -542,13 +543,29 @@ onBeforeUnmount(clearCeFlash)
       @touchcancel="onPeekTouchEnd"
       @click="onPeekClick"
     >
-      <AppIcon
-        name="cases"
-        :size="15"
-        :stroke-width="2.1"
-        class="mobile-judge-sheet__peek-icon"
+      <svg
+        v-if="peekSummary.showPlus"
+        class="mobile-judge-sheet__peek-plus"
+        width="13"
+        height="13"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M5 12h14" />
+        <path d="M12 5v14" />
+      </svg>
+      <span
+        v-else-if="peekSummary.showDot"
+        class="mobile-judge-sheet__peek-dot"
         :class="`is-${peekSummary.tone}`"
-      />
+        aria-hidden="true"
+      ></span>
       <span class="mobile-judge-sheet__peek-text">{{ peekSummary.label }}</span>
       <span
         v-if="peekSummary.count"
@@ -556,9 +573,6 @@ onBeforeUnmount(clearCeFlash)
         :class="`is-${peekSummary.tone}`"
       >
         {{ peekSummary.count }}
-      </span>
-      <span class="mobile-judge-sheet__peek-arrow" aria-hidden="true">
-        <AppIcon name="chevron" :size="15" :stroke-width="2.25" />
       </span>
     </button>
   </section>
@@ -651,7 +665,7 @@ onBeforeUnmount(clearCeFlash)
 </template>
 
 <style scoped>
-/* ---- 收起态：悬浮无边框单胶囊（与顶栏三胶囊 / 大厅双胶囊同源质感） ---- */
+/* ---- 收起态：悬浮无边框单胶囊（材质、高度与排版完全对齐 MobileTabBar 顶栏胶囊） ---- */
 .mobile-judge-sheet.is-collapsed {
   --peek-bg: color-mix(
     in srgb,
@@ -679,7 +693,7 @@ onBeforeUnmount(clearCeFlash)
   pointer-events: none;
 }
 
-:root[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
+html[data-scheme='light'] .mobile-judge-sheet.is-collapsed {
   --peek-bg: color-mix(
     in srgb,
     color-mix(in srgb, var(--bg-control) 68%, var(--bg-control-hover)) 90%,
@@ -718,13 +732,13 @@ onBeforeUnmount(clearCeFlash)
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 6px;
   flex: 0 1 auto;
   width: fit-content;
-  min-width: 140px;
+  min-width: 0;
   max-width: calc(100vw - 32px);
   height: 40px;
-  padding: 0 18px;
+  padding: 0 16px;
   box-sizing: border-box;
   border: none;
   border-radius: 9999px;
@@ -749,7 +763,7 @@ onBeforeUnmount(clearCeFlash)
 
 .mobile-judge-sheet__peek:active {
   background: var(--peek-bg-active);
-  transform: scale(0.985);
+  transform: scale(0.96);
 }
 
 .mobile-judge-sheet__peek:focus-visible {
@@ -757,11 +771,41 @@ onBeforeUnmount(clearCeFlash)
   outline-offset: 2px;
 }
 
+.mobile-judge-sheet__peek-plus {
+  flex-shrink: 0;
+  color: var(--text-dim);
+}
+
+.mobile-judge-sheet__peek-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.mobile-judge-sheet__peek-dot.is-ok {
+  background: var(--ok);
+}
+
+.mobile-judge-sheet__peek-dot.is-warn {
+  background: var(--warn);
+}
+
+.mobile-judge-sheet__peek-dot.is-fail {
+  background: var(--fail);
+}
+
+.mobile-judge-sheet__peek-dot.is-info {
+  background: var(--info);
+  animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
+}
+
 .mobile-judge-sheet__peek-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--text);
   font-family: var(--font-sans, system-ui);
   font-size: var(--font-size-body);
   font-weight: 500;
@@ -775,8 +819,8 @@ onBeforeUnmount(clearCeFlash)
   flex: 0 0 auto;
   color: var(--text-dim);
   font-family: var(--font-sans, system-ui);
-  font-size: var(--font-size-badge);
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
@@ -785,39 +829,12 @@ onBeforeUnmount(clearCeFlash)
   color: var(--ok);
 }
 
-.mobile-judge-sheet__peek-count.is-fail {
-  color: var(--fail);
-}
-
-.mobile-judge-sheet__peek-icon {
-  flex: 0 0 auto;
-  color: var(--text-dim);
-}
-
-.mobile-judge-sheet__peek-icon.is-ok {
-  color: var(--ok);
-}
-
-.mobile-judge-sheet__peek-icon.is-warn {
+.mobile-judge-sheet__peek-count.is-warn {
   color: var(--warn);
 }
 
-.mobile-judge-sheet__peek-icon.is-fail {
+.mobile-judge-sheet__peek-count.is-fail {
   color: var(--fail);
-}
-
-.mobile-judge-sheet__peek-icon.is-info {
-  color: var(--info);
-  animation: mobile-sheet-pulse 1.2s ease-in-out infinite;
-}
-
-.mobile-judge-sheet__peek-arrow {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 auto;
-  color: var(--text-dim);
-  transform: rotate(180deg);
 }
 
 /* ---- 展开态：压暗遮罩 + Antigravity 大圆角底部抽屉 ---- */
@@ -1025,7 +1042,7 @@ onBeforeUnmount(clearCeFlash)
     transition: none;
   }
 
-  .mobile-judge-sheet__peek-icon.is-info {
+  .mobile-judge-sheet__peek-dot.is-info {
     animation: none;
   }
 }

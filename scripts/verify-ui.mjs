@@ -860,6 +860,8 @@ async function verifyNarrowSmoke(browser, url) {
       const docStyle = doc ? getComputedStyle(doc) : null
       const runStyle = run ? getComputedStyle(run) : null
       const sheetStyle = sheet ? getComputedStyle(sheet) : null
+      const peekStyle = peek ? getComputedStyle(peek) : null
+      const peekBox = peek?.getBoundingClientRect() ?? null
       const cy = (b) => (b ? b.top + b.height / 2 : -1)
       return {
         tabBarVisible: !!tabBar && tabBar.getClientRects().length > 0,
@@ -917,7 +919,16 @@ async function verifyNarrowSmoke(browser, url) {
         peekVisible: !!peek && peek.getClientRects().length > 0,
         peekSquare: sheetStyle?.borderRadius === '0px',
         noDragPillInPeek: !document.querySelector('.mobile-judge-sheet__pill'),
-        noGrayDotInPeek: !document.querySelector('.mobile-judge-sheet__peek-dot'),
+        noPeekTerminalIcon: !document.querySelector('.mobile-judge-sheet__peek-icon'),
+        noPeekArrow: !document.querySelector('.mobile-judge-sheet__peek-arrow'),
+        noGrayDotInIdlePeek: !document.querySelector('.mobile-judge-sheet__peek-dot'),
+        peekMatchesTopBar:
+          !!peekStyle &&
+          !!docStyle &&
+          peekStyle.backgroundColor === docStyle.backgroundColor &&
+          peekStyle.backdropFilter === docStyle.backdropFilter &&
+          peekStyle.boxShadow === docStyle.boxShadow &&
+          Math.round(peekBox?.height ?? 0) === Math.round(docBox?.height ?? 0),
         horizontalScroll: document.documentElement.scrollWidth > window.innerWidth + 1,
       }
     })
@@ -978,7 +989,10 @@ async function verifyNarrowSmoke(browser, url) {
         editorState.peekVisible &&
         editorState.peekSquare &&
         editorState.noDragPillInPeek &&
-        editorState.noGrayDotInPeek &&
+        editorState.noPeekTerminalIcon &&
+        editorState.noPeekArrow &&
+        editorState.noGrayDotInIdlePeek &&
+        editorState.peekMatchesTopBar &&
         !editorState.horizontalScroll &&
         afterSwipe.activeTitle === 'main.cpp' &&
         afterSwipe.countText === '2' &&
